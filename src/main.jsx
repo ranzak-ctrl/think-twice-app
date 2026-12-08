@@ -5,6 +5,7 @@ import App from './ui/App.jsx';
 import PasswordGate from './ui/PasswordGate.jsx';
 import InterviewChoice from './ui/InterviewChoice.jsx';
 import GateDemo from './ui/GateDemo.jsx';
+import AboutPrototype from './ui/AboutPrototype.jsx';
 import { interviewChoiceNeeded, interview } from './ui/interview.js';
 import { thinkTwiceAdult } from './packs/think-twice-adult/pack.js';
 
@@ -21,13 +22,20 @@ import { thinkTwiceAdult } from './packs/think-twice-adult/pack.js';
 // the personal interview's, so the parents' interview (QA only) opens without it;
 // the choice screen's door, which opens on the personal interview by default,
 // keeps it.
-const gateAside = interview.pack.id === thinkTwiceAdult.id ? <GateDemo /> : null;
+//
+// In front of that door, the popup that says what this prototype is (Ran,
+// 8.12.2026, for the visitors his portfolio sends). It describes the personal
+// interview too, so it follows the same rule. While it is up, the animation
+// behind it waits.
+const personal = interview.pack.id === thinkTwiceAdult.id;
+const gateAside = personal ? ({ waiting }) => <GateDemo paused={waiting} /> : null;
+const gateIntro = personal ? ({ close }) => <AboutPrototype onClose={close} /> : null;
 
 function Root() {
   const [locked, setLocked] = React.useState(false);
   const choosing = interviewChoiceNeeded(window.location.search);
   return (
-    <PasswordGate locked={locked} onUnlock={() => setLocked(false)} aside={gateAside}>
+    <PasswordGate locked={locked} onUnlock={() => setLocked(false)} aside={gateAside} intro={gateIntro}>
       {choosing ? <InterviewChoice search={window.location.search} /> : <App onUnauthorized={() => setLocked(true)} />}
     </PasswordGate>
   );

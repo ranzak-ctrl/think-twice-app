@@ -1,0 +1,202 @@
+// The popup in front of the first door (Ran, 8.12.2026): what this prototype is,
+// the password, and what to do, for the visitors his portfolio sends. Held here:
+// the messages Ran asked for, the password it shows, and where it does and does
+// not stand. How it looks, closes and keeps the password in view was checked in
+// Chromium against a build, at phone, tablet, laptop and desktop sizes.
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { ABOUT, SHOWN_PASSWORD } from '../../src/ui/aboutPrototype.js';
+import AboutPrototype from '../../src/ui/AboutPrototype.jsx';
+import PasswordGate from '../../src/ui/PasswordGate.jsx';
+import { canTravel, tidyPassword } from '../../src/adapters/appAuth.js';
+
+const css = readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8');
+const main = readFileSync(new URL('../../src/main.jsx', import.meta.url), 'utf8');
+const everyWord = () => JSON.stringify(ABOUT);
+const render = (el) => renderToString(el).replace(/<!-- -->/g, '');
+
+describe('what the popup says', () => {
+  it('has the form of the popup it follows: a label, a title, numbered points, a box of what to do, a note', () => {
+    expect(ABOUT.eyebrow).toBe('Prototype');
+    expect(ABOUT.title).toBe('What you are looking at');
+    expect(ABOUT.points.length).toBeGreaterThanOrEqual(4);
+    expect(ABOUT.howTo.steps.length).toBeGreaterThan(0);
+    expect(ABOUT.note).toBe('The interface is in Hebrew.');
+    expect(ABOUT.dismiss).toBe('Got it');
+  });
+
+  // Ran's messages, each by the words that carry it.
+  it('says it works like an interviewer: goals and an agent for every part, live, semi-structured', () => {
+    const words = everyWord();
+    expect(words).toContain('works like an interviewer');
+    expect(words).toContain('each part of the interview has defined goals');
+    expect(words).toContain('a dedicated agent steers the conversation and assesses how fully those goals are covered');
+    expect(words).toContain('nothing is scripted in advance');
+    expect(words).toContain('semi-structured interview');
+  });
+
+  it('says the goals follow a clinical model for impulsivity in ADHD', () => {
+    expect(everyWord()).toMatch(/clinical model built for coping with impulsivity, which characterizes most people with ADHD/);
+  });
+
+  it('names the Registrar and the graph', () => {
+    const words = everyWord();
+    expect(words).toContain('the Registrar, documents the whole event');
+    expect(words).toContain('conversational knowledge graph');
+  });
+
+  it('says how to use it: share an event, and the system does the rest', () => {
+    expect(ABOUT.howTo.steps.join(' ')).toMatch(/Share an event that stirred you up recently\. The system does the rest\./);
+  });
+
+  it('says where it stands: in clinical validation, and the UX not finished', () => {
+    const words = everyWord();
+    expect(words).toContain('being validated by professionals who treat ADHD');
+    expect(words).toMatch(/UX.*not finished.*only after the clinical flow is validated and designed in full/);
+  });
+
+  // The interview never says a clinical word to the person it interviews. This
+  // is not the interview, and it promises no one a diagnosis or a treatment.
+  it('describes a prototype, and promises no diagnosis, treatment or cure', () => {
+    expect(everyWord()).not.toMatch(/diagnos|treats you|therapy|cure|medical advice/i);
+  });
+});
+
+describe('the password it shows', () => {
+  it('is one the door can send, exactly as it is written', () => {
+    expect(SHOWN_PASSWORD.length).toBeGreaterThan(0);
+    expect(canTravel(SHOWN_PASSWORD)).toBe(true);
+    // What a visitor copies is what the door reads: nothing is trimmed or dropped.
+    expect(tidyPassword(SHOWN_PASSWORD)).toBe(SHOWN_PASSWORD);
+  });
+
+  it('is written once, in the words file, and drawn from there', () => {
+    const component = readFileSync(new URL('../../src/ui/AboutPrototype.jsx', import.meta.url), 'utf8');
+    expect(component).not.toContain(SHOWN_PASSWORD);
+    expect(render(createElement(AboutPrototype, {})).split(SHOWN_PASSWORD)).toHaveLength(2);
+  });
+
+  // The API key is another matter, and stays where it was: on the server.
+  it('is not a key: nothing here looks like one', () => {
+    expect(SHOWN_PASSWORD).not.toMatch(/^sk-|[A-Za-z0-9+/_-]{24,}/);
+  });
+});
+
+describe('the popup itself', () => {
+  const out = () => render(createElement(AboutPrototype, {}));
+
+  it('is a dialog, in English and left to right, named by its title', () => {
+    const html = out();
+    expect(html).toMatch(/<dialog[^>]*class="about"/);
+    expect(html).toMatch(/<dialog[^>]*dir="ltr"/);
+    expect(html).toMatch(/<dialog[^>]*lang="en"/);
+    expect(html).toMatch(/<dialog[^>]*aria-labelledby="about-title"/);
+    expect(html).toMatch(/<h2 id="about-title"[^>]*>What you are looking at<\/h2>/);
+  });
+
+  it('draws every point, the password with a way to copy it, the note and the way out', () => {
+    const html = out();
+    for (const point of ABOUT.points) expect(html).toContain(point.text);
+    expect(html).toMatch(/<code class="about-pw">John2024!<\/code>/);
+    expect(html).toContain('>Copy</button>');
+    expect(html).toContain('The interface is in Hebrew.');
+    expect(html).toContain('>Got it</button>');
+    expect(html).not.toMatch(/undefined|NaN/);
+  });
+
+  // The points are long. The box with the password stays at the bottom of the
+  // scrolling part, in view, except on a screen too short for both.
+  it('keeps the box of what to do in view while the points scroll', () => {
+    const html = out();
+    const scroll = html.indexOf('class="about-scroll"');
+    const how = html.indexOf('class="about-how-wrap"');
+    const foot = html.indexOf('class="about-foot"');
+    expect(scroll).toBeGreaterThan(-1);
+    expect(how).toBeGreaterThan(scroll);
+    expect(foot).toBeGreaterThan(how);
+    expect(css).toMatch(/\.about-how-wrap \{\s*position: sticky;\s*bottom: 0;/);
+    expect(css).toMatch(/@media \(max-height: 560px\) \{\s*\.about-how-wrap \{\s*position: static;/);
+  });
+
+  it('stays hidden while it is closed, whatever its layout when open', () => {
+    expect(css).toMatch(/\.about\[open\] \{\s*display: flex;/);
+    expect(css).not.toMatch(/\.about \{[^}]*display:/);
+  });
+});
+
+describe('where it stands', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const intro = ({ close }) => createElement('div', { id: 'intro-here', 'data-close': typeof close });
+  const aside = ({ waiting }) => createElement('div', { id: 'aside-here', 'data-waiting': String(waiting) });
+
+  it('stands in front of the first door, beside the gate and not inside it', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
+    const out = render(createElement(PasswordGate, { intro }, 'the app'));
+    expect(out).toContain('id="intro-here"');
+    expect(out).toContain('data-close="function"');
+    expect(out).toContain('type="password"');
+    expect(out).not.toContain('the app');
+    // After the gate, so the gate's own rules for a paragraph do not reach it.
+    expect(out.indexOf('id="intro-here"')).toBeGreaterThan(out.lastIndexOf('</form>'));
+    expect(out).toMatch(/<\/div><div id="intro-here"/);
+  });
+
+  it('tells the animation beside the door to wait while it is up', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
+    expect(render(createElement(PasswordGate, { intro, aside }, 'the app'))).toContain('data-waiting="true"');
+    // No introduction, nothing to wait for.
+    expect(render(createElement(PasswordGate, { aside }, 'the app'))).toContain('data-waiting="false"');
+  });
+
+  it('offers no link back while it is up: the link is for after it was closed', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
+    expect(render(createElement(PasswordGate, { intro }, 'the app'))).not.toContain('gate-about');
+  });
+
+  it('never stands over a live interview the server just refused', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '');
+    const out = render(createElement(PasswordGate, { locked: true, intro }, 'the app'));
+    expect(out).toContain('is-over');
+    expect(out).toContain('the app');
+    expect(out).not.toContain('intro-here');
+    expect(out).not.toContain('gate-about');
+  });
+
+  it('is not there where there is no door, or once the tab is through', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '');
+    const out = render(createElement(PasswordGate, { intro }, 'the app'));
+    expect(out).toBe('the app');
+  });
+
+  it('leaves a door with no introduction exactly as it was', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
+    const out = render(createElement(PasswordGate, {}, 'the app'));
+    expect(out).not.toContain('intro-here');
+    expect(out).not.toContain('gate-about');
+    expect(out).toMatch(/^<div class="gate" dir="rtl"><form/);
+  });
+
+  // It describes the personal interview, like the animation beside the door.
+  it('is the personal interview’s only: the parents’ door opens without it', () => {
+    expect(main).toMatch(/const personal = interview\.pack\.id === thinkTwiceAdult\.id;/);
+    expect(main).toMatch(/const gateIntro = personal \? \(\{ close \}\) => <AboutPrototype onClose=\{close\} \/> : null;/);
+    expect(main).toMatch(/const gateAside = personal \? \(\{ waiting \}\) => <GateDemo paused=\{waiting\} \/> : null;/);
+  });
+
+  // The link lives inside the gate's own bottom padding, so it cannot sit on
+  // the form on a short screen.
+  it('keeps the link back inside the gate’s bottom padding', () => {
+    const gate = css.match(/\n\.gate \{[^}]*\}/)[0];
+    expect(gate).toMatch(/position: relative;/);
+    expect(gate).toMatch(/padding: 20px;/);
+    const link = css.match(/\n\.gate-about \{[^}]*\}/)[0];
+    expect(link).toMatch(/position: absolute;/);
+    expect(link).toMatch(/inset-block-end: 0;/);
+    // 3px + 14px + 3px.
+    expect(link).toMatch(/padding: 3px 12px;/);
+    expect(link).toMatch(/line-height: 14px;/);
+  });
+});
