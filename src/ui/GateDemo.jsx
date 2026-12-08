@@ -15,7 +15,7 @@ const FRAME_MS = 33;
 
 // Below this the door is the form alone (styles.css hides the demo there as
 // well, for a browser that cannot be asked).
-const SHOWN = '(min-width: 901px)';
+const SHOWN = '(min-width: 920px)';
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
 // A media query as state, followed while the component is mounted: a tablet is
@@ -57,7 +57,7 @@ export default function GateDemo({ still: forcedStill = false }) {
   // where the demo is not drawn, and not for a still picture.
   const running = shown && !still;
   const [t, setT] = useState(0);
-  const [scale, setScale] = useState(0);
+  const [fit, setFit] = useState(null);
   const boxRef = useRef(null);
   const stageRef = useRef(null);
 
@@ -84,21 +84,27 @@ export default function GateDemo({ still: forcedStill = false }) {
     return () => cancelAnimationFrame(raf);
   }, [running]);
 
-  // The stage keeps the size styles.css gives it (the whole animation, or the
-  // picture alone on a narrower window) and is scaled to the box's width.
+  // The box is as tall as the login form beside it and as wide as styles.css
+  // says. The stage keeps its own height (the canvas's panels) and is scaled so
+  // that this height is the box's; its width is then whatever fills the box, and
+  // the picture's panel takes up the difference. So the panels meet the form's
+  // top and bottom exactly, at any size of the form.
   useEffect(() => {
     const box = boxRef.current;
     const stage = stageRef.current;
     if (!box || !stage) return undefined;
-    const fit = () => setScale(stage.offsetWidth ? box.clientWidth / stage.offsetWidth : 0);
-    fit();
+    const measure = () => {
+      const own = stage.offsetHeight;
+      const next = own && box.clientHeight && box.clientWidth ? { scale: box.clientHeight / own, width: (box.clientWidth * own) / box.clientHeight } : null;
+      setFit((prev) => (prev && next && prev.scale === next.scale && prev.width === next.width ? prev : next));
+    };
+    measure();
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', fit);
-      return () => window.removeEventListener('resize', fit);
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
     }
-    const observer = new ResizeObserver(fit);
+    const observer = new ResizeObserver(measure);
     observer.observe(box);
-    observer.observe(stage);
     return () => observer.disconnect();
   }, [shown]);
 
@@ -110,7 +116,12 @@ export default function GateDemo({ still: forcedStill = false }) {
   return (
     <div className="gate-demo" role="img" aria-label="הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה">
       <div className="gd-box" ref={boxRef}>
-        <div className="gd-stage" ref={stageRef} style={{ transform: `scale(${scale})` }} aria-hidden="true">
+        <div
+          className="gd-stage"
+          ref={stageRef}
+          style={fit ? { width: `${fit.width}px`, transform: `scale(${fit.scale})` } : { visibility: 'hidden' }}
+          aria-hidden="true"
+        >
           <div className={`gd-scene${f.scene ? ' is-on' : ''}`}>
             <section className="gd-chat">
               <div className="gd-chat-head">

@@ -1763,21 +1763,29 @@ button {
 
 /* ------------------------------------------------------------ gate demo -- */
 
-/* Ran, 8.12.2026: on the first door, the login sits to the right and the entry
-   animation (GateDemo.jsx, the canvas's version E) to its left.
+/* Ran, 8.12.2026: on the first door the login sits to the right and the entry
+   animation (GateDemo.jsx, the canvas's version E) to its left, the pair
+   centred on the screen. The animation is as tall as the login card and two and
+   a half times as wide (Ran, the same day, after seeing it fill the window).
 
    Three widths:
-   - 1200px and up: the form, and the whole animation (chat and picture).
-   - 901–1199px: there the pair would be too small to read, so the picture
-     alone, the part that matters more (Ran, 21.11.2026), beside the form.
-   - 900px and down: the form alone, exactly as it was. Every side-by-side
-     rule lives inside the query below for that reason: the class is on the
-     gate at every width, and a phone's form must still shrink with the
-     window (tests/ui/gate-demo.test.js). */
-@media (min-width: 901px) {
-  .gate.has-aside {
-    gap: clamp(24px, 3.5vw, 56px);
-    padding: 24px clamp(20px, 3vw, 48px);
+   - 1260px and up: the form, and the whole animation (chat and picture).
+   - 920–1259px: the pair does not fit, so the picture alone — the part that
+     matters more (Ran, 21.11.2026) — one and a half cards wide.
+   - 919px and down: the form alone, exactly as it was. The wrapper around the
+     pair is not a box at all there, and every side-by-side rule lives inside
+     the query below: the class is on the gate at every width, and a phone's
+     form must still shrink with the window (tests/ui/gate-demo.test.js). */
+.gate-pair {
+  display: contents;
+}
+
+@media (min-width: 920px) {
+  .gate-pair {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 24px;
   }
 
   .gate.has-aside form {
@@ -1785,52 +1793,43 @@ button {
   }
 }
 
+/* As tall as the form beside it (the pair stretches it), and as wide as written
+   here: one and a half cards for the picture alone, two and a half for the
+   whole animation (the card is 340px). */
 .gate-demo {
-  flex: 1 1 auto;
+  flex: 0 0 510px;
   min-width: 0;
-  max-width: 1200px;
   display: flex;
-  justify-content: center;
 }
 
-/* The canvas's 1600×860 stage, scaled to the width it is given and never taller
-   than the window (1.8605 = 1600 / 860). GateDemo.jsx reads the stage's width
-   from here to set the scale, so the sizes are written once. */
+@media (min-width: 1260px) {
+  .gate-demo {
+    flex-basis: 850px;
+  }
+}
+
 .gd-box {
   position: relative;
-  width: min(100%, calc((100vh - 48px) * 1.8605));
-  width: min(100%, calc((100dvh - 48px) * 1.8605));
-  aspect-ratio: 1600 / 860;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
 }
 
+/* The canvas's two panels, at their own size: 764px tall (the canvas's 860px
+   artboard without its margins). GateDemo.jsx scales the stage so that this
+   height is the box's, and sets its width so that the panels fill the box. */
 .gd-stage {
   position: absolute;
   top: 0;
   left: 0;
-  width: 1600px;
-  height: 860px;
-  box-sizing: border-box;
-  padding: 48px;
+  height: 764px;
   transform-origin: 0 0;
   direction: rtl;
   color: #111827;
   font-family: var(--font);
 }
 
-/* The picture alone: the stage without the chat and the gap beside it
-   (1600 − 560 − 32 = 1008; 1.1721 = 1008 / 860). */
-@media (min-width: 901px) and (max-width: 1199px) {
-  .gd-box {
-    width: min(100%, calc((100vh - 48px) * 1.1721));
-    width: min(100%, calc((100dvh - 48px) * 1.1721));
-    aspect-ratio: 1008 / 860;
-  }
-
-  .gd-stage {
-    width: 1008px;
-  }
-
+@media (max-width: 1259px) {
   .gate-demo .gd-chat {
     display: none;
   }
@@ -1838,7 +1837,7 @@ button {
 
 /* GateDemo.jsx does not draw it at these widths at all; this holds where the
    browser cannot be asked. */
-@media (max-width: 900px) {
+@media (max-width: 919px) {
   .gate-demo {
     display: none;
   }

@@ -40,39 +40,51 @@ export default function PasswordGate({ children, locked, onUnlock, aside = null 
   };
 
   const besideForm = unlocked ? null : aside;
+  const form = (
+    <form onSubmit={submit}>
+      {/* The gate is the first thing anyone sees, so it carries the whole
+          lockup in the board's own stacked composition rather than a heading
+          that happens to say the product's name. The h1 is only a wrapper —
+          the mark and the wordmark are .brand, the same component the header
+          renders, so the two screens cannot drift apart. */}
+      <h1>
+        <span className="brand is-stacked">
+          <Logo stacked />
+        </span>
+      </h1>
+      <input
+        type="password"
+        value={pw}
+        onChange={(e) => setPw(e.target.value)}
+        autoFocus
+        placeholder="סיסמה"
+        aria-label="סיסמת גישה"
+      />
+      {locked && <p className="gate-note">הסיסמה לא התקבלה. נסה שוב.</p>}
+      <button type="submit" className="btn btn-primary">
+        כניסה
+      </button>
+      {/* Ran, 24.10.2026: a number on every QA build, so whoever opens the link
+          can say which one is live, and a rollback has a name to go back to.
+          Outside a Vite build the version is unknown and the line is omitted. */}
+      {APP_VERSION !== 'unknown' && <p className="gate-version">גרסה {APP_VERSION}</p>}
+    </form>
+  );
+
+  // With an aside, the form and it are one pair, centred together, the aside as
+  // tall as the form (styles.css, .gate-pair). The aside comes after the form in
+  // the markup, so in a right-to-left row it sits to the form's left, and the
+  // keyboard reaches the password first.
   const gate = (
     <div className={`gate${unlocked ? ' is-over' : ''}${besideForm ? ' has-aside' : ''}`} dir="rtl">
-      <form onSubmit={submit}>
-        {/* The gate is the first thing anyone sees, so it carries the whole
-            lockup in the board's own stacked composition rather than a heading
-            that happens to say the product's name. The h1 is only a wrapper —
-            the mark and the wordmark are .brand, the same component the header
-            renders, so the two screens cannot drift apart. */}
-        <h1>
-          <span className="brand is-stacked">
-            <Logo stacked />
-          </span>
-        </h1>
-        <input
-          type="password"
-          value={pw}
-          onChange={(e) => setPw(e.target.value)}
-          autoFocus
-          placeholder="סיסמה"
-          aria-label="סיסמת גישה"
-        />
-        {locked && <p className="gate-note">הסיסמה לא התקבלה. נסה שוב.</p>}
-        <button type="submit" className="btn btn-primary">
-          כניסה
-        </button>
-        {/* Ran, 24.10.2026: a number on every QA build, so whoever opens the link
-            can say which one is live, and a rollback has a name to go back to.
-            Outside a Vite build the version is unknown and the line is omitted. */}
-        {APP_VERSION !== 'unknown' && <p className="gate-version">גרסה {APP_VERSION}</p>}
-      </form>
-      {/* After the form in the markup, so in a right-to-left row it sits to the
-          form's left, and the keyboard reaches the password first. */}
-      {besideForm}
+      {besideForm ? (
+        <div className="gate-pair">
+          {form}
+          {besideForm}
+        </div>
+      ) : (
+        form
+      )}
     </div>
   );
 

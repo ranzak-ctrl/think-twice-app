@@ -142,12 +142,16 @@ describe('the component', () => {
 describe('the door it stands beside', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('shows it beside the form on the first door, after the form so the password comes first', () => {
+  it('shows it beside the form on the first door, one pair, after the form so the password comes first', () => {
     vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
     const out = renderToString(createElement(PasswordGate, { aside: createElement('div', { id: 'aside-here' }) }, 'the app'));
     expect(out).toContain('has-aside');
     expect(out).toContain('id="aside-here"');
     expect(out.indexOf('type="password"')).toBeLessThan(out.indexOf('id="aside-here"'));
+    // The form and the aside sit inside the one wrapper that centres them.
+    const pair = out.indexOf('class="gate-pair"');
+    expect(pair).toBeGreaterThan(-1);
+    expect(pair).toBeLessThan(out.indexOf('<form'));
     expect(out).not.toContain('the app');
   });
 
@@ -158,17 +162,32 @@ describe('the door it stands beside', () => {
     expect(out).toContain('the app');
     expect(out).not.toContain('aside-here');
     expect(out).not.toContain('has-aside');
+    expect(out).not.toContain('gate-pair');
+  });
+
+  // Ran, 8.12.2026: the animation is as tall as the login card (the pair
+  // stretches it) and two and a half times as wide.
+  it('makes the animation two and a half times as wide as the login card', () => {
+    const card = Number(css.match(/\.gate\.has-aside form \{\s*flex: 0 0 (\d+)px;/)[1]);
+    const whole = Number(css.match(/\.gate-demo \{\s*flex-basis: (\d+)px;/)[1]);
+    expect(card).toBe(340);
+    expect(whole).toBe(2.5 * card);
+    expect(css).toMatch(/\.gate-pair \{\s*display: flex;\s*align-items: stretch;\s*justify-content: center;/);
   });
 
   // The gate carries `has-aside` at every width, and the animation is hidden on
   // a phone. A side-by-side rule outside the wide-screen query would reach the
   // phone's form: a fixed 340px that cannot shrink was clipped at 320px (found
-  // in review, 8.12.2026). In this file a rule inside a query is indented.
+  // in review, 8.12.2026). In this file a rule inside a query is indented. On a
+  // phone the wrapper around the pair is not a box at all.
   it('keeps every side-by-side rule inside the wide-screen query, so a phone’s form still shrinks', () => {
     const rules = css.split('\n').filter((line) => line.includes('.gate.has-aside') && line.trim().endsWith('{'));
     expect(rules.length).toBeGreaterThan(0);
     for (const line of rules) expect(line.startsWith('  ')).toBe(true);
-    const wide = css.slice(css.indexOf('@media (min-width: 901px) {'));
-    expect(wide.slice(0, wide.indexOf('\n}\n'))).toContain('.gate.has-aside form');
+    const wide = css.slice(css.indexOf('@media (min-width: 920px) {'));
+    const inWide = wide.slice(0, wide.indexOf('\n}\n'));
+    expect(inWide).toContain('.gate.has-aside form');
+    expect(inWide).toContain('.gate-pair');
+    expect(css).toMatch(/\n\.gate-pair \{\s*display: contents;\s*\}/);
   });
 });
