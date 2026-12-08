@@ -34,10 +34,12 @@ function interviewFileDev(env) {
         process.env.INTERVIEW_FILE_KEYS = env.INTERVIEW_FILE_KEYS;
       }
       for (const k of ['RESEND_API_KEY', 'MAIL_FROM']) if (env[k]) process.env[k] = env[k];
-      // The same two functions Vercel runs: sealing and opening the file, and
-      // mailing it (which answers "not available" without RESEND_API_KEY and
-      // MAIL_FROM in .env — never VITE_-prefixed).
-      for (const name of ['interview-file', 'send-interview']) {
+      // The same functions Vercel runs: sealing and opening the file, mailing it
+      // (which answers "not available" without RESEND_API_KEY and MAIL_FROM in
+      // .env — never VITE_-prefixed), and the door the password gate asks before
+      // it lets anyone in (open here unless APP_PASSWORD is in the shell: the
+      // dev proxy below checks no password either).
+      for (const name of ['interview-file', 'send-interview', 'door']) {
         server.middlewares.use(`/api/${name}`, async (req, res) => {
           const chunks = [];
           for await (const chunk of req) chunks.push(chunk);

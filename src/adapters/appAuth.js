@@ -54,11 +54,69 @@ export const clearAppPassword = () => {
   try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
 };
 
-// What the door does with what was typed: 'empty' — nothing was typed, so
-// nothing happens; 'unsendable' — it cannot travel, so the door refuses it there
-// and says why; 'kept' — it is stored for the calls, and the server decides.
-export function keepTypedPassword(typed) {
+// ASKING THE DOOR (Ran, 8.12.2026). Until then the gate stored whatever was typed
+// and let the person in, and a wrong password surfaced only after they had
+// written their first answer. Now the gate asks the server first (api/door.js).
+//
+//   'accepted'    the server said yes
+//   'refused'     the server said no
+//   'unreachable' no answer at all: no network, or none within the time
+//   'unknown'     an answer that is not a verdict. This environment has no such
+//                 function (a static preview answers with the page itself), or
+//                 the function failed.
+const DOOR_URL = '/api/door';
+// A cold function start takes a second or two. Past this the door stops waiting.
+const DOOR_TIMEOUT_MS = 10000;
+
+export async function askDoor(password, { fetchImpl = fetch, apiUrl = DOOR_URL, timeoutMs = DOOR_TIMEOUT_MS } = {}) {
+  // What cannot be sent cannot be right, and asking would throw.
+  if (!password || !canTravel(password)) return 'refused';
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(apiUrl, {
+      method: 'POST',
+      headers: { 'x-app-password': password },
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (res.status === 401) return 'refused';
+    if (!res.ok) return 'unknown';
+    let json = null;
+    try {
+      json = await res.json();
+    } catch {
+      json = null;
+    }
+    if (controller?.signal.aborted) return 'unreachable';
+    return json?.ok === true ? 'accepted' : 'unknown';
+  } catch {
+    return 'unreachable';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+// What the door does with what was typed.
+//
+//   'empty'       nothing was typed, so nothing happens
+//   'unsendable'  it cannot travel: refused here, with the reason, and the
+//                 server is never asked
+//   'refused'     the server said no
+//   'unreachable' the server could not be asked. Nobody is let in to write an
+//                 answer that could not be sent either
+//   'entered'     the password is kept for the calls
+//
+// 'entered' is the server's yes, and also the case where the door gave no
+// verdict ('unknown'). Then it is as it was before the door asked: the password
+// is kept, and the first real call decides. A door that cannot be asked must
+// never be a door that cannot be passed.
+export async function enterWith(typed, opts) {
   const v = tidyPassword(typed);
   if (!v) return 'empty';
-  return setAppPassword(v) ? 'kept' : 'unsendable';
+  if (!canTravel(v)) return 'unsendable';
+  const answer = await askDoor(v, opts);
+  if (answer === 'refused' || answer === 'unreachable') return answer;
+  setAppPassword(v);
+  return 'entered';
 }

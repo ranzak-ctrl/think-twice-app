@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { complete } from '../../src/adapters/model.js';
-import { setAppPassword, getAppPassword, canTravel, tidyPassword, keepTypedPassword } from '../../src/adapters/appAuth.js';
+import { setAppPassword, getAppPassword, canTravel, tidyPassword, askDoor, enterWith } from '../../src/adapters/appAuth.js';
 import { sealInterview } from '../../src/adapters/interviewFile.js';
 import { mailAvailable } from '../../src/adapters/interviewMail.js';
 import { createState } from '../../src/core/state.js';
@@ -110,6 +110,11 @@ const lockedProxy = (right) => (init) =>
     ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ content: [{ text: '{"message":"m","evaluation":{}}' }], usage: {} }) }
     : { ok: false, status: 401, headers: { get: () => null }, text: async () => 'Unauthorized', json: async () => ({ error: 'Unauthorized' }) };
 const HEBREW = 'דגכעיחלך'; // what a Latin password becomes on a Hebrew keyboard
+// api/door.js as the browser meets it: the verdict, and nothing else.
+const door = (right) => (init) =>
+  init.headers?.['x-app-password'] === right
+    ? { ok: true, status: 200, json: async () => ({ ok: true, rid: 'r' }) }
+    : { ok: false, status: 401, json: async () => ({ error: 'Unauthorized', rid: 'r' }) };
 
 describe('a password that cannot travel in a header', () => {
   it('is what a browser refuses to send, and nothing else', () => {
@@ -125,24 +130,27 @@ describe('a password that cannot travel in a header', () => {
     expect(canTravel(undefined)).toBe(false);
   });
 
-  it('is refused at the door and never stored', () => {
-    expect(keepTypedPassword(HEBREW)).toBe('unsendable');
+  it('is refused at the door without asking the server, and never stored', async () => {
+    const f = browserFetch(door('right-one'));
+    expect(await enterWith(HEBREW, { fetchImpl: f })).toBe('unsendable');
+    expect(f).not.toHaveBeenCalled();
     expect(getAppPassword()).toBe('');
     expect(sessionStorage.getItem('tt_app_pw')).toBeNull();
     expect(setAppPassword(HEBREW)).toBe(false);
     expect(getAppPassword()).toBe('');
     // …and the one before it is not disturbed by the refusal.
-    expect(keepTypedPassword('  right-one ')).toBe('kept');
-    expect(keepTypedPassword(HEBREW)).toBe('unsendable');
+    expect(await enterWith('  right-one ', { fetchImpl: f })).toBe('entered');
+    expect(await enterWith(HEBREW, { fetchImpl: f })).toBe('unsendable');
     expect(getAppPassword()).toBe('right-one');
-    expect(keepTypedPassword('   ')).toBe('empty');
+    expect(await enterWith('   ', { fetchImpl: f })).toBe('empty');
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
-  it('loses the marks nobody sees when it is pasted out of a Hebrew message, and no letter', () => {
+  it('loses the marks nobody sees when it is pasted out of a Hebrew message, and no letter', async () => {
     // Direction marks, isolates, a zero-width space and a byte-order mark.
     expect(tidyPassword('\u200f\u2066right-one\u2069\u200e ')).toBe('right-one');
     expect(tidyPassword('right\u200b-one\ufeff')).toBe('right-one');
-    expect(keepTypedPassword('\u200fright-one\u200f')).toBe('kept');
+    expect(await enterWith('\u200fright-one\u200f', { fetchImpl: browserFetch(door('right-one')) })).toBe('entered');
     expect(getAppPassword()).toBe('right-one');
     // Letters stay as typed: the wrong keyboard is refused, not edited.
     expect(tidyPassword(` ${HEBREW} `)).toBe(HEBREW);
@@ -175,7 +183,7 @@ describe('a password that cannot travel in a header', () => {
     const refused = await runTurn(before, [], 'הסיפור שלי');
     expect(refused.unauthorized).toBe(true);
     expect(refused.nextState.meta.questionCount).toBe(before.meta.questionCount);
-    expect(keepTypedPassword('right-one')).toBe('kept');
+    expect(await enterWith('right-one', { fetchImpl: browserFetch(door('right-one')) })).toBe('entered');
     const r = await complete({ stage: 1, systemPrompt: 'x', messages: [{ role: 'user', content: 'y' }] });
     expect(r.unauthorized).toBeUndefined();
     expect(r.message).toBe('m');
@@ -200,5 +208,104 @@ describe('a password that cannot travel in a header', () => {
     const g = browserFetch(() => ({ ok: true, status: 200, json: async () => ({ available: true }) }));
     expect(await mailAvailable({ fetchImpl: g })).toBe(true);
     expect(g.mock.calls[0][1].headers['x-app-password']).toBeUndefined();
+  });
+});
+
+// THE DOOR ASKS BEFORE IT LETS ANYONE IN (Ran, 8.12.2026).
+//
+// It used to store whatever was typed and open. A wrong password then surfaced
+// only on the first real call, after the person had written a whole answer.
+describe('the door asks the server before it lets anyone in', () => {
+  it('asks once, with the password in the header and nothing else, and no cache', async () => {
+    const f = browserFetch(door('right-one'));
+    expect(await askDoor('right-one', { fetchImpl: f })).toBe('accepted');
+    expect(f).toHaveBeenCalledTimes(1);
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe('/api/door');
+    expect(init.method).toBe('POST');
+    expect(init.cache).toBe('no-store');
+    expect(init.headers).toEqual({ 'x-app-password': 'right-one' });
+    expect(init.body).toBeUndefined();
+  });
+
+  it('keeps the password the server accepted', async () => {
+    expect(await enterWith('right-one', { fetchImpl: browserFetch(door('right-one')) })).toBe('entered');
+    expect(getAppPassword()).toBe('right-one');
+  });
+
+  it('refuses a wrong password at the door, and keeps nothing', async () => {
+    const f = browserFetch(door('right-one'));
+    expect(await enterWith('wrong-one', { fetchImpl: f })).toBe('refused');
+    expect(getAppPassword()).toBe('');
+    expect(sessionStorage.getItem('tt_app_pw')).toBeNull();
+    // A refusal does not throw out the one already in the tab either.
+    setAppPassword('right-one');
+    expect(await enterWith('wrong-one', { fetchImpl: f })).toBe('refused');
+    expect(getAppPassword()).toBe('right-one');
+  });
+
+  it('lets nobody in while the server cannot be reached, and keeps nothing', async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect(await askDoor('right-one', { fetchImpl: down })).toBe('unreachable');
+    expect(await enterWith('right-one', { fetchImpl: down })).toBe('unreachable');
+    expect(getAppPassword()).toBe('');
+  });
+
+  it('stops waiting for an answer that does not come', async () => {
+    // A fetch that never answers, and gives up when it is told to.
+    const hanging = vi.fn(
+      (url, init) =>
+        new Promise((resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        })
+    );
+    expect(await askDoor('right-one', { fetchImpl: hanging, timeoutMs: 20 })).toBe('unreachable');
+    expect(await enterWith('right-one', { fetchImpl: hanging, timeoutMs: 20 })).toBe('unreachable');
+    expect(getAppPassword()).toBe('');
+  });
+
+  // A door that cannot be asked must never be a door that cannot be passed: the
+  // first real call still decides, as it did before the door asked.
+  it('opens as it always did where the door gives no verdict', async () => {
+    const answers = {
+      'no such function (Vercel)': { ok: false, status: 404, json: async () => ({ error: 'NOT_FOUND' }) },
+      'the function failed': { ok: false, status: 500, json: async () => ({}) },
+      // A static preview answers every path with the page itself.
+      'the page, not the function': {
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token <');
+        },
+      },
+      'a 200 that says nothing': { ok: true, status: 200, json: async () => ({}) },
+      'a 200 that says no': { ok: true, status: 200, json: async () => ({ ok: false }) },
+    };
+    for (const [name, res] of Object.entries(answers)) {
+      sessionStorage.removeItem('tt_app_pw');
+      const f = vi.fn(async () => res);
+      expect(await askDoor('some-password', { fetchImpl: f }), name).toBe('unknown');
+      expect(await enterWith('some-password', { fetchImpl: f }), name).toBe('entered');
+      expect(getAppPassword(), name).toBe('some-password');
+    }
+  });
+
+  it('never asks about a password that cannot travel, or about none', async () => {
+    const f = vi.fn();
+    expect(await askDoor(HEBREW, { fetchImpl: f })).toBe('refused');
+    expect(await askDoor('', { fetchImpl: f })).toBe('refused');
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('still recovers when a password the door accepted is refused later', async () => {
+    // The password changed on the server while the tab was open.
+    live();
+    expect(await enterWith('old-one', { fetchImpl: browserFetch(door('old-one')) })).toBe('entered');
+    vi.stubGlobal('fetch', browserFetch(lockedProxy('new-one')));
+    const r = await complete({ stage: 1, systemPrompt: 'x', messages: [{ role: 'user', content: 'y' }] });
+    expect(r.unauthorized).toBe(true);
+    expect(getAppPassword()).toBe('');
   });
 });

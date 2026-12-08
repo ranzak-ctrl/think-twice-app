@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { requiresPassword, getAppPassword, keepTypedPassword } from '../adapters/appAuth.js';
+import { requiresPassword, getAppPassword, tidyPassword, enterWith } from '../adapters/appAuth.js';
 import { APP_VERSION } from '../adapters/appVersion.js';
 import { Logo } from './icons.jsx';
 
@@ -18,45 +18,73 @@ import { Logo } from './icons.jsx';
 // model.js turns that into `unauthorized`, App re-opens this gate, and the next
 // call carries the password. An environment that forgets the flag still works.
 //
-// ONE REFUSAL THE DOOR MAKES ITSELF: a password that cannot travel to the server
-// at all (appAuth.js, `canTravel`), which in practice is one typed with the
-// keyboard on Hebrew. The server can never be asked about it, so the door says so
-// at once and says why, rather than letting the person in to write a whole answer
-// that cannot be sent (Ran met it on QA, 8.12.2026).
+// THE DOOR ASKS BEFORE IT LETS ANYONE IN (Ran, 8.12.2026). It used to store
+// whatever was typed and open, so a wrong password surfaced only on the first
+// real call, after the person had written a whole answer. Now it asks the server
+// (appAuth.js `enterWith` -> api/door.js) and says what came back:
+//   - the server refused: the same note the mid-interview refusal shows
+//   - the password cannot travel to the server at all, which in practice is one
+//     typed with the keyboard on Hebrew: refused here, with that reason
+//   - no answer: a network note, and what was typed stays in the field, so one
+//     more press asks again
+// Where the door cannot be asked (no such function in this environment), it opens
+// as it always did, and the 401 above remains the real trigger.
 //
 // `aside` is drawn beside the form on the first door only (Ran, 8.12.2026: the
 // entry animation, GateDemo.jsx). Never over a live interview: that door is a
 // re-prompt, not an entrance.
+const NOTES = {
+  refused: 'הסיסמה לא התקבלה. נסה שוב.',
+  unsendable: 'הסיסמה לא התקבלה. בדוק שהמקלדת באנגלית ונסה שוב.',
+  unreachable: 'בעיית תקשורת. בדוק את החיבור לאינטרנט ונסה שוב.',
+};
+
 export default function PasswordGate({ children, locked, onUnlock, aside = null }) {
   const [unlocked, setUnlocked] = useState(!requiresPassword() || !!getAppPassword());
   const [pw, setPw] = useState('');
-  // The last password typed here was one that cannot travel.
-  const [unsendable, setUnsendable] = useState(false);
+  // What the door last said about a password typed here: one of NOTES, or null.
+  const [note, setNote] = useState(null);
+  // The server is being asked.
+  const [checking, setChecking] = useState(false);
   const inputRef = useRef(null);
 
   // `locked` is the server having just refused; it reopens the gate over a
   // session that thought it was already through.
   if (unlocked && !locked) return children;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    const outcome = keepTypedPassword(pw);
-    if (outcome === 'empty') return;
-    setPw('');
-    if (outcome === 'unsendable') {
-      setUnsendable(true);
-      // The field is the next thing they need, wherever the click landed.
-      inputRef.current?.focus();
+    if (checking || !tidyPassword(pw)) return;
+    setChecking(true);
+    let outcome;
+    try {
+      outcome = await enterWith(pw);
+    } finally {
+      setChecking(false);
+    }
+    if (outcome === 'entered') {
+      setPw('');
+      setNote(null);
+      setUnlocked(true);
+      onUnlock?.();
       return;
     }
-    setUnsendable(false);
-    setUnlocked(true);
-    onUnlock?.();
+    if (outcome === 'empty') return;
+    // No answer is not a refusal: what was typed stays, and one more press asks
+    // again. A refused password is cleared, to be typed anew.
+    if (outcome !== 'unreachable') setPw('');
+    setNote(outcome);
+    // The field is the next thing they need, wherever the click landed.
+    inputRef.current?.focus();
   };
+
+  // The server's refusal of a real call (`locked`) reads the same as its refusal
+  // at the door.
+  const shown = note ?? (locked ? 'refused' : null);
 
   const besideForm = unlocked ? null : aside;
   const form = (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} aria-busy={checking}>
       {/* The gate is the first thing anyone sees, so it carries the whole
           lockup in the board's own stacked composition rather than a heading
           that happens to say the product's name. The h1 is only a wrapper —
@@ -72,19 +100,18 @@ export default function PasswordGate({ children, locked, onUnlock, aside = null 
         type="password"
         value={pw}
         onChange={(e) => setPw(e.target.value)}
+        readOnly={checking}
         autoFocus
         placeholder="סיסמה"
         aria-label="סיסמת גישה"
       />
-      {unsendable ? (
+      {shown && (
         <p className="gate-note" role="alert">
-          הסיסמה לא התקבלה. בדוק שהמקלדת באנגלית ונסה שוב.
+          {NOTES[shown]}
         </p>
-      ) : (
-        locked && <p className="gate-note">הסיסמה לא התקבלה. נסה שוב.</p>
       )}
-      <button type="submit" className="btn btn-primary">
-        כניסה
+      <button type="submit" className="btn btn-primary" disabled={checking}>
+        {checking ? 'בודק…' : 'כניסה'}
       </button>
       {/* Ran, 24.10.2026: a number on every QA build, so whoever opens the link
           can say which one is live, and a rollback has a name to go back to.
