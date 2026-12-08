@@ -30,6 +30,7 @@ Unless `$ARGUMENTS` contains `--skip-checks`, run `/ship-check` first and stop i
 **5 · Verify.**
 - `/api/ping` returns 200
 - the door (`POST /api/door`) answers 401 with no `x-app-password` and 200 `{"ok":true}` with the correct one — the password gate asks it before letting anyone in
+- the door answers 200 to the password the popup shows (`SHOWN_PASSWORD` in `src/ui/aboutPrototype.js`). The popup in front of the login gives that password to every visitor; if the server holds another one, every visitor is sent to a door that refuses them. A 401 here means `APP_PASSWORD` in Vercel and the file have drifted apart: stop and tell Ran
 - the proxy rejects a request with no `x-app-password`
 - the proxy returns a real completion with the correct password
 - the served asset hash differs from the previous deployment, proving new code is live
