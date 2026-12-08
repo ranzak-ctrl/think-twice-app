@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { requiresPassword, getAppPassword, setAppPassword } from '../adapters/appAuth.js';
+import { useRef, useState } from 'react';
+import { requiresPassword, getAppPassword, keepTypedPassword } from '../adapters/appAuth.js';
 import { APP_VERSION } from '../adapters/appVersion.js';
 import { Logo } from './icons.jsx';
 
@@ -18,12 +18,21 @@ import { Logo } from './icons.jsx';
 // model.js turns that into `unauthorized`, App re-opens this gate, and the next
 // call carries the password. An environment that forgets the flag still works.
 //
+// ONE REFUSAL THE DOOR MAKES ITSELF: a password that cannot travel to the server
+// at all (appAuth.js, `canTravel`), which in practice is one typed with the
+// keyboard on Hebrew. The server can never be asked about it, so the door says so
+// at once and says why, rather than letting the person in to write a whole answer
+// that cannot be sent (Ran met it on QA, 8.12.2026).
+//
 // `aside` is drawn beside the form on the first door only (Ran, 8.12.2026: the
 // entry animation, GateDemo.jsx). Never over a live interview: that door is a
 // re-prompt, not an entrance.
 export default function PasswordGate({ children, locked, onUnlock, aside = null }) {
   const [unlocked, setUnlocked] = useState(!requiresPassword() || !!getAppPassword());
   const [pw, setPw] = useState('');
+  // The last password typed here was one that cannot travel.
+  const [unsendable, setUnsendable] = useState(false);
+  const inputRef = useRef(null);
 
   // `locked` is the server having just refused; it reopens the gate over a
   // session that thought it was already through.
@@ -31,11 +40,17 @@ export default function PasswordGate({ children, locked, onUnlock, aside = null 
 
   const submit = (e) => {
     e.preventDefault();
-    const v = pw.trim();
-    if (!v) return;
-    setAppPassword(v);
-    setUnlocked(true);
+    const outcome = keepTypedPassword(pw);
+    if (outcome === 'empty') return;
     setPw('');
+    if (outcome === 'unsendable') {
+      setUnsendable(true);
+      // The field is the next thing they need, wherever the click landed.
+      inputRef.current?.focus();
+      return;
+    }
+    setUnsendable(false);
+    setUnlocked(true);
     onUnlock?.();
   };
 
@@ -53,6 +68,7 @@ export default function PasswordGate({ children, locked, onUnlock, aside = null 
         </span>
       </h1>
       <input
+        ref={inputRef}
         type="password"
         value={pw}
         onChange={(e) => setPw(e.target.value)}
@@ -60,7 +76,13 @@ export default function PasswordGate({ children, locked, onUnlock, aside = null 
         placeholder="סיסמה"
         aria-label="סיסמת גישה"
       />
-      {locked && <p className="gate-note">הסיסמה לא התקבלה. נסה שוב.</p>}
+      {unsendable ? (
+        <p className="gate-note" role="alert">
+          הסיסמה לא התקבלה. בדוק שהמקלדת באנגלית ונסה שוב.
+        </p>
+      ) : (
+        locked && <p className="gate-note">הסיסמה לא התקבלה. נסה שוב.</p>
+      )}
       <button type="submit" className="btn btn-primary">
         כניסה
       </button>
