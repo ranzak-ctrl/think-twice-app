@@ -53,8 +53,13 @@ export const thinkTwiceAdult = {
   // not a party to, and is handed again the turns an earlier pass failed on (its
   // text, v3); the saved state counts how many of the person's turns the record
   // holds (meta.recordedThroughTurn; migrations.js, step 4). No stage, slot,
-  // threshold or dependency moved.
-  version: 5,
+  // threshold or dependency moved. 6 (8.12.2026, Ran's ruling of that day): the
+  // registrar takes command of the story — it reports what it could not settle
+  // (`clarifications`) and the interviewer is made to ask it; the registrar sees
+  // the ids of what it recorded; the drawing says who did what to whom. The saved
+  // state gains `clarifications` and two bookkeeping fields in meta (its text, v4;
+  // migrations.js, step 5). Again no stage, slot, threshold or dependency moved.
+  version: 6,
 
   // The Router's numbers. Each is a pack decision; none is clinically validated
   // beyond what docs/questions-for-natali.md records (§1 load guard, §13 grace).

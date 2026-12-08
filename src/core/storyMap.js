@@ -83,7 +83,8 @@
 // which is visibly not the same thing, and is there so a cube is never empty rather
 // than because it is good.
 
-import { buildCast } from './story.js';
+import { buildCast, SELF_ADDRESS } from './story.js';
+import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
 import { DEFAULT_PACK, barredSlots, mapNarrative, mapTimeline, mapSource, parseSlotRef } from './pack.js';
@@ -224,6 +225,8 @@ function nodesOf(state, pack) {
       label: n.label,
       seq: n.seq ?? 0,
       phase: n.phase ?? '',
+      actor: n.actor ?? '',
+      toward: n.toward ?? '',
       ...certaintyOf(state, n.slot, pack, barred),
     });
   }
@@ -278,7 +281,35 @@ function nodesOf(state, pack) {
 // answered the way she did in that minute.
 export function buildMap(state, pack = DEFAULT_PACK) {
   const cast = buildCast(state?.actorMap).map((a) => ({ ...a, label: shorten(a.label) }));
-  const all = nodesOf(state, pack);
+
+  // ── WHO DID WHAT, AND TO WHOM ──
+  // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
+  // איזו פעולה בוצעה על ידי איזו דמות? אל איזה דמות היתה פעולה כלשהי מכוונת? בלי
+  // הקשרים האלה הסיפור לא שלם". The record's `actor` and `toward` (eventMap.js)
+  // become a caption over each cube — "אתה → הבת" — in the cast's own names, and
+  // below, a character is placed level with the beats it did or received, not only
+  // with what a confirmed edge happens to touch. A character the registrar named
+  // on a beat but never registered keeps its id as its name: a Latin id in the
+  // drawing is a thing to clear up, not a thing to hide (eventView.js does the same).
+  const isCastSelf = (a) => isSelf(a.id) || a.label === SELF_ADDRESS;
+  const member = (id) => {
+    if (typeof id !== 'string' || !id.trim()) return null;
+    return (isSelf(id) ? cast.find(isCastSelf) : cast.find((a) => a.id === id)) ?? null;
+  };
+  const nameFor = (id) => {
+    if (typeof id !== 'string' || !id.trim()) return '';
+    const a = member(id);
+    if (a) return a.label;
+    return isSelf(id) ? SELF_ADDRESS : shorten(id);
+  };
+  const whoOf = (n) => {
+    const a = nameFor(n.actor);
+    const t = nameFor(n.toward);
+    if (a && t) return `${a} → ${t}`;
+    return a || (t ? `→ ${t}` : '');
+  };
+
+  const all = nodesOf(state, pack).map((n) => ({ ...n, who: whoOf(n) }));
   let stations = all.filter((n) => n.scale !== 'ongoing');
   const ground = all.filter((n) => n.scale === 'ongoing');
 
@@ -444,6 +475,10 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // thing this character has a confirmed relation to, whichever way the arrow runs
   // — being the object of a relation ("that is because of her") locates her on the
   // map exactly as much as being its subject does.
+  //
+  // And by what the record says they did or received (header of buildMap): a
+  // character with no confirmed edge used to float at the top of its column, away
+  // from every one of its own actions.
   const agents = cast.map((a) => {
     const self = `actor:${a.id}`;
     const anchors = new Set();
@@ -451,6 +486,9 @@ export function buildMap(state, pack = DEFAULT_PACK) {
       if (!e.confirmed) continue;
       if (e.from === self && placedIds.has(e.to) && e.to !== self) anchors.add(e.to);
       if (e.to === self && placedIds.has(e.from) && e.from !== self) anchors.add(e.from);
+    }
+    for (const n of [...stations, ...ground]) {
+      if (member(n.actor) === a || member(n.toward) === a) anchors.add(n.id);
     }
     return { ...a, anchors: [...anchors] };
   });

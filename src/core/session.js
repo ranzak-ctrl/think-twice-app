@@ -35,10 +35,43 @@ import {
   mergeGroups,
   mergeNodes,
   deriveActorsScore,
+  nextClarification,
 } from './state.js';
 import { preCheck } from '../safety/index.js';
 
 const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
+
+// ── THE REGISTRAR TAKES COMMAND (Ran, 8.12.2026) ──
+// "אם הרשם מתקשה להבין את ציר הזמן נאפשר לו לשאול שאלה שתפקידה ליצור סדר בסיפור
+// מחוץ למטרות של המראיין הפעיל באותו רגע. (הוא מחייב את המראיין לשאול משהו בשמו)
+// … אם הוא מרגיש שחסר מידע שידרוס את המראיין וישלים אותו. בלי הסיפור אין ראיון."
+//
+// How that is held without touching the Router: the registrar reports what it
+// could not settle (`clarifications`, state.js); after its pass, the oldest one
+// still open and not yet asked becomes an instruction in the INTERVIEWER's prompt
+// for this turn (promptBuilder.js, renderRegistrarAsk), and the interviewer asks it
+// in its own words. It is an ordinary turn in every other respect — the evaluator
+// scores, the Router decides from coverage alone, nothing moves a stage — with
+// three guards the code owns:
+//   · each clarification is asked ONCE (`askedTurn`); the registrar closes it by
+//     id when the answer arrives, and one it never closes is not asked again;
+//   · at most this many turns in a row are the registrar's, then one is the
+//     interviewer's own, so an interview is never only the registrar clearing up
+//     the story — the person came to be interviewed;
+//   · not in the stage that decides, nor in a closing stage after it: the story is
+//     told by then, and 6→7 is one-way (the Transition Protocol) — a story question
+//     there would re-open what the Router closed, from the side. A clarification
+//     raised there waits; the readable export shows it open.
+// A commanded turn does not count toward the stage's saturation when it brought
+// the stage nothing new: it was not the stage's turn to begin with. It does count
+// as a question asked (the overload backstop is about the person's fatigue).
+export const REGISTRAR_ASK_MAX_STREAK = 2;
+
+// Whether the registrar may command the interviewer in this stage (see above).
+function registrarMayAsk(pack, stage) {
+  const st = stageAt(pack, stage);
+  return Boolean(st) && !hasComponent(st, 'decision') && !hasComponent(st, 'closing');
+}
 
 const EMPTY_USAGE = {
   inputTokens: 0,
@@ -176,9 +209,26 @@ export async function runTurn(state, history, userText, deps) {
   const cut = registrarRan && registrar.failure?.kind === 'truncated';
   const dropped = cut ? reading.skipped + Math.ceil(handed / 2) : 0;
   const recordedNow = registrar.error ? recordedBefore + dropped : reading.turn;
-  const probeState = registrarRan
+  let probeState = registrarRan
     ? { ...registrar.state, meta: { ...registrar.state.meta, recordedThroughTurn: recordedNow } }
     : registrar.state;
+
+  // ── The registrar's question for this turn, if it has one (see the header) ──
+  // Picked from the state the registrar just wrote, so a hole it found in THIS
+  // answer is asked about at once. `meta.registrarAsk` is this turn's instruction
+  // and nothing else: set here every turn, to the question or to null.
+  const streak = probeState.meta.registrarAskStreak ?? 0;
+  const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < REGISTRAR_ASK_MAX_STREAK
+    ? nextClarification(probeState)
+    : null;
+  const commanded = wanted ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
+  probeState = {
+    ...probeState,
+    meta: { ...probeState.meta, registrarAsk: commanded, registrarAskStreak: commanded ? streak + 1 : 0 },
+    ...(commanded
+      ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, askedTurn: turn } } }
+      : {}),
+  };
   // What could not be used, as the model wrote it — see the note on runTurn.
   const failedReplies = (registrar.failedReplies ?? []).map((r) => ({ mode: 'registrar', stage, turn, ...r }));
   // What the registrar did this turn, for guide mode: whether it ran, whether it
@@ -281,9 +331,11 @@ export async function runTurn(state, history, userText, deps) {
   // prompt can name the stage's boundaries to the model (promptBuilder.js, hidden
   // from the person), and the guide panel can show it to a tester. Not a failure:
   // the interview can always be brought back on track, and never stops for this.
+  // A question the registrar ordered is outside the stage's goal BY DESIGN (Ran,
+  // 8.12.2026), so it is not a deviation and earns no correction.
   {
     const asks = typeof ev.asks === 'string' ? parseSlotRef(pack, ev.asks) : null;
-    const strayed = asks && asks.key !== currentKey ? { asked: ev.asks, stage: currentKey } : null;
+    const strayed = !commanded && asks && asks.key !== currentKey ? { asked: ev.asks, stage: currentKey } : null;
     nextState = { ...nextState, meta: { ...nextState.meta, offStage: strayed } };
   }
 
@@ -381,16 +433,24 @@ export async function runTurn(state, history, userText, deps) {
   // Counters + per-turn signals. Saturation tracks real coverage progress, not the
   // model's "new_info" self-report (which over-reports — Ran, live testing: saturation
   // stuck at 0). A turn that raised no current-stage slot counts toward saturation —
-  // the stage's own slots, as the pack lists them, and nothing else.
+  // the stage's own slots, as the pack lists them, and nothing else. Except a turn
+  // the registrar commanded (header) and the interviewer actually took: it asked
+  // about the story, not the stage, so bringing the stage nothing new is no sign the
+  // stage is exhausted. A failed call on a commanded turn asked nothing for anyone,
+  // and counts the way any failed turn counts. The freeze is bounded by the streak
+  // cap (at most two of every three turns), and the question count still grows, so
+  // the load guard is untouched: the registrar can delay a saturation, never hasten
+  // one (router-guard, 8.12.2026; the exception is written into the protocol).
   const beforeCov = state.coverage[currentKey] ?? {};
   const afterCov = nextState.coverage[currentKey] ?? {};
   const newInfo = currentSlots.some((k) => slotLevel(afterCov[k]) > slotLevel(beforeCov[k]));
+  const registrarsTurn = !!commanded && result.ok;
   nextState = {
     ...nextState,
     meta: {
       ...nextState.meta,
       questionCount: nextState.meta.questionCount + 1,
-      saturationCount: newInfo ? 0 : nextState.meta.saturationCount + 1,
+      saturationCount: newInfo ? 0 : registrarsTurn ? nextState.meta.saturationCount : nextState.meta.saturationCount + 1,
       mergeAttempt: ev.mergeAttempt ?? null,
       signals: {
         overflow: !!ev.flagOverflow,
@@ -625,6 +685,20 @@ export async function runTurn(state, history, userText, deps) {
   // ahead of advanceStage's own line, so the trail reads cause, then effect.
   if (decision.decision !== Decision.REQUEST_CONFIRMATION) {
     nextState = logDecision(nextState, decision.decision, decision.reason, stage);
+  }
+
+  // The registrar's question counts as asked only if the person was asked it: the
+  // interviewer's own reply, as it came. A transition (summary + opener), a board,
+  // a re-open or a failed call put something else in its place, and then the
+  // clarification is open again for the next turn — and the next turn is not the
+  // second of a streak.
+  if (commanded && !(result.ok && reply === result.message)) {
+    const prev = nextState.clarifications?.[commanded.id];
+    nextState = {
+      ...nextState,
+      meta: { ...nextState.meta, registrarAsk: null, registrarAskStreak: streak },
+      ...(prev ? { clarifications: { ...nextState.clarifications, [commanded.id]: { ...prev, askedTurn: null } } } : {}),
+    };
   }
 
   nextState = { ...nextState, meta: { ...nextState.meta, usage } };

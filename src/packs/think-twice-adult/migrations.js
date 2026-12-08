@@ -57,4 +57,21 @@ export const thinkTwiceAdultMigrations = {
       state: { ...session.state, meta: { ...(session.state?.meta ?? {}), recordedThroughTurn: answered } },
     };
   },
+  // 5 → 6 (8.12.2026): the registrar takes command of the story (Ran's ruling of
+  // that day). The state gains `clarifications` — what the registrar could not
+  // settle, for the interviewer to ask in its name — and meta gains the question
+  // ordered this turn (`registrarAsk`) and how many turns in a row were the
+  // registrar's (`registrarAskStreak`). A version-5 file has none of these: its app
+  // never asked anything in the registrar's name, so the stores start empty — no
+  // open question, no streak — exactly what version 6 writes for an interview in
+  // which the registrar has not yet asked. The Router never reads any of them;
+  // no slot, score or stage moves.
+  5: (session) => ({
+    ...session,
+    state: {
+      ...session.state,
+      clarifications: session.state?.clarifications ?? {},
+      meta: { ...(session.state?.meta ?? {}), registrarAsk: null, registrarAskStreak: 0 },
+    },
+  }),
 };

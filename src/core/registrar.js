@@ -64,6 +64,7 @@ import {
   mergeEdges,
   mergeGroups,
   mergeOpenForks,
+  mergeClarifications,
   deriveActorsScore,
   recordGapObservation,
 } from './state.js';
@@ -79,6 +80,9 @@ const REPORT_LISTS = {
   groups: 'groups',
   open_forks: 'openForks',
   gap_observations: 'gapObservations',
+  // What the registrar could not settle from the transcript, for the interviewer
+  // to ask in its name (Ran, 8.12.2026; state.js mergeClarifications).
+  clarifications: 'clarifications',
 };
 
 // A key the report does not have, that plainly means one it does. Seen live
@@ -89,7 +93,7 @@ const REPORT_LISTS = {
 // so that how often the model does this stays visible. The names this pattern
 // can match are a closed list of this file's own words, which is why they may be
 // named at all (see `unknown` below).
-const FOLDED = /^(beat|stance|emotion|actor|edge|group|open_fork|gap_observation)_(?:updates?|corrections?|changes?)$/;
+const FOLDED = /^(beat|stance|emotion|actor|edge|group|open_fork|gap_observation|clarification)_(?:updates?|corrections?|changes?)$/;
 const FOLD_TARGET = {
   beat: 'beats',
   stance: 'stances',
@@ -99,6 +103,7 @@ const FOLD_TARGET = {
   group: 'groups',
   open_fork: 'open_forks',
   gap_observation: 'gap_observations',
+  clarification: 'clarifications',
 };
 
 // Parse the registrar's reply. Deliberately NOT responseParser.parseResponse: that
@@ -209,6 +214,10 @@ export function applyRegistrar(state, deltas, turn = 0, pack = DEFAULT_PACK) {
   if (deltas.edges?.length) next = mergeEdges(next, deltas.edges, pack);
   if (deltas.groups?.length) next = mergeGroups(next, deltas.groups, pack);
   if (deltas.openForks?.length) next = mergeOpenForks(next, deltas.openForks);
+
+  // What it could not settle. Stored here; WHICH one the interviewer is made to ask,
+  // and when, is session.js's (the code decides, the registrar reports).
+  if (deltas.clarifications?.length) next = mergeClarifications(next, deltas.clarifications);
 
   // Contradiction against past versions of the story. Ran raised this as a Router
   // job; it is the registrar's, because the registrar is the only component that

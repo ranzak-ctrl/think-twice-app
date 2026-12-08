@@ -105,6 +105,17 @@ export function createState(pack = DEFAULT_PACK) {
     // process that contains its own beats. See mergeGroups.
     groups: {},
 
+    // Clarifications (מה לא ברור לרשם) — what the REGISTRAR could not settle from
+    // the transcript, keyed by its own stable id. Each: { id, question, about,
+    // settled, askedTurn, seq }. Ran, 8.12.2026: the registrar is responsible for a
+    // complete understanding of the story — when and in what order, who did what,
+    // what was promised, done, said — and when something is unclear it takes
+    // command and the interviewer asks in its name, outside the stage's goal of the
+    // moment. The registrar reports and settles them; the CODE decides which one
+    // is asked, when (session.js), and owns `askedTurn`. The Router never reads
+    // them. See mergeClarifications and nextClarification.
+    clarifications: {},
+
     meta: {
       currentStage: 1,
       questionCount: 0,        // questions asked in current stage
@@ -128,6 +139,15 @@ export function createState(pack = DEFAULT_PACK) {
       // session.js on a registrar pass that succeeded; the Router never reads it.
       // A file saved before it existed has none, and is read as "all but this turn".
       recordedThroughTurn: 0,
+      // The registrar's question the interviewer was ordered to ask THIS turn
+      // (Ran, 8.12.2026): { id, question, about } for one turn, then set again or
+      // cleared by session.js — or null. Rendered into the interviewer's turn
+      // prompt only (promptBuilder.js) and shown in guide mode. The Router never
+      // reads it. `registrarAskStreak` counts the consecutive turns the registrar
+      // has commanded, so the interview is never only the registrar's questions
+      // (REGISTRAR_ASK_MAX_STREAK, session.js).
+      registrarAsk: null,
+      registrarAskStreak: 0,
       // (awaitingConfirmation, pendingNextStage, pendingClose and confirmationFloor
       // lived here until 24.10.2026, when the end-of-stage confirmation went —
       // router.js advanceStage. A file from before may still carry them; nothing
@@ -655,6 +675,84 @@ export function mergeOpenForks(state, reported) {
   return { ...state, openForks: byId };
 }
 
+// ── Clarifications (מה לא ברור לרשם) ──
+// Ran, 8.12.2026, after his own run of that day, where the drawing ordered a shout
+// twice and put "sit quietly" after the whole argument: "לסיפור יש ציר זמן. התפקיד
+// של הרשם זה לבנות את הסיפור כפי שהיה במציאות ולא לפי הסדר שהמרואיין בוחר להציג
+// אותם. … הרשם אחראי להבנה מוחלטת של הסיפור, שיקח פיקוד אם משהו לא ברור לו — מתי
+// ובאיזה סדר הדברים קרו? מי ביצע מה? מה הובטח? מה בוצע? מה נאמר? … אם הוא מרגיש
+// שחסר מידע שידרוס את המראיין וישלים אותו. בלי הסיפור אין ראיון."
+//
+// So the registrar has a way to say what it could not settle, and the interviewer
+// is made to ask it (session.js). Three things this store is NOT:
+//
+//   openForks  a fact about the WORLD the story left open — drawn for the person.
+//              A clarification is a hole in OUR picture of what happened, and it
+//              is never drawn: it is asked, and then it is gone.
+//   gaps       a contradiction between versions of the telling — hidden, handled by
+//              the asterisk and never confronted (gap-management.md §10.2). What
+//              the registrar may ask about a contradiction is Natali's call, so a
+//              gap does not become a clarification by itself. When the gap
+//              mechanism is switched on, this is the channel it will speak through
+//              (Ran, 8.12.2026).
+//   a message  the registrar still says nothing to the person. The question is
+//              handed to the interviewer, who asks it in its own words.
+//
+// The registrar reports DELTAS keyed by a stable id, like the forks; the CODE
+// merges, owns `askedTurn` (the turn the interviewer was made to ask it; null
+// until then) and `seq` (the order raised, which is the order asked), and only an
+// explicit `settled: true` from the registrar closes one. `about` names what kind
+// of hole it is, from a closed list, so guide mode and the readable export can
+// count kinds without reading the question (principle 6 keeps the question itself
+// in the state, in memory, like every other entity).
+export const CLARIFICATION_KINDS = ['order', 'actor', 'promised', 'done', 'said', 'other'];
+export const CLARIFICATIONS_MAX = 24;
+const CLARIFICATION_TEXT_MAX = 160;
+
+const clarificationText = (v) => {
+  const t = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  return t.length > CLARIFICATION_TEXT_MAX ? t.slice(0, CLARIFICATION_TEXT_MAX).trim() : t;
+};
+
+export function mergeClarifications(state, reported) {
+  const byId = { ...(state.clarifications ?? {}) };
+  let seq = Math.max(0, ...Object.values(byId).map((c) => c.seq ?? 0));
+  for (const c of Array.isArray(reported) ? reported : []) {
+    const question = clarificationText(c?.question);
+    const id = typeof c?.id === 'string' && c.id.trim() ? c.id.trim().slice(0, 60) : question;
+    if (!id) continue;
+    const prev = byId[id];
+    // A new one needs a question; a delta on a known one may carry only `settled`.
+    if (!prev && !question) continue;
+    // Full: a new clarification is dropped rather than pushing out one still open.
+    // A correction to one already here always applies.
+    if (!prev && Object.keys(byId).length >= CLARIFICATIONS_MAX) continue;
+    const about = CLARIFICATION_KINDS.includes(c?.about) ? c.about : (prev?.about ?? 'other');
+    byId[id] = {
+      id,
+      question: question || prev.question,
+      about,
+      settled: typeof c?.settled === 'boolean' ? c.settled : (prev?.settled ?? false),
+      askedTurn: prev?.askedTurn ?? null,
+      seq: prev?.seq ?? ++seq,
+    };
+  }
+  return { ...state, clarifications: byId };
+}
+
+// The clarification the interviewer is to ask next: the oldest one still open that
+// has not been asked yet. Each is asked ONCE — the registrar closes it by id when
+// the answer arrives, and one it never closes is not asked again, so the person is
+// never asked the same thing twice because the registrar lost track of it. Null
+// when there is nothing to ask.
+export function nextClarification(state) {
+  return (
+    Object.values(state?.clarifications ?? {})
+      .filter((c) => c && !c.settled && c.askedTurn == null && c.question)
+      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0] ?? null
+  );
+}
+
 // ── Gap-management (Build 1): consistency measure + asterisk (כוכבית) ──
 // The model reports a point observation { target, dimension, level, note }; the
 // CODE owns the record (status, counters, history). Build 1 scope = record + star
@@ -803,6 +901,7 @@ export function importState(json) {
     findings: state.findings ?? {},
     actorMap: state.actorMap ?? {},
     openForks: state.openForks ?? {},
+    clarifications: state.clarifications ?? {},
     mapLabels: state.mapLabels ?? {},
     nodes: state.nodes ?? {},
     edges: state.edges ?? {},

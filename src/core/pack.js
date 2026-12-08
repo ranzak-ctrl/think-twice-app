@@ -426,10 +426,12 @@ function validateMap(pack, err) {
 
 // ── The pack's texts ──
 // What the engine needs from `prompts` to run an interview of this pack (the shape
-// is documented in promptBuilder.js). Two texts are conditional and checked where
+// is documented in promptBuilder.js). Three texts are conditional and checked where
 // they are used: `registrar` only while the registrar is switched on (engine.js
-// knows the switch; this module must import nothing from core), and `judge`, which
-// belongs to the acceptance harness and not to the interview (judge.js).
+// knows the switch; this module must import nothing from core); `registrarAsk`,
+// which goes with it — a pack that has a registrar must say how the interviewer
+// asks a question in its name (below); and `judge`, which belongs to the
+// acceptance harness and not to the interview (judge.js).
 export const REQUIRED_PROMPTS = ['resistance', 'evaluator', 'summary', 'summaryNudge', 'opener', 'board'];
 
 export function validatePrompts(pack, prompts) {
@@ -445,6 +447,13 @@ export function validatePrompts(pack, prompts) {
   const g = prompts.guidelines;
   if (!isObj(g) || typeof g.super !== 'string' || !g.super.trim() || typeof g.specific !== 'string' || !g.specific.trim()) {
     errors.push('prompts.guidelines must be { super, specific }, both non-empty');
+  }
+  // An interview with a registrar lets it hand the interviewer a question to ask in
+  // its name (Ran, 8.12.2026; promptBuilder.js renderRegistrarAsk). The words of
+  // that instruction are the pack's. One that opts out of the registrar (null) has
+  // nobody to ask, and needs none.
+  if (prompts.registrar !== null && (typeof prompts.registrarAsk !== 'string' || !prompts.registrarAsk.trim())) {
+    errors.push('prompts.registrarAsk is missing — the registrar hands its questions to the interviewer through it');
   }
   // At least one real line: every prompt prints this list under its own heading.
   if (

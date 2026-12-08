@@ -100,7 +100,21 @@ export function nodesFromRecord(state, pack = DEFAULT_PACK) {
     if (kind !== 'beat' && !OWNED.has(e.source)) continue; // offered, or nobody's — not his (see above)
     const label = nameOf(e);
     if (!label) continue; // a cube with no name is not a cube
-    out[`${kind}:${e.id}`] = { id: `${kind}:${e.id}`, label, slot: e.slot, scale: scaleOf(e, kind), seq: ++seq, phase: e.phase ?? '' };
+    out[`${kind}:${e.id}`] = {
+      id: `${kind}:${e.id}`,
+      label,
+      slot: e.slot,
+      scale: scaleOf(e, kind),
+      seq: ++seq,
+      phase: e.phase ?? '',
+      // Who did, wanted or felt it, and — for a beat — whom it was aimed at. The
+      // record held both all along and the drawing showed neither (Ran, 8.12.2026:
+      // "בציור לא מיוצג הקשר בין הדמות לפעולה … אל איזה דמות היתה פעולה כלשהי
+      // מכוונת"). storyMap.js turns them into the cube's caption and into where
+      // the character stands.
+      actor: typeof e.actor === 'string' ? e.actor : '',
+      toward: kind === 'beat' && typeof e.toward === 'string' ? e.toward : '',
+    };
   }
   return out;
 }

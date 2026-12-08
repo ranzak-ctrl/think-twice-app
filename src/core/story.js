@@ -151,7 +151,9 @@ function toLabel(raw) {
 // bars anything the cynic reads as condescension. Matched on the whole trimmed
 // label so a real character named in one of these words is untouched.
 const SELF_LABELS = new Set(['המשתמש', 'משתמש', 'המרואיין', 'אני', 'עצמי', 'user']);
-const SELF_ADDRESS = 'אתה';
+// Exported for the map's captions (storyMap.js), so the person's own actions are
+// signed the way the person is named in the cast.
+export const SELF_ADDRESS = 'אתה';
 
 // The cast is NAMES ONLY — who is in this story, nothing else.
 //

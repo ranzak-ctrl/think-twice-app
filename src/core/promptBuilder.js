@@ -172,7 +172,10 @@ export function buildRegistrarPrompt({ state, prompts, pack = DEFAULT_PACK }) {
   // Unredacted (the registrar records the wound too), but without the course
   // correction a stray question leaves behind: that block tells the interviewer
   // what to ask next, and here it would be a speaking instruction in a JSON-only call.
-  return { stable: text(prompts, 'registrar'), volatile: summarizeState(state, { full: true, pack }) };
+  // `registrar` adds what only the registrar needs: the id of every entity in the
+  // account, so it corrects what it recorded instead of recording it again, and
+  // its own open clarifications, so it closes them by id (Ran, 8.12.2026).
+  return { stable: text(prompts, 'registrar'), volatile: summarizeState(state, { full: true, pack, registrar: true }) };
 }
 
 // Summary mode — built when the Router decides a stage transition is due.
@@ -397,7 +400,38 @@ function renderOffStage(state, pack) {
   ].join('\n');
 }
 
-function summarizeState(state, { full = false, correction = false, pack, prompts } = {}) {
+// The registrar's question, put to the one who writes the next question. Ran,
+// 8.12.2026: "הרשם … שיקח פיקוד אם משהו לא ברור לו … הוא מחייב את המראיין לשאול
+// משהו בשמו … אם הוא מרגיש שחסר מידע שידרוס את המראיין וישלים אותו." session.js
+// picks the clarification and sets `meta.registrarAsk` for this one turn; the
+// words of the instruction are the pack's (`prompts.registrarAsk`, prompt-editor),
+// and the question is the registrar's own. Hidden from the person, like every
+// block here; the interviewer asks it in its own words, as one question, and says
+// nothing about where it came from. The stage does not change — the Router never
+// sees this — and whatever the person answers is recorded to its slot as always.
+function renderRegistrarAsk(state, prompts) {
+  const ask = state?.meta?.registrarAsk;
+  if (!ask || typeof ask.question !== 'string' || !ask.question.trim()) return '';
+  return [
+    '## שאלת הרשם (hidden from user)',
+    text(prompts, 'registrarAsk').trim(),
+    `השאלה שהרשם מבקש לשאול עכשיו: ${ask.question.trim()}`,
+  ].join('\n');
+}
+
+// The registrar's own open clarifications, by id, so it can close one when the
+// transcript answers it — or correct its wording. Only in its own prompt: the
+// interviewer is handed one at a time, as an instruction (renderRegistrarAsk), and a
+// list of open questions in its prompt would be an invitation to ask them all.
+function renderOpenClarifications(state) {
+  const open = Object.values(state?.clarifications ?? {})
+    .filter((c) => c && !c.settled)
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+    .map(({ id, question, about, askedTurn }) => ({ id, question, about, asked: askedTurn != null }));
+  return open.length ? `\nclarifications: ${JSON.stringify(open)}` : '';
+}
+
+function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts } = {}) {
   const { coverage, meta } = state;
   const threads = (meta.savedThreads ?? []).length
     ? `\nsaved_threads: ${JSON.stringify(meta.savedThreads)}`
@@ -446,7 +480,10 @@ function summarizeState(state, { full = false, correction = false, pack, prompts
   // key-value pairs answers about key-value pairs; a model handed an account asks
   // its next question about the story. Empty until the registrar is wired, so this
   // is a no-op for now — `renderEvent` returns '' for an untouched record.
-  const event = renderEvent(state, { full, pack });
+  // With ids for the registrar alone (eventView.js): it corrects an entity by
+  // re-reporting its id, and until 8.12.2026 it never saw one, so it recorded the
+  // same beat again beside the one it meant to fix (Ran's run of that day).
+  const event = renderEvent(state, { full, pack, ids: registrar });
   const remembered = prompts?.registrar === null ? renderFindings(state, { full, pack }) : '';
   // The previous question strayed outside the stage (session.js, meta.offStage):
   // the stage's boundaries are named to the MODEL, here, hidden — and only on the
@@ -455,12 +492,17 @@ function summarizeState(state, { full = false, correction = false, pack, prompts
   // unredacted. The person is told nothing: no apology, no "we strayed" (Ran,
   // 24.10.2026).
   const offStage = correction ? renderOffStage(state, pack) : '';
+  // The registrar's question for this turn — the interviewer's turn prompt only,
+  // like the correction, and after the bookkeeping: the last thing before the
+  // guidelines' checklist, where a small model reads it last.
+  const registrarAsk = correction ? renderRegistrarAsk(state, prompts) : '';
+  const clarifications = registrar ? renderOpenClarifications(state) : '';
 
   return `${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
 stage: ${meta.currentStage}
 questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}
 question_aperture: ${meta.questionAperture}
-resistance: ${meta.resistanceFlag || 'none'}${threads}${actorMap}${openForks}${nodes}${edges}${groups}
-coverage: ${JSON.stringify(coverage)}`;
+resistance: ${meta.resistanceFlag || 'none'}${threads}${actorMap}${openForks}${nodes}${edges}${groups}${clarifications}
+coverage: ${JSON.stringify(coverage)}${registrarAsk ? `\n\n${registrarAsk}` : ''}`;
 }

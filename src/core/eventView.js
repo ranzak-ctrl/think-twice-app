@@ -117,15 +117,23 @@ function actorIds(state, record) {
 // in a structured account than a sentence fragment does.
 const STANCE_LABEL = { want: 'רצון', goal: 'מטרה', reading: 'פרשנות' };
 
+// The entity's id in front of its line — for the REGISTRAR's account only (`ids`,
+// renderEvent). It corrects an entity by re-reporting its id, and an account that
+// hides the ids leaves it no way to do that except to record the thing again (Ran's
+// run of 8.12.2026: the shout drawn twice). The interviewer's account never shows
+// them: an id is a handle for the one who writes the record, noise for the one who
+// writes the next question.
+const tag = (e, ids) => (ids && has(e?.id) ? `[${e.id}] ` : '');
+
 // One actor's column: what they did, wanted or understood, and felt.
-function actorBlock(record, actorMap, id) {
+function actorBlock(record, actorMap, id, ids = false) {
   const mine = (store) => Object.values(store ?? {}).filter((e) => (isSelf(id) ? isSelf(e.actor) : e.actor === id));
   const beats = mine(record.beats);
   const stances = mine(record.stances);
   const emotions = mine(record.emotions);
 
   const lines = [];
-  if (beats.length) lines.push(`  פעולות: ${beats.map((b) => b.text).join(' · ')}`);
+  if (beats.length) lines.push(`  פעולות: ${beats.map((b) => `${tag(b, ids)}${b.text}`).join(' · ')}`);
 
   for (const type of ['want', 'goal', 'reading']) {
     const of = stances.filter((s) => s.type === type);
@@ -135,7 +143,7 @@ function actorBlock(record, actorMap, id) {
     // he takes it into his own words — and the interviewer deciding its next
     // question is precisely who needs to know which ones those are.
     const txt = of
-      .map((s) => (s.source === 'inferred' ? `${s.text} (הצעת המראיין — טרם אומצה)` : s.text))
+      .map((s) => `${tag(s, ids)}${s.source === 'inferred' ? `${s.text} (הצעת המראיין — טרם אומצה)` : s.text}`)
       .join(' · ');
     lines.push(`  ${STANCE_LABEL[type]}: ${txt}`);
   }
@@ -145,7 +153,7 @@ function actorBlock(record, actorMap, id) {
       .map((e) => {
         const scale = e.intensity == null ? '' : ` (${e.intensity}/10)`;
         const pace = e.pace === 'prior' ? ' — הביא איתו' : e.pace === 'trait' ? ' — קו לדמותו' : '';
-        return `${e.name}${scale}${pace}`;
+        return `${tag(e, ids)}${e.name}${scale}${pace}`;
       })
       .join(' · ');
     lines.push(`  רגש: ${txt}`);
@@ -179,7 +187,7 @@ function actorBlock(record, actorMap, id) {
 // place in a sequence (Ran, 5.9.2026 — the two clocks) and is rendered separately
 // below, so the account never claims that a standing state was the next thing that
 // happened.
-function sequenceBlock(record, actorMap) {
+function sequenceBlock(record, actorMap, ids = false) {
   const episodes = Object.values(record.beats ?? {})
     .filter((b) => b.scale !== 'ongoing')
     .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
@@ -189,13 +197,13 @@ function sequenceBlock(record, actorMap) {
   for (const [phase, label] of PHASES) {
     const inPhase = episodes.filter((b) => b.phase === phase);
     if (!inPhase.length) continue;
-    out.push(`  ${label}: ${inPhase.map((b) => beatLine(b, actorMap)).join(' → ')}`);
+    out.push(`  ${label}: ${inPhase.map((b) => beatLine(b, actorMap, ids)).join(' → ')}`);
   }
   // Beats the registrar could not place. Named as unplaced rather than folded into
   // the sequence — inventing an order is the one thing the map was corrected for.
   const unplaced = episodes.filter((b) => !PHASES.some(([p]) => p === b.phase));
   if (unplaced.length) {
-    out.push(`  לא מוקם בציר הזמן: ${unplaced.map((b) => beatLine(b, actorMap)).join(' · ')}`);
+    out.push(`  לא מוקם בציר הזמן: ${unplaced.map((b) => beatLine(b, actorMap, ids)).join(' · ')}`);
   }
   return out.length ? `**הרצף:**\n${out.join('\n')}` : '';
 }
@@ -203,13 +211,17 @@ function sequenceBlock(record, actorMap) {
 // A beat carries who did it. The attribution rule of evaluator.md:203 stands — an
 // action belongs to the character who performed it — and here it finally shows,
 // because a beat is an entity with an actor instead of a string inside an actor.
-function beatLine(b, actorMap) {
-  const who = has(b.actor) ? `${nameOf(actorMap, b.actor)}: ` : '';
+// For the registrar (`ids`) the line also carries whom the action was aimed at
+// (`toward`), so it can see what it recorded and correct it; the interviewer's
+// account reads as it always did.
+function beatLine(b, actorMap, ids = false) {
+  const toward = ids && has(b.toward) ? ` → ${nameOf(actorMap, b.toward)}` : '';
+  const who = has(b.actor) ? `${nameOf(actorMap, b.actor)}${toward}: ` : '';
   // The camera test, visible. Content that is a reading rather than something a
   // camera would have caught is marked so the interviewer can hear it as a reading
   // and go after the fact underneath it.
   const soft = b.camera ? '' : ' (פרשנות, לא עובדה מצולמת)';
-  return `${who}${b.text}${soft}`;
+  return `${tag(b, ids)}${who}${b.text}${soft}`;
 }
 
 // ── THE RELATIONS HE STATED ──
@@ -327,7 +339,9 @@ function contradictionsBlock(state, record, actorMap, pack) {
 // blanks in it is a form, and a model handed a form fills the form.
 // `pack` says which slots are barred and which stage references are real; the
 // default is the transitional one (pack.js), and every builder passes its own.
-export function renderEvent(state, { full = false, pack = DEFAULT_PACK } = {}) {
+// `ids` prints each entity's id in front of its line, and a beat's `toward` — for
+// the registrar's own account only (promptBuilder.js, buildRegistrarPrompt).
+export function renderEvent(state, { full = false, pack = DEFAULT_PACK, ids = false } = {}) {
   const raw = state?.eventRecord;
   if (!raw) return '';
 
@@ -363,11 +377,11 @@ export function renderEvent(state, { full = false, pack = DEFAULT_PACK } = {}) {
   if (has(s.precedent)) parts.push(`**תקדים:** ${s.precedent}`);
 
   const cast = actorIds(state, record)
-    .map((id) => actorBlock(record, actorMap, id))
+    .map((id) => actorBlock(record, actorMap, id, ids))
     .filter(Boolean);
   if (cast.length) parts.push(`**השחקנים:**\n${cast.join('\n')}`);
 
-  const seq = sequenceBlock(record, actorMap);
+  const seq = sequenceBlock(record, actorMap, ids);
   if (seq) parts.push(seq);
 
   // `record` here is the REDACTED one when full is false, so a relation touching a
@@ -379,7 +393,7 @@ export function renderEvent(state, { full = false, pack = DEFAULT_PACK } = {}) {
   // arrows between them. "אין שותפות אמיתית" is not the next thing that happened
   // after "שאלת ממתי הוחלט" — it is what the minute happened inside of.
   const ongoing = Object.values(record.beats ?? {}).filter((b) => b.scale === 'ongoing');
-  const ground = [...(s.conditions ?? []), ...ongoing.map((b) => beatLine(b, actorMap))];
+  const ground = [...(s.conditions ?? []), ...ongoing.map((b) => beatLine(b, actorMap, ids))];
   if (ground.length) parts.push(`**ברקע, לאורך זמן:** ${ground.join(' · ')}`);
 
   // What the story itself left undecided — a fact of the case, not a gap in our
