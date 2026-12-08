@@ -26,6 +26,7 @@ const MAIL = { available: mailAvailable, send: sendInterviewMail };
 import { APP_VERSION } from '../adapters/appVersion.js';
 import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
+import { withoutTrailingNotice, retryTarget } from './lostTurn.js';
 
 // Why an export was not loaded — said plainly to whoever chose the file.
 const IMPORT_REFUSAL = {
@@ -192,9 +193,6 @@ export default function App({ onUnauthorized }) {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
 
-  const addMessage = (role, content) =>
-    setHistory((h) => [...h, { role, content, at: Date.now() }]);
-
   // Tester feedback on a specific interviewer question. It lives on the history
   // entry, so it rides along in the export with no storage of any kind — and the
   // core strips it (formatHistory maps role/content only), so a note can never
@@ -276,16 +274,16 @@ export default function App({ onUnauthorized }) {
     window.addEventListener('mouseup', onUp);
   }, []);
 
-  const handleUserMessage = useCallback(
-    async (text) => {
-      if (loading) return;
-
-      // Thin wrapper around the portable core loop (src/core/session.js).
-      setHistory((h) => [...h, { role: 'user', content: text, at: Date.now() }]);
+  // One turn of the portable core loop (src/core/session.js), for a message the
+  // person just wrote and for the same message sent again after a lost turn.
+  // `base` is the history BEFORE the person's message; the message itself is
+  // already on screen when this runs.
+  const converse = useCallback(
+    async (base, text) => {
       setLoading(true);
       try {
-        const { nextState, reply, unauthorized, failure, registrar, registrarFailure, failedReplies: unusable, model } =
-          await interview.runTurn(state, history, text);
+        const { nextState, reply, unauthorized, lost, failure, registrar, registrarFailure, failedReplies: unusable, model } =
+          await interview.runTurn(state, base, text);
         setState(nextState);
         if (unusable?.length) {
           const at = new Date().toISOString();
@@ -307,19 +305,48 @@ export default function App({ onUnauthorized }) {
         if (failure) recordFailure(failure, nextState);
         if (unauthorized) {
           // A locked door, not a failed turn. Take the person's message back out
-          // of the transcript so they can send it again once they are through,
-          // rather than leaving it answered by an error.
-          setHistory((h) => h.slice(0, -1));
+          // of the transcript (and the notice under it, if this was a retry) so
+          // they can send it again once they are through, rather than leaving it
+          // answered by an error.
+          setHistory((h) => withoutTrailingNotice(h).slice(0, -1));
           onUnauthorized?.();
           return;
         }
-        addMessage('assistant', reply);
+        if (lost) {
+          // The interviewer's call did not survive (session.js: nothing the Router
+          // reads has moved). The person's words stay, and under them a notice
+          // with a way to send them again — not an interviewer line, and never
+          // read by the model (lostTurn.js). A retry that is lost again replaces
+          // the notice rather than stacking another.
+          setHistory((h) => [...withoutTrailingNotice(h), { role: 'notice', content: reply, kind: failure?.kind ?? null, at: Date.now() }]);
+          return;
+        }
+        setHistory((h) => [...withoutTrailingNotice(h), { role: 'assistant', content: reply, at: Date.now() }]);
       } finally {
         setLoading(false);
       }
     },
-    [state, history, loading]
+    [state, onUnauthorized, recordFailure]
   );
+
+  const handleUserMessage = useCallback(
+    async (text) => {
+      if (loading) return;
+      setHistory((h) => [...h, { role: 'user', content: text, at: Date.now() }]);
+      await converse(history, text);
+    },
+    [history, loading, converse]
+  );
+
+  // "נסה שוב" on the notice of a lost turn: the person's last message, sent again
+  // with the history it was first sent with. Nothing is retyped and nothing is
+  // duplicated on screen.
+  const handleRetry = useCallback(async () => {
+    if (loading) return;
+    const target = retryTarget(history);
+    if (!target) return;
+    await converse(target.before, target.text);
+  }, [history, loading, converse]);
 
   const download = (href, filename) => {
     const a = document.createElement('a');
@@ -690,6 +717,7 @@ export default function App({ onUnauthorized }) {
             onFeedback={handleFeedback}
             onRewrite={handleRewrite}
             onSend={handleUserMessage}
+            onRetry={handleRetry}
             viewing={viewing}
             preamble={interviewCopy.preamble}
           />

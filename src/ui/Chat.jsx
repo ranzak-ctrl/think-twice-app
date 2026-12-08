@@ -22,6 +22,9 @@ export default function Chat({
   onFeedback,
   onRewrite,
   onSend,
+  // "נסה שוב" on the notice of a lost turn (lostTurn.js): the person's last
+  // message, sent again.
+  onRetry,
   // In place of the composer: an interview opened from a file that can only be
   // read — `viewing` says whether it ended or was stopped. An unfinished one
   // opens with the composer.
@@ -129,6 +132,8 @@ export default function Chat({
                 feedbackEnabled={feedbackEnabled}
                 onFeedback={onFeedback}
                 onRewrite={onRewrite}
+                onRetry={onRetry}
+                canRetry={!blocked && !viewing}
                 trailing={history.length - 1 - i}
               />
             ))}
@@ -222,6 +227,8 @@ function Message({
   feedbackEnabled,
   onFeedback,
   onRewrite,
+  onRetry,
+  canRetry = false,
   trailing = 0,
 }) {
   const isAssistant = role === 'assistant';
@@ -229,6 +236,25 @@ function Message({
   const [draft, setDraft] = useState('');
   const [rewriteDraft, setRewriteDraft] = useState('');
   const draftRef = useRef(null);
+
+  // A lost turn (lostTurn.js): the shell's notice under the person's message.
+  // Not the interviewer's card — no mark, no bubble, no stamp, nothing a tester
+  // can annotate — and a way to send the same words again, on the last notice
+  // only: once the person has written something else, that message is the turn.
+  if (role === 'notice') {
+    return (
+      <div className="msg notice" role="status">
+        <div className="notice-card">
+          <span>{content}</span>
+          {trailing === 0 && onRetry ? (
+            <button className="btn btn-primary retry" onClick={onRetry} disabled={!canRetry}>
+              נסה שוב
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   // Only the interviewer's questions can be annotated, and only in guide mode:
   // this is instrumentation for testers, not part of the user's screen.

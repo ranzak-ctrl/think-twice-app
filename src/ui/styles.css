@@ -1226,6 +1226,36 @@ button {
   font-weight: 600;
 }
 
+/* A lost turn (lostTurn.js): the shell's notice under the person's message, with
+   a way to send the same words again. Not the interviewer's card — centred,
+   framed in a dashed line, in the muted voice of the page itself. */
+.msg.notice {
+  justify-content: center;
+  margin-top: -12px;
+  margin-bottom: 24px;
+}
+
+.notice-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice-card .retry {
+  font-size: 13px;
+  padding: 4px 14px;
+}
+
 /* An interview opened from a file, for reading. */
 .banner.viewing {
   display: flex;

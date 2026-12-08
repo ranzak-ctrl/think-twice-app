@@ -72,7 +72,10 @@ describe('a reply the model could not be used for', () => {
 // "דוח תקלה" button — the one thing here the person sees — appear on a turn where
 // nothing had failed.
 describe('a note about the registrar’s report is not a failure', () => {
-  const turn = handler('handleUserMessage');
+  // The turn's bookkeeping lives in `converse` (one turn of the core loop, for a
+  // message just written and for the same message sent again after a lost turn);
+  // handleUserMessage and handleRetry only hand it the history and the words.
+  const turn = handler('converse');
 
   it('only a failure is recorded as one', () => {
     expect(turn.match(/recordFailure\(/g)).toHaveLength(2);
