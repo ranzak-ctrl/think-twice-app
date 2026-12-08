@@ -652,6 +652,38 @@ const ONE_QUESTION_NUDGE =
 const QUESTION_MARK = /[?؟](?!["'”’»])/g;
 const countQuestions = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).length;
 
+// No question at all (8.12.2026, Ran's "return to track" mechanism): a turn that
+// ends without a question hands the lead to the person, who does not know what to
+// say next — the interview stalls on screen with nothing broken underneath. Sent
+// back ONCE, like the second question; a reply still without one is kept, with the
+// fact on record. Only where the loop says a question is required
+// (`requireQuestion`, session.js): the stage that decides and a closing stage may
+// end the interview on a reply that is not a question.
+const NO_QUESTION_NUDGE =
+  'בתשובה הקודמת אין שאלה. החזר את אותו תוכן, ובסופו שאלה מכוונת אחת — ' +
+  'אותו evaluation, אותו פורמט JSON.';
+
+// ── THE LAST RESORT BEFORE A LOST TURN: READ THE REPLY AS A PLAIN QUESTION ──
+// Three replies in a row that did not parse used to end the turn with "שגיאה
+// בעיבוד התשובה" — and on 23.11.2026 twenty-five replies failed to parse while most
+// of them were, in fact, the interviewer's next question written as prose. The
+// person had an answer and saw an error. So when every attempt failed and one of
+// the replies reads as one plain question — no JSON in it, exactly one question
+// mark, short enough to be a turn — that reply IS the turn: the person is asked,
+// the interview goes on, and the loop knows nothing was scored (`salvaged`, so the
+// saturation count stays, session.js). The failure is still on record, under its
+// own name, so a prompt that keeps producing prose is found. Never in any other
+// mode: the registrar's reply is a report, a summary is prose by design.
+const SALVAGE_MAX_CHARS = 700;
+export const plainQuestion = (raw) => {
+  const text = String(raw ?? '').trim();
+  if (!text || text.length > SALVAGE_MAX_CHARS) return null;
+  if (/[{}\[\]]/.test(text) || /```/.test(text)) return null;
+  if (countQuestions(text) !== 1) return null;
+  if (!/\p{L}/u.test(text)) return null;
+  return text;
+};
+
 // A long preamble (Ran, 31.10.2026, after a live run on Haiku 5.5 still opened
 // with three lines although super.md says otherwise): the default is the question
 // alone, one sentence before it when needed, two the exception. Three or more
@@ -823,6 +855,9 @@ async function call(
     messages,
     mode,
     model: asked,
+    // A turn that must end in one question (session.js says which stages). Off by
+    // default: a reply without a question is then kept as it is.
+    requireQuestion = false,
     fetchImpl = fetch,
     apiUrl = '/api/anthropic/v1/messages',
   },
@@ -1030,22 +1065,30 @@ async function call(
     }
     const parsed = parseResponse(raw);
     if (parsed.ok && (mode ?? 'turn') === 'turn') {
-      const twoQuestions = countQuestions(parsed.message) > 1;
+      const questions = countQuestions(parsed.message);
+      const twoQuestions = questions > 1;
+      const noQuestion = requireQuestion && questions === 0;
       const longPreamble = preambleSentences(parsed.message) > PREAMBLE_MAX;
-      if (twoQuestions || longPreamble) {
-        // Two questions in one turn, or three sentences before the one question:
-        // the reply is kept as the fallback, and the model is asked once more —
-        // once — to fix the shape. A reply still off after that, or one that
+      if (twoQuestions || noQuestion || longPreamble) {
+        // Two questions in one turn, none at all, or three sentences before the one
+        // question: the reply is kept as the fallback, and the model is asked once
+        // more — once — to fix the shape. A reply still off after that, or one that
         // arrives with no attempt left, is returned with the fact on record: an
-        // interviewer that talks too much is not a reason to lose the turn.
-        const kind = twoQuestions ? 'two_questions' : 'long_preamble';
-        const what = twoQuestions ? 'turn asked more than one question' : 'turn opened with a long preamble';
+        // interviewer that talks too much, or forgot to ask, is not a reason to
+        // lose the turn.
+        const kind = twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : 'long_preamble';
+        const what = twoQuestions
+          ? 'turn asked more than one question'
+          : noQuestion
+            ? 'turn asked no question'
+            : 'turn opened with a long preamble';
+        const nudge = twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : PREAMBLE_NUDGE;
         if (!overflow && attempt < MAX_ATTEMPTS) {
           overflow = { parsed, kind, what };
           attemptMessages = [
             ...attemptMessages,
             { role: 'assistant', content: raw },
-            { role: 'user', content: twoQuestions ? ONE_QUESTION_NUDGE : PREAMBLE_NUDGE },
+            { role: 'user', content: nudge },
           ];
           continue;
         }
@@ -1088,21 +1131,40 @@ async function call(
   }
 
   console.error('JSON parse failed after', MAX_ATTEMPTS, 'attempts:', lastFailure?.error);
+  const failure = {
+    kind: 'parse_failed',
+    status: 200,
+    requestId: lastRequestId,
+    stage,
+    mode: mode ?? 'turn',
+    attempt: MAX_ATTEMPTS,
+    detail: lastFailure?.error ?? 'parse_failed',
+  };
+  // The last resort (plainQuestion, above): the FIRST reply, when it reads as one
+  // plain question, is the turn. Only the first — it is the model's answer to the
+  // person; the later ones answered a repair nudge, and a question in them
+  // ("לנסח שוב?") may be addressed to the nudge, not to the person (router-guard,
+  // 8.12.2026).
+  if ((mode ?? 'turn') === 'turn') {
+    const salvaged = trace.replies.filter((r) => r.attempt === 1).map((r) => plainQuestion(r.raw)).find(Boolean);
+    if (salvaged) {
+      return {
+        ok: true,
+        salvaged: true,
+        message: salvaged,
+        evaluation: null,
+        usage,
+        failure: { ...failure, detail: `${failure.detail}; the reply was read as a plain question (salvaged), nothing was scored` },
+      };
+    }
+  }
   return {
     ok: false,
     error: lastFailure?.error ?? 'parse_failed',
     message: 'שגיאה בעיבוד התשובה. נסה שוב.',
     evaluation: null,
     usage,
-    failure: {
-      kind: 'parse_failed',
-      status: 200,
-      requestId: lastRequestId,
-      stage,
-      mode: mode ?? 'turn',
-      attempt: MAX_ATTEMPTS,
-      detail: lastFailure?.error ?? 'parse_failed',
-    },
+    failure,
   };
 }
 
