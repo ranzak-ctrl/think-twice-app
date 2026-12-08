@@ -69,7 +69,7 @@ What the ceiling actually guarded was never tester overspend — it was **blast 
 
 If the first happens, rotate `APP_PASSWORD` first; that is faster and more precise than a ceiling.
 
-**8.12.2026: the first has happened, by Ran's decision.** From v1.7.0 the popup in front of the login shows the shared password to whoever opens the link (`SHOWN_PASSWORD`, `src/ui/aboutPrototype.js`), the repository is public, and the link goes into Ran's portfolio. The password no longer tells the tester group from anyone else, so "behind the password gate" above no longer limits who can spend. The question of a ceiling is open again and it is Ran's; rotating the password is not the answer here, because showing it is the point. Until he rules, report this gate as **open with Ran**, not as PASS, and report the day's `event: "ok"` volume next to it.
+**8.12.2026: the first has happened, by Ran's decision.** From v1.7.0 the popup in front of the login shows the shared password to whoever opens the link (`SHOWN_PASSWORD`, `src/ui/aboutPrototype.js`), the repository is public, and the link goes into Ran's portfolio. (From v1.8.0 the popup stands only on the `?about` link. That changes nothing here: the password is in the bundle both links serve, and in the public repository.) The password no longer tells the tester group from anyone else, so "behind the password gate" above no longer limits who can spend. The question of a ceiling is open again and it is Ran's; rotating the password is not the answer here, because showing it is the point. Until he rules, report this gate as **open with Ran**, not as PASS, and report the day's `event: "ok"` volume next to it.
 
 ## Report
 
