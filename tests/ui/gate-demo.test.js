@@ -104,6 +104,27 @@ describe('three times, and then it stops', () => {
     expect(held.picture.caption.after).toBe('1.00');
   });
 
+  // Ran, 8.12.2026: what stays when it stops is the last frame with the drawing
+  // and the chat on screen, never an empty one. However long the door then
+  // stands open.
+  it('leaves the drawing and the chat on screen when it stops, not an empty screen', () => {
+    for (const played of [PLAY_MS, PLAY_MS + 1, PLAY_MS + 60_000, 100 * CYCLE]) {
+      const held = frameAt(clockAt(played).t);
+      expect(held.scene).toBe(true);
+      // The drawing: every box has landed as a box.
+      for (const node of Object.values(held.picture.nodes)) expect(node.pill).toBe('1.00');
+      // The chat: the conversation is on the page, and nobody is mid-thought.
+      expect(held.exchanges.filter((x) => x.answer).length).toBeGreaterThanOrEqual(3);
+      expect(held.exchanges.some((x) => x.dots)).toBe(false);
+    }
+    // The frames it must not stop on: the fade between the times, and the
+    // moment before a loop draws anything.
+    expect(frameAt(SCHEDULE.hideAt).scene).toBe(false);
+    expect(frameAt(0).scene).toBe(false);
+    expect(STILL_T).toBeGreaterThan(SCHEDULE.done);
+    expect(STILL_T).toBeLessThan(SCHEDULE.hideAt);
+  });
+
   it('never hands the frame a time outside the loop', () => {
     for (let played = -50; played <= PLAY_MS + CYCLE; played += 137) {
       const { t } = clockAt(played);
@@ -191,69 +212,90 @@ describe('the component', () => {
   });
 });
 
-// Ran, 8.12.2026: one line in a large font above the picture, which is lower by
-// its height. Above the picture only: the chat beside it keeps its whole height.
-describe('the line above the picture', () => {
+// Ran, 8.12.2026: one line inside the picture's panel, centred at its top,
+// small enough and quiet enough to be the panel's heading. The panel keeps its
+// whole height. (Earlier tries the same day: above both panels and then above
+// the picture alone, too large and taking height from the picture; then inside
+// the panel at its right, before Ran centred it.)
+describe('the line inside the picture', () => {
   const html = () => renderToString(createElement(GateDemo, { still: true })).replace(/<!-- -->/g, '');
   const rule = (selector) => css.match(new RegExp(`\\n${selector.replace(/[.]/g, '\\.')} \\{[^}]*\\}`))[0];
+  // The stage is drawn at about 56% on the door: 764px of stage to the card's 429px.
+  const onTheDoor = (stagePx) => stagePx * (429 / 764);
 
-  it('says the three words, exactly', () => {
-    expect(HEADLINE).toBe('עוצרים. חושבים. ביחד.');
-    expect(html()).toContain('<p class="gd-headline">עוצרים. חושבים. ביחד.</p>');
+  it('says the words, exactly', () => {
+    expect(HEADLINE).toBe('עוצרים וחושבים. ביחד.');
+    expect(html()).toContain('<p class="gd-headline">עוצרים וחושבים. ביחד.</p>');
   });
 
-  it('stands in the picture’s column, above the picture, and not over the chat', () => {
+  it('sits inside the picture’s panel, before the drawing, and not in the chat', () => {
     const out = html();
-    const chat = out.indexOf('class="gd-chat"');
-    const column = out.indexOf('class="gd-pic-col"');
-    const line = out.indexOf('class="gd-headline"');
-    const picture = out.indexOf('class="gd-pic"');
-    expect(chat).toBeGreaterThan(-1);
-    // The chat is closed before the column opens: the line is not inside it.
-    expect(chat).toBeLessThan(column);
-    expect(out.slice(chat, column)).toContain('</section>');
-    expect(column).toBeLessThan(line);
-    expect(line).toBeLessThan(picture);
-    expect(out).toMatch(/<div class="gd-pic-col"><p class="gd-headline">[^<]+<\/p><section class="gd-pic">/);
+    expect(out).toMatch(/<section class="gd-pic"><p class="gd-headline">[^<]+<\/p><svg viewBox="0 0 900 580">/);
+    const chat = out.slice(out.indexOf('class="gd-chat"'), out.indexOf('class="gd-pic"'));
+    expect(chat).not.toContain('gd-headline');
+    expect(out.split('gd-headline')).toHaveLength(2);
   });
 
-  it('leaves the chat its whole height, and takes its own from the picture', () => {
-    // The scene is a row as tall as the stage; the chat is a direct child of it.
-    expect(rule('.gd-scene')).toMatch(/height: 100%;\s*display: flex;/);
-    const column = rule('.gd-pic-col');
-    expect(column).toMatch(/display: flex;\s*flex-direction: column;/);
-    expect(rule('.gate-demo .gd-headline')).toMatch(/flex: 0 0 auto;/);
-    // Its own rule, not the one it shares with the chat for the fade.
-    const picture = css.match(/\n\n\.gd-pic \{[^}]*\}/)[0];
-    expect(picture).toMatch(/flex: 1 1 auto;/);
-    expect(picture).toMatch(/min-height: 0;/);
-    // Nothing above the animation as a whole: its box is the card's height again.
-    expect(rule('.gate-demo')).not.toMatch(/flex-direction/);
-  });
-
-  // The stage is drawn at about 56% on the door (764px of stage to the card's
-  // 429px), so 53px there is about 30px on screen.
-  it('is large', () => {
+  it('is centred, at the top of the panel', () => {
     const line = rule('.gate-demo .gd-headline');
-    const size = Number(line.match(/font-size: (\d+)px;/)[1]);
-    expect(size * (429 / 764)).toBeGreaterThanOrEqual(28);
-    expect(line).toMatch(/font-weight: 700;/);
-    // The gate styles every paragraph inside it small and grey; this rule has to
-    // outrank that one.
+    expect(line).toMatch(/position: absolute;/);
+    expect(line).toMatch(/top: \d+px;/);
+    // From one side of the panel to the other, and centred between them.
+    expect(line).toMatch(/inset-inline: 0;/);
+    expect(line).toMatch(/text-align: center;/);
+    expect(line).not.toMatch(/inset-inline-start|text-align: start/);
+    expect(css.match(/\n\n\.gd-pic \{[^}]*\}/)[0]).toMatch(/position: relative;/);
+  });
+
+  it('is a heading’s size and no more, in the palette’s quiet grey', () => {
+    const line = rule('.gate-demo .gd-headline');
+    const size = onTheDoor(Number(line.match(/font-size: (\d+)px;/)[1]));
+    expect(size).toBeGreaterThanOrEqual(18);
+    expect(size).toBeLessThanOrEqual(24);
+    expect(line).toMatch(/color: var\(--text-muted\);/);
+    // The gate styles every paragraph inside it; this rule has to outrank that one.
     expect(css).toMatch(/\n\.gate p \{/);
   });
 
-  it('stays through every loop: the panels fade, the scene around the line does not', () => {
-    expect(rule('.gd-scene')).not.toMatch(/opacity/);
-    expect(css).toMatch(/\n\.gd-chat,\n\.gd-pic \{\s*opacity: 0;\s*transition: opacity 0\.6s ease;/);
-    expect(rule('.gd-scene.is-on .gd-pic')).toMatch(/opacity: 1;/);
+  // It stands in the band the centred drawing leaves empty at the top of the
+  // panel. The panel is 764px tall with 32px of padding, and the drawing is at
+  // most as tall as the panel's inner width allows (900:580).
+  it('stands clear of the drawing', () => {
+    const line = rule('.gate-demo .gd-headline');
+    const bottom = Number(line.match(/top: (\d+)px;/)[1]) + Number(line.match(/line-height: (\d+)px;/)[1]);
+    // The widest the panel gets: the whole stage less the chat and the gap, at
+    // the door's two-and-a-half cards.
+    const widest = (850 * 764) / 429 - 560 - 32;
+    const drawing = ((widest - 64) * 580) / 900;
+    const bandAbove = 32 + (764 - 64 - drawing) / 2;
+    expect(bottom).toBeLessThan(bandAbove);
+  });
+
+  it('takes no height from either panel: both are as tall as the card, as they were', () => {
+    expect(css).not.toContain('gd-pic-col');
+    expect(html()).not.toContain('gd-pic-col');
+    expect(rule('.gd-scene')).toMatch(/height: 100%;\s*display: flex;\s*gap: 32px;\s*opacity: 0;/);
+    expect(rule('.gate-demo')).not.toMatch(/flex-direction/);
+    expect(css.match(/\n\n\.gd-pic \{[^}]*\}/)[0]).toMatch(/flex-grow: 1;/);
     // The chat is at 70% (Ran, 21.11.2026), as before.
-    expect(rule('.gd-scene.is-on .gd-chat')).toMatch(/opacity: 0\.7;/);
+    expect(rule('.gd-chat')).toMatch(/opacity: 0\.7;/);
+  });
+
+  // Ran, 8.12.2026: the chat's panel has no title bar. The name is on the card
+  // beside it, and the panel begins with the conversation.
+  it('leaves the chat without a title bar or a line under one', () => {
+    const out = html();
+    expect(out).toContain('<section class="gd-chat"><div class="gd-feed">');
+    expect(out).not.toContain('gd-chat-head');
+    expect(css).not.toContain('gd-chat-head');
+    // The name is still said to a screen reader, in the label, and nowhere drawn.
+    expect(out.split('Think Twice')).toHaveLength(2);
+    expect(out).toMatch(/aria-label="[^"]*Think Twice[^"]*"/);
   });
 
   it('is said once to a screen reader, in the label of the picture', () => {
     const out = html();
-    expect(out).toMatch(/<div class="gate-demo" role="img" aria-label="עוצרים\. חושבים\. ביחד\. הדגמה: [^"]+">/);
+    expect(out).toMatch(/<div class="gate-demo" role="img" aria-label="עוצרים וחושבים\. ביחד\. הדגמה: [^"]+">/);
     expect(out).toContain('aria-hidden="true"');
   });
 });

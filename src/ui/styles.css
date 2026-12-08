@@ -2182,25 +2182,15 @@ button {
   height: 100%;
   display: flex;
   gap: 32px;
-}
-
-/* The two panels come and go with every loop. The headline above the picture
-   does not: it is in the scene and stays. */
-.gd-chat,
-.gd-pic {
   opacity: 0;
   transition: opacity 0.6s ease;
 }
 
-.gd-scene.is-on .gd-pic {
+.gd-scene.is-on {
   opacity: 1;
 }
 
 /* The chat is less important than the picture: 70% (Ran, 21.11.2026). */
-.gd-scene.is-on .gd-chat {
-  opacity: 0.7;
-}
-
 .gd-chat {
   width: 560px;
   flex-shrink: 0;
@@ -2211,24 +2201,7 @@ button {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-/* content-box, as on the canvas: 56px and the line under it. */
-.gd-chat-head {
-  box-sizing: content-box;
-  height: 56px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24px;
-  border-bottom: 1px solid #e5e7eb;
-}
-
-.gd-chat-head span {
-  font-family: 'Archivo', system-ui, sans-serif;
-  font-weight: 500;
-  font-size: 18px;
-  color: #1e293b;
+  opacity: 0.7;
 }
 
 /* Each message grows in at the bottom and pushes the earlier ones up, the way a
@@ -2427,33 +2400,29 @@ button {
   stroke-linejoin: round;
 }
 
-/* The picture's column: one line in a large font, and under it the picture,
-   lower by the line's height (Ran, 8.12.2026). Only here: the chat beside it
-   keeps its whole height. The sizes are the stage's, which GateDemo.jsx scales:
-   on the door the line is about 30px tall-set, like a heading. */
-.gd-pic-col {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Under .gate-demo so the gate's own rule for a paragraph does not reach it. */
+/* The line inside the picture's panel, at its top right: the panel's heading
+   (Ran, 8.12.2026). The panel keeps its whole height, and the line stands in
+   the empty band above the drawing, which is centred in the panel. Quiet: the
+   palette's muted grey, not the ink. The sizes are the stage's, which
+   GateDemo.jsx scales: 36px here is about 20px on the door.
+   Under .gate-demo so the gate's own rule for a paragraph does not reach it. */
 .gate-demo .gd-headline {
-  flex: 0 0 auto;
-  margin: 0 0 22px;
-  color: #111827;
-  font-size: 53px;
-  font-weight: 700;
-  line-height: 64px;
+  position: absolute;
+  top: 30px;
+  inset-inline: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 44px;
   text-align: center;
   white-space: nowrap;
 }
 
 .gd-pic {
-  flex: 1 1 auto;
+  position: relative;
+  flex-grow: 1;
   min-width: 0;
-  min-height: 0;
   box-sizing: border-box;
   background: #ffffff;
   border: 1px solid #e5e7eb;

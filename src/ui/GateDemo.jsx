@@ -5,10 +5,10 @@ import { HEADLINE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt, clockAt } f
 // entry-page canvas. The logic and the words are in gateDemo.js; this runs the
 // clock, scales the canvas's stage to the box it is given, and draws.
 //
-// Above the picture stands one line in a large font (Ran, 8.12.2026), and the
-// picture is lower by its height: the line and the picture together are as tall
-// as the login card. The chat beside them keeps its whole height. The line
-// stays put through every loop; only the two panels come and go.
+// Inside the picture's panel, centred at its top, stands one line (Ran,
+// 8.12.2026): the panel's own heading, in a quiet colour. Both panels are as
+// tall as the login card, as they were. The chat's panel has no title bar: it
+// begins with the conversation.
 //
 // Decorative for assistive technology: one label says the line and what the
 // panels show, and what moves inside is hidden from screen readers, so it is
@@ -144,9 +144,6 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
         >
           <div className={`gd-scene${f.scene ? ' is-on' : ''}`}>
             <section className="gd-chat">
-              <div className="gd-chat-head">
-                <span dir="ltr">Think Twice</span>
-              </div>
               <div className="gd-feed">
                 {OPENING.map((m, i) =>
                   m.kind === 'q' ? (
@@ -200,71 +197,69 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
               </div>
             </section>
 
-            <div className="gd-pic-col">
+            <section className="gd-pic">
               <p className="gd-headline">{HEADLINE}</p>
-              <section className="gd-pic">
-                <svg viewBox="0 0 900 580">
-                  <path className="gd-dis-s" opacity={p.noise.s1} d="M60,520 q16,-14 32,0 t32,0" />
-                  <path className="gd-dis-s" opacity={p.noise.s2} d="M840,60 l-22,26" />
-                  <path className="gd-dis-s" opacity={p.noise.s3} d="M700,540 l34,-8" />
-                  <text className="gd-dis-w" opacity={p.noise.w1.op} transform={p.noise.w1.tf} x="800" y="160">
-                    שוב
-                  </text>
-                  <text className="gd-dis-w" opacity={p.noise.w2.op} transform={p.noise.w2.tf} x="110" y="270">
-                    אולי
-                  </text>
+              <svg viewBox="0 0 900 580">
+                <path className="gd-dis-s" opacity={p.noise.s1} d="M60,520 q16,-14 32,0 t32,0" />
+                <path className="gd-dis-s" opacity={p.noise.s2} d="M840,60 l-22,26" />
+                <path className="gd-dis-s" opacity={p.noise.s3} d="M700,540 l34,-8" />
+                <text className="gd-dis-w" opacity={p.noise.w1.op} transform={p.noise.w1.tf} x="800" y="160">
+                  שוב
+                </text>
+                <text className="gd-dis-w" opacity={p.noise.w2.op} transform={p.noise.w2.tf} x="110" y="270">
+                  אולי
+                </text>
 
-                  {EDGES.map((e) => (
-                    <line
-                      key={e.key}
-                      className={`gd-edge${e.hot ? ' is-key' : ''}`}
-                      transform={p.edges[e.key].tf}
-                      stroke={p.edges[e.key].stroke}
-                      x1={e.x1}
-                      y1={e.y1}
-                      x2={e.x2}
-                      y2={e.y2}
-                    />
-                  ))}
+                {EDGES.map((e) => (
+                  <line
+                    key={e.key}
+                    className={`gd-edge${e.hot ? ' is-key' : ''}`}
+                    transform={p.edges[e.key].tf}
+                    stroke={p.edges[e.key].stroke}
+                    x1={e.x1}
+                    y1={e.y1}
+                    x2={e.x2}
+                    y2={e.y2}
+                  />
+                ))}
 
-                  {NODES.map((n) => {
-                    const v = p.nodes[n.key];
-                    return (
-                      <Fragment key={n.key}>
-                        {TRAIL.map((tr) => (
-                          <text key={tr.name} className="gd-t-old" transform={v.trail[tr.name].tf} opacity={v.trail[tr.name].op} x={n.cx} y={n.ty}>
-                            {n.from}
-                          </text>
-                        ))}
-                        <g transform={v.tf}>
-                          {n.decision ? (
-                            <>
-                              <rect className="gd-halo" opacity={p.halo} x="274" y="408" width="212" height="84" rx="42" />
-                              <rect className="gd-pill-key" opacity={v.pill} x="288" y="421" width="184" height="58" rx="29" />
-                            </>
-                          ) : (
-                            <rect className="gd-pill" opacity={v.pill} x={n.pill.x} y={n.pill.y} width={n.pill.w} height="52" rx="26" />
-                          )}
-                          <text className="gd-t-old" opacity={v.old} x={n.cx} y={n.ty}>
-                            {n.from}
-                          </text>
-                          <text className={n.decision ? 'gd-t-new is-key' : 'gd-t-new'} opacity={v.to} x={n.cx} y={n.ty}>
-                            {n.to}
-                          </text>
-                        </g>
-                      </Fragment>
-                    );
-                  })}
+                {NODES.map((n) => {
+                  const v = p.nodes[n.key];
+                  return (
+                    <Fragment key={n.key}>
+                      {TRAIL.map((tr) => (
+                        <text key={tr.name} className="gd-t-old" transform={v.trail[tr.name].tf} opacity={v.trail[tr.name].op} x={n.cx} y={n.ty}>
+                          {n.from}
+                        </text>
+                      ))}
+                      <g transform={v.tf}>
+                        {n.decision ? (
+                          <>
+                            <rect className="gd-halo" opacity={p.halo} x="274" y="408" width="212" height="84" rx="42" />
+                            <rect className="gd-pill-key" opacity={v.pill} x="288" y="421" width="184" height="58" rx="29" />
+                          </>
+                        ) : (
+                          <rect className="gd-pill" opacity={v.pill} x={n.pill.x} y={n.pill.y} width={n.pill.w} height="52" rx="26" />
+                        )}
+                        <text className="gd-t-old" opacity={v.old} x={n.cx} y={n.ty}>
+                          {n.from}
+                        </text>
+                        <text className={n.decision ? 'gd-t-new is-key' : 'gd-t-new'} opacity={v.to} x={n.cx} y={n.ty}>
+                          {n.to}
+                        </text>
+                      </g>
+                    </Fragment>
+                  );
+                })}
 
-                  <text className="gd-cap" opacity={p.caption.before} x="450" y="562">
-                    מה שרץ בראש
-                  </text>
-                  <text className="gd-cap" opacity={p.caption.after} x="450" y="562">
-                    אותו מאורע, בתמונה ברורה
-                  </text>
-                </svg>
-              </section>
-            </div>
+                <text className="gd-cap" opacity={p.caption.before} x="450" y="562">
+                  מה שרץ בראש
+                </text>
+                <text className="gd-cap" opacity={p.caption.after} x="450" y="562">
+                  אותו מאורע, בתמונה ברורה
+                </text>
+              </svg>
+            </section>
           </div>
         </div>
       </div>
