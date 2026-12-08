@@ -201,7 +201,7 @@ describe('the parents interview composes', () => {
   // The parents copies exist because the shared files do not fit; reusing one by
   // mistake would bring back "במה אתה בוחר?" and the jargon ban.
   it('summary, opener and board are the parents copies, not the shared files', () => {
-    for (const k of ['summary', 'opener', 'board', 'evaluator', 'resistance']) {
+    for (const k of ['summary', 'opener', 'board', 'evaluator', 'resistance', 'registrarAsk']) {
       expect(prompts[k], k).not.toBe(adult[k]);
     }
     expect(prompts.guidelines.super).toBe(adult.guidelines.super);
@@ -302,6 +302,8 @@ describe('prompt fingerprints — parents', () => {
       resistance: fp(prompts.resistance),
       evaluator: fp(prompts.evaluator),
       registrar: fp(prompts.registrar),
+      // The parents' own instruction for the registrar's question (8.12.2026).
+      registrarAsk: fp(prompts.registrarAsk),
       summary: fp(prompts.summary),
       summaryNudge: fp(prompts.summaryNudge),
       opener: fp(prompts.opener),

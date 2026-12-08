@@ -72,12 +72,12 @@ exports[`prompt fingerprints — parents > the probe prompt, every stage, empty 
 exports[`prompt fingerprints — parents > the registrar prompt 1`] = `
 {
   "fresh": {
-    "stable": "44062:19b6a404e7bf68de",
+    "stable": "51507:7eea3a32e9503d0a",
     "volatile": "722:56ac6ff9e50810ff",
   },
   "rich": {
-    "stable": "44062:19b6a404e7bf68de",
-    "volatile": "1799:0105845255e43fad",
+    "stable": "51507:7eea3a32e9503d0a",
+    "volatile": "1849:12ace58c366c10c6",
   },
 }
 `;
@@ -112,7 +112,8 @@ exports[`prompt fingerprints — parents > the texts as mapped, one by one 1`] =
   "forbidden": "1026:c00e07b020f8a3c1",
   "guidelinesSpecific": "5611:4558d78d4c3cc044",
   "opener": "1860:105219135d978908",
-  "registrar": "44062:19b6a404e7bf68de",
+  "registrar": "51507:7eea3a32e9503d0a",
+  "registrarAsk": "1080:efdb7138390ca0aa",
   "resistance": "2526:29f585022a087741",
   "stage1": "1785:b0ccd6b89165f6a7",
   "stage2": "1178:0f660608882cf3a5",

@@ -26,6 +26,16 @@
 //               the parents' slots, minds and cast, and the parents' rules on what
 //               is never a fact. The pack's drawing is made from what it records
 //               (pack.js `map`), and engine.js refuses that drawing without it.
+//   registrarAsk
+//               The parents' own (parents/registrar-ask.md, prompt-editor,
+//               8.12.2026, Ran's ruling of that day that the registrar takes
+//               command of the story): what the interviewer reads when the
+//               registrar hands it a question to ask in its name. The adult file
+//               speaks of "המרואיין" and says nothing of gender; this one addresses
+//               the parent gender-neutrally and names the parents' sensitive areas
+//               (the parent's feelings, "איזה הורה אני", the child's need), so the
+//               registrar's question is asked the way the rest of this interview
+//               speaks. validatePrompts requires it wherever `registrar` is not null.
 //   summary, opener, board
 //               Parents copies, not the shared files: those address the person in
 //               the masculine ("במה אתה בוחר?") and ban jargon, and editing them
@@ -61,6 +71,7 @@ import guidelinesSpecific from '../../content/prompts/guidelines/think-twice-par
 import resistance from '../../content/prompts/parents/resistance.md?raw';
 import evaluator from '../../content/prompts/parents/evaluator.md?raw';
 import registrar from '../../content/prompts/parents/registrar.md?raw';
+import registrarAsk from '../../content/prompts/parents/registrar-ask.md?raw';
 import summary from '../../content/prompts/parents/summary.md?raw';
 import summaryNudge from '../../content/prompts/parents/summary-nudge.md?raw';
 import opener from '../../content/prompts/parents/opener.md?raw';
@@ -87,6 +98,9 @@ export const thinkTwiceParentsPrompts = {
   evaluator: text(evaluator),
   // The parents' own registrar (see above).
   registrar: text(registrar),
+  // And the parents' own instruction for the question it hands the interviewer
+  // (see above; 8.12.2026, Ran's ruling).
+  registrarAsk: text(registrarAsk),
   summary: text(summary),
   // The user turn that anchors the summary call — the parents' own, gender-neutral
   // (parents/summary-nudge.md). Until 24.10.2026 both interviews shared a constant

@@ -168,8 +168,16 @@ describe('prompt fingerprints (engine/pack split must not move a byte)', () => {
 
   it('the fixed texts: nudges and static signposts', () => {
     // The summary nudge is the pack's own text since 24.10.2026 (summary-nudge.md).
-    const out = { summaryNudge: fp(adultPrompts.summaryNudge), openerNudge: fp(OPENER_NUDGE) };
+    // The registrar ask (registrar-ask.md, 8.12.2026) is printed by the code under
+    // its heading on the one turn a clarification is handed to the interviewer; the
+    // fixtures above carry none, so it is pinned here as the text it is.
+    const out = {
+      summaryNudge: fp(adultPrompts.summaryNudge),
+      openerNudge: fp(OPENER_NUDGE),
+      registrarAsk: fp(adultPrompts.registrarAsk),
+    };
     for (const n of [...STAGES, 8]) out[`signpost.${n}`] = fp(signpostForStage(n));
+    expect(adultPrompts.registrarAsk.includes('<!--')).toBe(false);
     expect(out).toMatchSnapshot();
   });
 

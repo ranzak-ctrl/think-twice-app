@@ -46,6 +46,7 @@ import guidelinesSpecific from '../../content/prompts/guidelines/think-twice-adu
 import resistance from '../../content/prompts/resistance.md?raw';
 import evaluator from '../../content/prompts/evaluator.md?raw';
 import registrar from '../../content/prompts/registrar.md?raw';
+import registrarAsk from '../../content/prompts/registrar-ask.md?raw';
 import summary from '../../content/prompts/summary.md?raw';
 import summaryNudge from '../../content/prompts/summary-nudge.md?raw';
 import opener from '../../content/prompts/opener.md?raw';
@@ -66,6 +67,13 @@ export const thinkTwiceAdultPrompts = {
   resistance: text(resistance),
   evaluator: text(evaluator),
   registrar: text(registrar),
+  // What the interviewer reads when the registrar hands it a question to ask in
+  // its name (registrar-ask.md). Ran's ruling of 8.12.2026: the registrar takes
+  // command of the story — "אם הוא מרגיש שחסר מידע שידרוס את המראיין וישלים אותו".
+  // The code prints it under its own heading, before the question itself
+  // (src/core/promptBuilder.js renderRegistrarAsk), and validatePrompts requires it
+  // wherever `registrar` is not null (prompt-editor, 8.12.2026).
+  registrarAsk: text(registrarAsk),
   summary: text(summary),
   // The user turn that anchors the summary call (summary-nudge.md). Until
   // 24.10.2026 it was a constant in src/core/promptBuilder.js (SUMMARY_NUDGE):
