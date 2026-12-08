@@ -17,11 +17,41 @@ export function interviewHeader(pack) {
 // every later version of the app (Ran, 10.10.2026).
 export const SESSION_FORMAT = 1;
 
-export function buildSessionExport({ pack, appVersion, bundle, exportedAt, history, state, revisions, map, mapSvg }) {
+// Four things ride in the testers' readable export and nowhere else (fix plan
+// א7 and ו1.4, 8.12.2026):
+//
+//   model          the model the build asks for, and every model id the API said
+//                  answered. The session of 23.11.2026 could only say what the
+//                  code's default was.
+//   failures       the error report's entries — metadata, the same ones the
+//                  "דוח תקלה" button downloads — so one file is enough.
+//   failedReplies  the text of each model reply that could not be used. INTERVIEW
+//                  CONTENT: the model was reading the person's words. That is why
+//                  it is here, in the file a tester takes by hand in guide mode,
+//                  and not in the error report, a log, or a person's own file.
+//   notices        registrar reports that were read and carried keys the record
+//                  does not have: the names of the ones folded in (a closed list)
+//                  and a count of the rest. Not failures, so not in `failures`.
+export function buildSessionExport({
+  pack,
+  appVersion,
+  bundle,
+  exportedAt,
+  history,
+  state,
+  revisions,
+  map,
+  mapSvg,
+  model,
+  failures,
+  failedReplies,
+  notices,
+}) {
   return {
     // First by key order, so they are the first lines of the file.
     interview: interviewHeader(pack),
     app: { version: appVersion, bundle: bundle ?? null },
+    model: { configured: model?.configured ?? null, served: model?.served ?? [] },
     format: SESSION_FORMAT,
     exportedAt,
     history,
@@ -29,6 +59,9 @@ export function buildSessionExport({ pack, appVersion, bundle, exportedAt, histo
     revisions,
     map,
     mapSvg,
+    failures: failures ?? [],
+    failedReplies: failedReplies ?? [],
+    notices: notices ?? [],
   };
 }
 

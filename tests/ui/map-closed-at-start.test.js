@@ -22,7 +22,9 @@ describe('the drawing beside the chat', () => {
   });
 
   it('is drawn only while it is open, and the one button opens and closes it', () => {
-    expect(app).toContain('{mapOpen && <StoryMap map={map} />}');
+    // (`stale` is a tester's note on the drawing in guide mode; it opens nothing.)
+    expect(app).toContain('{mapOpen && <StoryMap map={map} stale={guideOpen ? (lastRegistrar?.behind ?? 0) : 0} />}');
+    expect(app.match(/<StoryMap\b/g)).toHaveLength(1);
     expect(app).toMatch(/onClick=\{\(\) => setMapOpen\(\(open\) => !open\)\}/);
     // Nothing else may open it: one state, set in one place.
     expect(app.match(/setMapOpen\(/g)).toHaveLength(1);

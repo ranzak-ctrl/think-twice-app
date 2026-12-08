@@ -24,6 +24,7 @@ import { mailAvailable, sendInterviewMail } from '../adapters/interviewMail.js';
 // Mail from the end screen: the adapter, handed down so EndScreen stays free of it.
 const MAIL = { available: mailAvailable, send: sendInterviewMail };
 import { APP_VERSION } from '../adapters/appVersion.js';
+import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
 
 // Why an export was not loaded — said plainly to whoever chose the file.
@@ -81,6 +82,10 @@ const openingMessage = () => ({
 // The drawing beside the chat is closed when the app comes up (Ran, 8.12.2026).
 const MAP_OPEN_AT_START = false;
 
+// How much of what the model failed to say is kept for the readable export.
+const FAILED_REPLIES_KEPT = 60;
+const FAILED_REPLY_CHARS = 20000;
+
 const GUIDE_MIN = 260;
 const CHAT_MIN = 360;
 
@@ -120,6 +125,20 @@ export default function App({ onUnauthorized }) {
   // What the registrar did on the last turn — ran, failed, how many things it
   // recorded — shown in guide mode. Counts only, like the failures.
   const [lastRegistrar, setLastRegistrar] = useState(null);
+  // The text of model replies that could not be used — a registrar reply that was
+  // not a report, a turn that did not parse (fix plan א7, 8.12.2026). THIS IS
+  // INTERVIEW CONTENT, unlike the failures above: it stays in the tab's memory
+  // like the transcript, goes into no report and no log, and leaves only in the
+  // readable export of guide mode. Bounded, so a long outage cannot grow it
+  // without end.
+  const [failedReplies, setFailedReplies] = useState([]);
+  // Every model id the API said answered, for the export's header.
+  const [servedModels, setServedModels] = useState([]);
+  // Registrar reports that were read and carried keys the record does not have
+  // (registrar.js): names from a closed list and a count. Not failures — nothing
+  // failed, so they never touch the error report or its button — and kept, like
+  // the unusable replies, for the readable export of guide mode.
+  const [registrarNotices, setRegistrarNotices] = useState([]);
 
   // The bundle filename is the build's fingerprint: it encodes which VITE_ config
   // produced the deployment, so a report names the exact build that failed.
@@ -265,15 +284,23 @@ export default function App({ onUnauthorized }) {
       setHistory((h) => [...h, { role: 'user', content: text, at: Date.now() }]);
       setLoading(true);
       try {
-        const { nextState, reply, unauthorized, failure, registrar, registrarFailure } = await interview.runTurn(
-          state,
-          history,
-          text
-        );
+        const { nextState, reply, unauthorized, failure, registrar, registrarFailure, failedReplies: unusable, model } =
+          await interview.runTurn(state, history, text);
         setState(nextState);
+        if (unusable?.length) {
+          const at = new Date().toISOString();
+          setFailedReplies((kept) =>
+            [...kept, ...unusable.map((r) => ({ ...r, raw: String(r.raw ?? '').slice(0, FAILED_REPLY_CHARS), at }))].slice(-FAILED_REPLIES_KEPT)
+          );
+        }
+        if (model) setServedModels((seen) => (seen.includes(model) ? seen : [...seen, model]));
         // A turn that never reached the registrar (a safety stop, a locked door)
         // clears the line rather than leaving an earlier turn's status on it.
         setLastRegistrar(registrar ?? null);
+        if (registrar?.keys) {
+          const at = new Date().toISOString();
+          setRegistrarNotices((kept) => [...kept, { at, ...registrar.keys }].slice(-FAILED_REPLIES_KEPT));
+        }
         // A registrar failure never costs the person their turn, so it is not the
         // turn's `failure` — but it goes into the error report all the same.
         if (registrarFailure) recordFailure(registrarFailure, nextState);
@@ -375,6 +402,10 @@ export default function App({ onUnauthorized }) {
       revisions,
       map,
       mapSvg,
+      model: { configured: chooseModel(), served: servedModels },
+      failures,
+      failedReplies,
+      notices: registrarNotices,
     });
     const json = URL.createObjectURL(
       new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
@@ -468,6 +499,11 @@ export default function App({ onUnauthorized }) {
   const applyOpened = ({ session, viewOnly }) => {
     setState(importState(JSON.stringify(session)));
     setLastRegistrar(null); // the status belonged to the interview this one replaces
+    // So did what the model failed to say about it: another interview's content
+    // must not ride out in this one's export.
+    setFailedReplies([]);
+    setRegistrarNotices([]);
+    setServedModels([]);
     setRevisions(Array.isArray(session.revisions) ? session.revisions : []);
     setHistory(Array.isArray(session.history) && session.history.length ? session.history : [openingMessage()]);
     // A person's file of an unfinished interview opens straight into it, the
@@ -657,7 +693,7 @@ export default function App({ onUnauthorized }) {
             viewing={viewing}
             preamble={interviewCopy.preamble}
           />
-          {mapOpen && <StoryMap map={map} />}
+          {mapOpen && <StoryMap map={map} stale={guideOpen ? (lastRegistrar?.behind ?? 0) : 0} />}
           <StageRail
             stage={state.meta.currentStage}
             sessionComplete={state.meta.sessionComplete}

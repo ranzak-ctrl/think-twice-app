@@ -709,6 +709,19 @@ button {
   fill: var(--text-muted);
 }
 
+/* A tester's note that the drawing is behind the conversation (guide mode only;
+   StoryMap.jsx). The person never sees it. */
+.story-stale {
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger);
+  text-align: center;
+}
+
 /* How to correct the drawing. A statement, never a question — the interviewer's
    turn is already the one ask on screen (design/brief.md:99). */
 .story-foot {

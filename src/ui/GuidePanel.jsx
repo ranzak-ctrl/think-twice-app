@@ -136,6 +136,68 @@ function formatCacheSaving(usage, modelId) {
 // What the registrar did on the last turn. "It ran and found nothing new" and "it
 // failed" leave the same empty account behind; this line tells them apart (Ran,
 // 16.10.2026). The failure itself, with its technical detail, is in the error report.
+//
+// A failure is said loudly, and counted (fix plan ב3, 8.12.2026): on 23.11.2026
+// the registrar failed for an hour and a half and the only sign was a counter on
+// another button. `behind` is how many of the person's turns this pass left out
+// of the record; the next turn hands them to the registrar again (ב2) — all but
+// `dropped`, which a reply cut at its ceiling gave up (session.js).
+export function registrarBehindText(run) {
+  if (!run?.ran || !run.error) return null;
+  const n = Math.max(1, run.behind ?? 1);
+  return n === 1 ? 'הרשם לא רשם את התור האחרון' : `הרשם לא רשם ${n} תורות`;
+}
+
+// What happens next to the turns that were not recorded. Says only what is true
+// of this failure: a call that failed outright left no reply to export, and
+// turns given up will not be handed over again.
+export function registrarNextText(run) {
+  if (!run?.ran || !run.error) return null;
+  const n = Math.max(1, run.behind ?? 1);
+  const dropped = Math.min(n, run.dropped ?? 0);
+  const again = n - dropped;
+  const parts = [];
+  if (dropped === 0) parts.push('בתור הבא הוא יקבל שוב את מה שלא נרשם.');
+  else {
+    parts.push(
+      dropped === 1
+        ? 'התשובה שלו נקטעה כי הייתה ארוכה מדי, ולכן תור אחד לא יימסר לו שוב.'
+        : `התשובה שלו נקטעה כי הייתה ארוכה מדי, ולכן ${dropped} תורות לא יימסרו לו שוב.`
+    );
+    if (again > 0) parts.push(again === 1 ? 'את התור שנשאר הוא יקבל שוב בתור הבא.' : `את ${again} התורות שנשארו הוא יקבל שוב בתור הבא.`);
+  }
+  if (run.kept > 0) parts.push('מה שהוא ענה במקום נמצא בייצוא הקריא.');
+  return parts.join(' ');
+}
+
+// A report that was read, and carried keys the record does not have. The names
+// are from registrar.js's closed list; the rest is a count.
+export function registrarKeysText(run) {
+  const keys = run?.keys;
+  if (!keys) return null;
+  const parts = [];
+  if (keys.folded?.length) parts.push(`דיווח תחת ${keys.folded.join(', ')}, וזה צורף למדור הנכון`);
+  if (keys.other > 0) parts.push(keys.other === 1 ? 'מפתח אחד שהרשומה לא מכירה לא נקרא' : `${keys.other} מפתחות שהרשומה לא מכירה לא נקראו`);
+  return parts.join(' · ') || null;
+}
+
+function RegistrarAlert({ run }) {
+  const text = registrarBehindText(run);
+  if (!text) return null;
+  return (
+    <div
+      role="alert"
+      style={{ margin: '8px 12px 0', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}
+    >
+      <strong>✗ {text}</strong>
+      <div>
+        הסיבה: {run.error}
+        {run.attempts > 1 ? `, אחרי ${run.attempts} ניסיונות` : ''}. {registrarNextText(run)}
+      </div>
+    </div>
+  );
+}
+
 function RegistrarStatus({ run }) {
   if (!run) return null;
   const style = { fontSize: 11, marginBottom: 6 };
@@ -143,15 +205,18 @@ function RegistrarStatus({ run }) {
   if (run.error) {
     return (
       <div style={{ ...style, color: '#c0392b' }}>
-        ✗ הרשם נכשל בתור האחרון ({run.error}). הפרטים בדוח התקלה.
+        ✗ {registrarBehindText(run)} ({run.error}). הפרטים בדוח התקלה.
       </div>
     );
   }
-  return (
-    <div style={{ ...style, color: '#2e7d4f' }}>
-      {run.added > 0 ? `✓ הרשם רשם בתור האחרון ${run.added} פריטים חדשים` : '✓ הרשם רץ בתור האחרון. לא נוספו פריטים חדשים'}
-    </div>
-  );
+  const notes = [
+    run.added > 0 ? `✓ הרשם רשם בתור האחרון ${run.added} פריטים חדשים` : '✓ הרשם רץ בתור האחרון. לא נוספו פריטים חדשים',
+    run.caughtUp > 0 ? (run.caughtUp === 1 ? 'השלים תור אחד שלא נרשם קודם' : `השלים ${run.caughtUp} תורות שלא נרשמו קודם`) : null,
+    run.attempts > 1 ? 'בניסיון השני' : null,
+    run.skipped > 0 ? `${run.skipped} תורות ישנים מדי לא נמסרו לו` : null,
+    registrarKeysText(run),
+  ].filter(Boolean);
+  return <div style={{ ...style, color: '#2e7d4f' }}>{notes.join(' · ')}</div>;
 }
 
 export default function GuidePanel({ state, pack, account, lastRegistrar = null, width = 320, notes = [], revisions = [], onClose, onExportPlain }) {
@@ -201,6 +266,10 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
           </button>
         </div>
       )}
+
+      {/* Above everything else, because it changes how the rest is read: an
+          account that is behind the conversation looks like one that is not. */}
+      <RegistrarAlert run={lastRegistrar} />
 
       {/* Stage indicator */}
       <Section title={`שלב ${meta.currentStage} — ${stageName(pack, meta.currentStage)}`}>

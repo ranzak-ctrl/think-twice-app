@@ -587,10 +587,19 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
 // Takes the built map, not the state. App builds it once per turn — it needs the
 // same answer to decide whether the toggle button has anything to toggle — and two
 // calls to a pure projection that must agree is a way for them to disagree.
-export default function StoryMap({ map }) {
+// `stale` is for a tester, never for the person: how many of their turns the
+// registrar has not recorded, so the drawing is behind the conversation. The app
+// passes it in guide mode only (fix plan ב3, 8.12.2026 — an hour and a half ran
+// with a frozen drawing and nothing on it said so).
+export default function StoryMap({ map, stale = 0 }) {
   if (!map || map.isEmpty) return null;
   return (
     <aside className="story" aria-label="מפת הסיפור">
+      {stale > 0 && (
+        <p className="story-stale" role="status">
+          {stale === 1 ? 'האיור לא מעודכן: התור האחרון לא נרשם' : `האיור לא מעודכן: ${stale} תורות לא נרשמו`}
+        </p>
+      )}
       <Board {...map} />
       <p className="story-foot">אם משהו כאן לא מדויק — כתוב לי בהודעה הבאה ואתקן.</p>
     </aside>
