@@ -4,7 +4,9 @@ import './ui/styles.css';
 import App from './ui/App.jsx';
 import PasswordGate from './ui/PasswordGate.jsx';
 import InterviewChoice from './ui/InterviewChoice.jsx';
-import { interviewChoiceNeeded } from './ui/interview.js';
+import GateDemo from './ui/GateDemo.jsx';
+import { interviewChoiceNeeded, interview } from './ui/interview.js';
+import { thinkTwiceAdult } from './packs/think-twice-adult/pack.js';
 
 // The gate wraps the app, and the app can push it back open: a 401 from the proxy
 // means the shared password is missing or wrong, and that is a locked door rather
@@ -14,11 +16,18 @@ import { interviewChoiceNeeded } from './ui/interview.js';
 // On the QA build an address that names no interview gets the choice of the two,
 // behind the same password gate (interview.js). The choice is a link, so picking one
 // is a new page load, and App is not mounted until an interview is named.
+//
+// Beside the first door, the entry animation (Ran, 8.12.2026). Its dialogue is
+// the personal interview's, so the parents' interview (QA only) opens without it;
+// the choice screen's door, which opens on the personal interview by default,
+// keeps it.
+const gateAside = interview.pack.id === thinkTwiceAdult.id ? <GateDemo /> : null;
+
 function Root() {
   const [locked, setLocked] = React.useState(false);
   const choosing = interviewChoiceNeeded(window.location.search);
   return (
-    <PasswordGate locked={locked} onUnlock={() => setLocked(false)}>
+    <PasswordGate locked={locked} onUnlock={() => setLocked(false)} aside={gateAside}>
       {choosing ? <InterviewChoice search={window.location.search} /> : <App onUnauthorized={() => setLocked(true)} />}
     </PasswordGate>
   );

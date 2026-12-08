@@ -17,7 +17,11 @@ import { Logo } from './icons.jsx';
 // there and harmless when it is not. The real trigger is a 401 from the proxy:
 // model.js turns that into `unauthorized`, App re-opens this gate, and the next
 // call carries the password. An environment that forgets the flag still works.
-export default function PasswordGate({ children, locked, onUnlock }) {
+//
+// `aside` is drawn beside the form on the first door only (Ran, 8.12.2026: the
+// entry animation, GateDemo.jsx). Never over a live interview: that door is a
+// re-prompt, not an entrance.
+export default function PasswordGate({ children, locked, onUnlock, aside = null }) {
   const [unlocked, setUnlocked] = useState(!requiresPassword() || !!getAppPassword());
   const [pw, setPw] = useState('');
 
@@ -35,8 +39,9 @@ export default function PasswordGate({ children, locked, onUnlock }) {
     onUnlock?.();
   };
 
+  const besideForm = unlocked ? null : aside;
   const gate = (
-    <div className={`gate${unlocked ? ' is-over' : ''}`} dir="rtl">
+    <div className={`gate${unlocked ? ' is-over' : ''}${besideForm ? ' has-aside' : ''}`} dir="rtl">
       <form onSubmit={submit}>
         {/* The gate is the first thing anyone sees, so it carries the whole
             lockup in the board's own stacked composition rather than a heading
@@ -65,6 +70,9 @@ export default function PasswordGate({ children, locked, onUnlock }) {
             Outside a Vite build the version is unknown and the line is omitted. */}
         {APP_VERSION !== 'unknown' && <p className="gate-version">גרסה {APP_VERSION}</p>}
       </form>
+      {/* After the form in the markup, so in a right-to-left row it sits to the
+          form's left, and the keyboard reaches the password first. */}
+      {besideForm}
     </div>
   );
 

@@ -1,0 +1,200 @@
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { DEMO_W, CYCLE, STILL_T, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt } from './gateDemo.js';
+
+// The animation beside the password gate (Ran, 8.12.2026): version E of the
+// entry-page canvas. The logic and the words are in gateDemo.js; this runs the
+// clock, scales the canvas's 1600×860 stage to the box it is given, and draws.
+//
+// Decorative for assistive technology: one label says what it shows, and the
+// moving chat inside is hidden from screen readers, so it is not read out again
+// on every loop. With reduced motion it is a still picture of the end.
+//
+// The clock runs at about 30 frames a second: the picture is drawn from `t` on
+// every frame, and nothing in it moves fast enough to need more.
+const FRAME_MS = 33;
+
+export default function GateDemo({ still: forcedStill = false }) {
+  const [t, setT] = useState(forcedStill ? STILL_T : 0);
+  const [still, setStill] = useState(forcedStill);
+  const [scale, setScale] = useState(0);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    if (forcedStill) return undefined;
+    let reduce = false;
+    try {
+      reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      reduce = false;
+    }
+    if (reduce) {
+      setStill(true);
+      return undefined;
+    }
+    let raf = 0;
+    let start = null;
+    let last = -Infinity;
+    const frame = (now) => {
+      if (start === null) start = now;
+      let elapsed = now - start;
+      if (elapsed >= CYCLE) {
+        start = now;
+        elapsed = 0;
+      }
+      if (elapsed === 0 || now - last >= FRAME_MS) {
+        last = now;
+        setT(elapsed);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [forcedStill]);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const fit = () => setScale(box.clientWidth / DEMO_W);
+    fit();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', fit);
+      return () => window.removeEventListener('resize', fit);
+    }
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const f = frameAt(t, { still });
+  const p = f.picture;
+
+  return (
+    <div className="gate-demo" role="img" aria-label="הדגמה: שיחה עם Think Twice, ולידה מחשבות מפוזרות שמתארגנות לתמונה אחת ברורה">
+      <div className="gd-box" ref={boxRef}>
+        <div className="gd-stage" style={{ transform: `scale(${scale})` }} aria-hidden="true">
+          <div className={`gd-scene${f.scene ? ' is-on' : ''}`}>
+            <section className="gd-chat">
+              <div className="gd-chat-head">
+                <span dir="ltr">Think Twice</span>
+              </div>
+              <div className="gd-feed">
+                {OPENING.map((m, i) =>
+                  m.kind === 'q' ? (
+                    <div key={`o${i}`} className={`gd-row gd-${m.h} is-pre`}>
+                      <span className="gd-mark" />
+                      <span className="gd-bubble">
+                        <span className="gd-q is-pre">{m.text}</span>
+                      </span>
+                    </div>
+                  ) : (
+                    <div key={`o${i}`} className={`gd-ans gd-${m.h} is-pre`}>
+                      {m.text}
+                    </div>
+                  )
+                )}
+                {EXCHANGES.map((x, i) => {
+                  const s = f.exchanges[i];
+                  return (
+                    <Fragment key={`x${i}`}>
+                      {x.question && (
+                        <div className={`gd-row gd-${x.qh}${s.row ? ' is-on' : ''}${s.question ? ' is-q' : ''}`}>
+                          <span className="gd-mark" />
+                          <span className="gd-bubble">
+                            <span className={`gd-typing${s.dots ? ' is-on' : ''}`}>
+                              <i />
+                              <i />
+                              <i />
+                            </span>
+                            <span className={`gd-q${s.question ? ' is-on' : ''}`}>{x.question}</span>
+                          </span>
+                        </div>
+                      )}
+                      <div className={`gd-ans gd-${x.ah}${s.answer ? ' is-on' : ''}`}>{x.answer}</div>
+                    </Fragment>
+                  );
+                })}
+              </div>
+              <div className="gd-compose-wrap">
+                <div className="gd-compose">
+                  <span className="gd-compose-text">
+                    <span className={`gd-ph${f.typing ? ' is-off' : ''}`}>כתוב כאן…</span>
+                    {f.typed}
+                    <span className={`gd-caret${f.typing ? ' is-on' : ''}`} />
+                  </span>
+                  <span className="gd-send">
+                    <svg viewBox="0 0 24 24" width="18" height="18">
+                      <path d="M19 12 H6 M11 7 L6 12 L11 17" />
+                    </svg>
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="gd-pic">
+              <svg viewBox="0 0 900 580">
+                <path className="gd-dis-s" opacity={p.noise.s1} d="M60,520 q16,-14 32,0 t32,0" />
+                <path className="gd-dis-s" opacity={p.noise.s2} d="M840,60 l-22,26" />
+                <path className="gd-dis-s" opacity={p.noise.s3} d="M700,540 l34,-8" />
+                <text className="gd-dis-w" opacity={p.noise.w1.op} transform={p.noise.w1.tf} x="800" y="160">
+                  שוב
+                </text>
+                <text className="gd-dis-w" opacity={p.noise.w2.op} transform={p.noise.w2.tf} x="110" y="270">
+                  אולי
+                </text>
+
+                {EDGES.map((e) => (
+                  <line
+                    key={e.key}
+                    className={`gd-edge${e.hot ? ' is-key' : ''}`}
+                    transform={p.edges[e.key].tf}
+                    stroke={p.edges[e.key].stroke}
+                    x1={e.x1}
+                    y1={e.y1}
+                    x2={e.x2}
+                    y2={e.y2}
+                  />
+                ))}
+
+                {NODES.map((n) => {
+                  const v = p.nodes[n.key];
+                  return (
+                    <Fragment key={n.key}>
+                      {TRAIL.map((tr) => (
+                        <text key={tr.name} className="gd-t-old" transform={v.trail[tr.name].tf} opacity={v.trail[tr.name].op} x={n.cx} y={n.ty}>
+                          {n.from}
+                        </text>
+                      ))}
+                      <g transform={v.tf}>
+                        {n.decision ? (
+                          <>
+                            <rect className="gd-halo" opacity={p.halo} x="274" y="408" width="212" height="84" rx="42" />
+                            <rect className="gd-pill-key" opacity={v.pill} x="288" y="421" width="184" height="58" rx="29" />
+                          </>
+                        ) : (
+                          <rect className="gd-pill" opacity={v.pill} x={n.pill.x} y={n.pill.y} width={n.pill.w} height="52" rx="26" />
+                        )}
+                        <text className="gd-t-old" opacity={v.old} x={n.cx} y={n.ty}>
+                          {n.from}
+                        </text>
+                        <text className={n.decision ? 'gd-t-new is-key' : 'gd-t-new'} opacity={v.to} x={n.cx} y={n.ty}>
+                          {n.to}
+                        </text>
+                      </g>
+                    </Fragment>
+                  );
+                })}
+
+                <text className="gd-cap" opacity={p.caption.before} x="450" y="562">
+                  מה שרץ בראש
+                </text>
+                <text className="gd-cap" opacity={p.caption.after} x="450" y="562">
+                  אותו מאורע, בתמונה ברורה
+                </text>
+              </svg>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
