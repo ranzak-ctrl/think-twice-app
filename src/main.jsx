@@ -6,6 +6,7 @@ import PasswordGate from './ui/PasswordGate.jsx';
 import InterviewChoice from './ui/InterviewChoice.jsx';
 import GateDemo from './ui/GateDemo.jsx';
 import AboutPrototype from './ui/AboutPrototype.jsx';
+import { aboutAsked } from './ui/aboutPrototype.js';
 import { interviewChoiceNeeded, interview } from './ui/interview.js';
 import { thinkTwiceAdult } from './packs/think-twice-adult/pack.js';
 
@@ -27,9 +28,14 @@ import { thinkTwiceAdult } from './packs/think-twice-adult/pack.js';
 // 8.12.2026, for the visitors his portfolio sends). It describes the personal
 // interview too, so it follows the same rule. While it is up, the animation
 // behind it waits.
+//
+// Only on the link that asks for it (`?about`; aboutPrototype.js): the plain link
+// never shows it, and has no link that brings it back either. Two links to one
+// deployment, so the address is the only difference between them.
 const personal = interview.pack.id === thinkTwiceAdult.id;
+const introduced = personal && aboutAsked(window.location.search);
 const gateAside = personal ? ({ waiting }) => <GateDemo paused={waiting} /> : null;
-const gateIntro = personal ? ({ close }) => <AboutPrototype onClose={close} /> : null;
+const gateIntro = introduced ? ({ close }) => <AboutPrototype onClose={close} /> : null;
 
 function Root() {
   const [locked, setLocked] = React.useState(false);

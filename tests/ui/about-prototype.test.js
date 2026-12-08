@@ -8,7 +8,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { ABOUT, SHOWN_PASSWORD } from '../../src/ui/aboutPrototype.js';
+import { ABOUT, ABOUT_PARAM, SHOWN_PASSWORD, aboutAsked } from '../../src/ui/aboutPrototype.js';
+import { choiceHref } from '../../src/ui/interview.js';
 import AboutPrototype from '../../src/ui/AboutPrototype.jsx';
 import PasswordGate from '../../src/ui/PasswordGate.jsx';
 import { canTravel, tidyPassword } from '../../src/adapters/appAuth.js';
@@ -20,7 +21,7 @@ const render = (el) => renderToString(el).replace(/<!-- -->/g, '');
 
 describe('what the popup says', () => {
   it('has the form of the popup it follows: a label, a title, numbered points, a box of what to do, a note', () => {
-    expect(ABOUT.eyebrow).toBe('Prototype');
+    expect(ABOUT.eyebrow).toBe('Alpha version');
     expect(ABOUT.title).toBe('What you are looking at');
     expect(ABOUT.points.length).toBeGreaterThanOrEqual(4);
     expect(ABOUT.howTo.steps.length).toBeGreaterThan(0);
@@ -60,8 +61,22 @@ describe('what the popup says', () => {
 
   // The interview never says a clinical word to the person it interviews. This
   // is not the interview, and it promises no one a diagnosis or a treatment.
-  it('describes a prototype, and promises no diagnosis, treatment or cure', () => {
+  it('promises no diagnosis, treatment or cure', () => {
     expect(everyWord()).not.toMatch(/diagnos|treats you|therapy|cure|medical advice/i);
+  });
+
+  // Ran, 8.12.2026: "Think Twice is an alpha version that went up to
+  // production. It is not a prototype."
+  it('calls it an alpha version, live in production, and nowhere a prototype', () => {
+    expect(ABOUT.eyebrow).toMatch(/alpha/i);
+    expect(ABOUT.points[0].text).toMatch(/alpha version/);
+    expect(ABOUT.points[0].text).toMatch(/live in production/);
+    expect(everyWord()).not.toMatch(/prototype/i);
+    // What is drawn says the same: the words file is the only source.
+    const drawn = render(createElement(AboutPrototype, {}));
+    expect(drawn).not.toMatch(/prototype/i);
+    expect(drawn).toContain('Alpha version');
+    expect(ABOUT.reopen).toBe('About Think Twice');
   });
 });
 
@@ -127,6 +142,69 @@ describe('the popup itself', () => {
   });
 });
 
+// Ran, 8.12.2026: two links to the one app. The plain link never shows the
+// popup; the same link with `?about` shows it at every entry. Nothing is
+// remembered, so the address is the whole of the difference.
+describe('the two links', () => {
+  it('the plain link does not ask for it', () => {
+    expect(aboutAsked('')).toBe(false);
+    expect(aboutAsked(undefined)).toBe(false);
+    expect(aboutAsked(null)).toBe(false);
+    expect(aboutAsked('?')).toBe(false);
+    expect(aboutAsked('?interview=adult')).toBe(false);
+    expect(aboutAsked('?interview=parents&share=abc')).toBe(false);
+  });
+
+  it('the link with ?about asks for it, however it is written', () => {
+    expect(ABOUT_PARAM).toBe('about');
+    expect(aboutAsked('?about')).toBe(true);
+    expect(aboutAsked('?about=')).toBe(true);
+    expect(aboutAsked('?about=1')).toBe(true);
+    expect(aboutAsked('?about=true')).toBe(true);
+    expect(aboutAsked('about')).toBe(true);
+    expect(aboutAsked('?interview=adult&about')).toBe(true);
+    expect(aboutAsked('?about&interview=adult')).toBe(true);
+  });
+
+  it('reads a plain no as the plain link', () => {
+    for (const no of ['0', 'false', 'no', 'off', 'FALSE', ' 0 ']) {
+      expect(aboutAsked(`?about=${encodeURIComponent(no)}`), no).toBe(false);
+    }
+  });
+
+  it('is asked by that name only: a name that merely resembles it does not count', () => {
+    expect(aboutAsked('?About')).toBe(false);
+    expect(aboutAsked('?aboutus')).toBe(false);
+    expect(aboutAsked('?x=about')).toBe(false);
+    expect(aboutAsked('#about')).toBe(false);
+  });
+
+  it('remembers nothing: the address decides at every entry', () => {
+    const src = readFileSync(new URL('../../src/ui/aboutPrototype.js', import.meta.url), 'utf8');
+    const drawn = readFileSync(new URL('../../src/ui/AboutPrototype.jsx', import.meta.url), 'utf8');
+    const gate = readFileSync(new URL('../../src/ui/PasswordGate.jsx', import.meta.url), 'utf8');
+    for (const text of [src, drawn, main]) expect(text).not.toMatch(/localStorage|sessionStorage|document\.cookie|indexedDB/);
+    // The gate keeps the popup open or closed in the page's memory alone.
+    expect(gate).toMatch(/const \[introOpen, setIntroOpen\] = useState\(true\);/);
+  });
+
+  // On the QA link the door comes before the choice of interview, and the
+  // choice keeps the rest of the address.
+  it('survives the QA choice of interview', () => {
+    expect(aboutAsked(choiceHref('?about', 'adult'))).toBe(true);
+    expect(aboutAsked(choiceHref('', 'adult'))).toBe(false);
+  });
+
+  it('without it the door has no popup and no link that brings one back', () => {
+    vi.stubEnv('VITE_REQUIRE_PASSWORD', '1');
+    const out = render(createElement(PasswordGate, { intro: null }, 'the app'));
+    expect(out).not.toContain('gate-about');
+    expect(out).not.toContain('<dialog');
+    expect(out).toMatch(/^<div class="gate" dir="rtl"><form/);
+    vi.unstubAllEnvs();
+  });
+});
+
 describe('where it stands', () => {
   afterEach(() => vi.unstubAllEnvs());
   const intro = ({ close }) => createElement('div', { id: 'intro-here', 'data-close': typeof close });
@@ -182,7 +260,9 @@ describe('where it stands', () => {
   // It describes the personal interview, like the animation beside the door.
   it('is the personal interview’s only: the parents’ door opens without it', () => {
     expect(main).toMatch(/const personal = interview\.pack\.id === thinkTwiceAdult\.id;/);
-    expect(main).toMatch(/const gateIntro = personal \? \(\{ close \}\) => <AboutPrototype onClose=\{close\} \/> : null;/);
+    expect(main).toMatch(/const introduced = personal && aboutAsked\(window\.location\.search\);/);
+    expect(main).toMatch(/const gateIntro = introduced \? \(\{ close \}\) => <AboutPrototype onClose=\{close\} \/> : null;/);
+    // The animation is on both links.
     expect(main).toMatch(/const gateAside = personal \? \(\{ waiting \}\) => <GateDemo paused=\{waiting\} \/> : null;/);
   });
 

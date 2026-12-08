@@ -1,10 +1,16 @@
 // The words of the popup that stands in front of the first door (Ran, 8.12.2026).
 //
-// Ran put the link to Think Twice in his portfolio, and whoever follows it has
+// Ran put a link to Think Twice in his portfolio, and whoever follows it has
 // never heard of the product. Before the login they are told what they are
 // looking at, how to get in and what to do. The messages are Ran's; the form
 // follows the popup of his other prototype: a label, a title, numbered points, a
 // tinted box of what to do, and a note that the interface is in Hebrew.
+//
+// IT CALLS THINK TWICE AN ALPHA, NOT A PROTOTYPE (Ran, 8.12.2026): "Think Twice
+// is an alpha version that went up to production. It is not a prototype." So the
+// label says alpha, the first point says it is live in production, and the word
+// prototype is nowhere in what a visitor reads. (This file and its component
+// keep the names they were given the same morning.)
 //
 // IT IS IN ENGLISH, and it is the only English in the product. Its readers are
 // the portfolio's, and the note at its foot exists because the rest is Hebrew.
@@ -23,12 +29,35 @@
 // changes, there and here.
 export const SHOWN_PASSWORD = 'John2024!';
 
+// TWO LINKS, ONE APP (Ran, 8.12.2026). The popup stands only where the address
+// asks for it:
+//
+//   https://<the app>/         never shows it. The testers' link, as it was.
+//   https://<the app>/?about   shows it at every entry. The portfolio's link.
+//
+// Both open the same deployment, so a change to the app is in both at once.
+// Nothing is remembered between visits: the address alone decides, every time.
+// `?about=0` (or false, no, off) reads as the plain link, for whoever edits an
+// address by hand.
+export const ABOUT_PARAM = 'about';
+const SAYS_NO = ['0', 'false', 'no', 'off'];
+
+export function aboutAsked(search) {
+  try {
+    const params = new URLSearchParams(search ?? '');
+    if (!params.has(ABOUT_PARAM)) return false;
+    return !SAYS_NO.includes(params.get(ABOUT_PARAM).trim().toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export const ABOUT = {
-  eyebrow: 'Prototype',
+  eyebrow: 'Alpha version',
   title: 'What you are looking at',
   points: [
     {
-      text: 'A prototype of Think Twice: an AI interviewer for adults with ADHD. It takes one event that recently stirred you up and works through it with you, from the heat of the moment to a clear decision.',
+      text: 'Think Twice is an AI interviewer for adults with ADHD. This is its alpha version, live in production. It takes one event that recently stirred you up and works through it with you, from the heat of the moment to a clear decision.',
     },
     {
       text: 'It works like an interviewer, not like a script:',
@@ -72,5 +101,5 @@ export const ABOUT = {
   dismiss: 'Got it',
   // The link on the door that brings the popup back, for whoever closed it and
   // wants the password again.
-  reopen: 'About this prototype',
+  reopen: 'About Think Twice',
 };
