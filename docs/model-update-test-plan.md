@@ -26,6 +26,7 @@
 | `src/content/prompts/summary-nudge.md` (ובהורים `parents/summary-nudge.md`) | **תור המשתמש שמעגן את קריאת הסיכום** ("סכם בקצרה, במילים שלי…"). עד 24.10.2026 קבוע בקוד (`SUMMARY_NUDGE`); מאז טקסט של החבילה (`summaryNudge`, חובה ב-`validatePrompts`) | `prompt-editor` בלבד | טביעות האצבע (`summaryNudge`) |
 | `src/content/prompts/evaluator.md` | חוזה הדיווח, **וגם הגדרות ה-slots של המבוגרים** (39 אזכורים) | `prompt-editor` בלבד | סעיף 3.1 |
 | `src/content/prompts/registrar.md` | הרשם, **עם דוגמאות של המבוגרים** (25 אזכורים) | `prompt-editor` בלבד | סעיף 3.1 + בדיקות הרשם |
+| `src/content/prompts/registrar-ask.md` (ובהורים `parents/registrar-ask.md`) | **שאלת הרשם:** מה המראיין קורא כשהרשם מבקש ממנו לשאול בשמו (8.12.2026; `registrarAsk`, חובה ב-`validatePrompts` לכל חבילה שיש לה רשם) | `prompt-editor` בלבד | טביעות האצבע + `tests/core/session-registrar-ask.test.js` |
 | `src/packs/<id>/judge.js` + `judge.md` | רובריקת השופט | `prompt-editor` בלבד | `tests/judge` |
 | `src/packs/<id>/migrations.js` | צעדי ההסבה של קבצי משתמשים בין גרסאות המודל | Claude + `router-guard` | סעיף 3.3 |
 | `tests/fixtures/` (תסריטי זהב, פרסונות) | התרחישים של המודל | Claude, מתסריטים של נטלי | — |
