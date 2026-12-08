@@ -16,7 +16,8 @@
 
 // On screen when the loop opens: the first two exchanges and the third question.
 // `h` is roughly each message's full height (see .gd-row/.gd-ans in styles.css).
-// The line above the two panels, in a large font (Ran, 8.12.2026).
+// The line above the picture, in a large font (Ran, 8.12.2026). Above the
+// picture only: the chat beside it keeps its whole height.
 export const HEADLINE = 'עוצרים. חושבים. ביחד.';
 
 export const OPENING = [

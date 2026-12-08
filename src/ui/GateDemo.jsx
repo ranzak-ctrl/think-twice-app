@@ -5,14 +5,15 @@ import { HEADLINE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt, clockAt } f
 // entry-page canvas. The logic and the words are in gateDemo.js; this runs the
 // clock, scales the canvas's stage to the box it is given, and draws.
 //
-// Above the two panels stands one line in a large font (Ran, 8.12.2026), and the
-// panels are lower by its height: the line and the panels together are as tall
-// as the login card. The line is real text and stays put; only the panels move.
+// Above the picture stands one line in a large font (Ran, 8.12.2026), and the
+// picture is lower by its height: the line and the picture together are as tall
+// as the login card. The chat beside them keeps its whole height. The line
+// stays put through every loop; only the two panels come and go.
 //
-// The panels are decorative for assistive technology: one label says what they
-// show, and the moving chat inside is hidden from screen readers, so it is not
-// read out again on every loop. With reduced motion they are a still picture of
-// the end.
+// Decorative for assistive technology: one label says the line and what the
+// panels show, and what moves inside is hidden from screen readers, so it is
+// not read out again on every loop. With reduced motion it is a still picture
+// of the end.
 //
 // The clock runs at about 30 frames a second: the picture is drawn from `t` on
 // every frame, and nothing in it moves fast enough to need more.
@@ -103,8 +104,8 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
     return () => cancelAnimationFrame(raf);
   }, [running]);
 
-  // The box is what the headline leaves of the login form's height, and as wide
-  // as styles.css says. The stage keeps its own height (the canvas's panels) and is scaled so
+  // The box is as tall as the login form beside it and as wide as styles.css
+  // says. The stage keeps its own height (the canvas's panels) and is scaled so
   // that this height is the box's; its width is then whatever fills the box, and
   // the picture's panel takes up the difference. So the panels meet the form's
   // top and bottom exactly, at any size of the form.
@@ -133,9 +134,8 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
   const p = f.picture;
 
   return (
-    <div className="gate-demo">
-      <p className="gd-headline">{HEADLINE}</p>
-      <div className="gd-box" ref={boxRef} role="img" aria-label="הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה">
+    <div className="gate-demo" role="img" aria-label={`${HEADLINE} הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה`}>
+      <div className="gd-box" ref={boxRef}>
         <div
           className="gd-stage"
           ref={stageRef}
@@ -200,68 +200,71 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
               </div>
             </section>
 
-            <section className="gd-pic">
-              <svg viewBox="0 0 900 580">
-                <path className="gd-dis-s" opacity={p.noise.s1} d="M60,520 q16,-14 32,0 t32,0" />
-                <path className="gd-dis-s" opacity={p.noise.s2} d="M840,60 l-22,26" />
-                <path className="gd-dis-s" opacity={p.noise.s3} d="M700,540 l34,-8" />
-                <text className="gd-dis-w" opacity={p.noise.w1.op} transform={p.noise.w1.tf} x="800" y="160">
-                  שוב
-                </text>
-                <text className="gd-dis-w" opacity={p.noise.w2.op} transform={p.noise.w2.tf} x="110" y="270">
-                  אולי
-                </text>
+            <div className="gd-pic-col">
+              <p className="gd-headline">{HEADLINE}</p>
+              <section className="gd-pic">
+                <svg viewBox="0 0 900 580">
+                  <path className="gd-dis-s" opacity={p.noise.s1} d="M60,520 q16,-14 32,0 t32,0" />
+                  <path className="gd-dis-s" opacity={p.noise.s2} d="M840,60 l-22,26" />
+                  <path className="gd-dis-s" opacity={p.noise.s3} d="M700,540 l34,-8" />
+                  <text className="gd-dis-w" opacity={p.noise.w1.op} transform={p.noise.w1.tf} x="800" y="160">
+                    שוב
+                  </text>
+                  <text className="gd-dis-w" opacity={p.noise.w2.op} transform={p.noise.w2.tf} x="110" y="270">
+                    אולי
+                  </text>
 
-                {EDGES.map((e) => (
-                  <line
-                    key={e.key}
-                    className={`gd-edge${e.hot ? ' is-key' : ''}`}
-                    transform={p.edges[e.key].tf}
-                    stroke={p.edges[e.key].stroke}
-                    x1={e.x1}
-                    y1={e.y1}
-                    x2={e.x2}
-                    y2={e.y2}
-                  />
-                ))}
+                  {EDGES.map((e) => (
+                    <line
+                      key={e.key}
+                      className={`gd-edge${e.hot ? ' is-key' : ''}`}
+                      transform={p.edges[e.key].tf}
+                      stroke={p.edges[e.key].stroke}
+                      x1={e.x1}
+                      y1={e.y1}
+                      x2={e.x2}
+                      y2={e.y2}
+                    />
+                  ))}
 
-                {NODES.map((n) => {
-                  const v = p.nodes[n.key];
-                  return (
-                    <Fragment key={n.key}>
-                      {TRAIL.map((tr) => (
-                        <text key={tr.name} className="gd-t-old" transform={v.trail[tr.name].tf} opacity={v.trail[tr.name].op} x={n.cx} y={n.ty}>
-                          {n.from}
-                        </text>
-                      ))}
-                      <g transform={v.tf}>
-                        {n.decision ? (
-                          <>
-                            <rect className="gd-halo" opacity={p.halo} x="274" y="408" width="212" height="84" rx="42" />
-                            <rect className="gd-pill-key" opacity={v.pill} x="288" y="421" width="184" height="58" rx="29" />
-                          </>
-                        ) : (
-                          <rect className="gd-pill" opacity={v.pill} x={n.pill.x} y={n.pill.y} width={n.pill.w} height="52" rx="26" />
-                        )}
-                        <text className="gd-t-old" opacity={v.old} x={n.cx} y={n.ty}>
-                          {n.from}
-                        </text>
-                        <text className={n.decision ? 'gd-t-new is-key' : 'gd-t-new'} opacity={v.to} x={n.cx} y={n.ty}>
-                          {n.to}
-                        </text>
-                      </g>
-                    </Fragment>
-                  );
-                })}
+                  {NODES.map((n) => {
+                    const v = p.nodes[n.key];
+                    return (
+                      <Fragment key={n.key}>
+                        {TRAIL.map((tr) => (
+                          <text key={tr.name} className="gd-t-old" transform={v.trail[tr.name].tf} opacity={v.trail[tr.name].op} x={n.cx} y={n.ty}>
+                            {n.from}
+                          </text>
+                        ))}
+                        <g transform={v.tf}>
+                          {n.decision ? (
+                            <>
+                              <rect className="gd-halo" opacity={p.halo} x="274" y="408" width="212" height="84" rx="42" />
+                              <rect className="gd-pill-key" opacity={v.pill} x="288" y="421" width="184" height="58" rx="29" />
+                            </>
+                          ) : (
+                            <rect className="gd-pill" opacity={v.pill} x={n.pill.x} y={n.pill.y} width={n.pill.w} height="52" rx="26" />
+                          )}
+                          <text className="gd-t-old" opacity={v.old} x={n.cx} y={n.ty}>
+                            {n.from}
+                          </text>
+                          <text className={n.decision ? 'gd-t-new is-key' : 'gd-t-new'} opacity={v.to} x={n.cx} y={n.ty}>
+                            {n.to}
+                          </text>
+                        </g>
+                      </Fragment>
+                    );
+                  })}
 
-                <text className="gd-cap" opacity={p.caption.before} x="450" y="562">
-                  מה שרץ בראש
-                </text>
-                <text className="gd-cap" opacity={p.caption.after} x="450" y="562">
-                  אותו מאורע, בתמונה ברורה
-                </text>
-              </svg>
-            </section>
+                  <text className="gd-cap" opacity={p.caption.before} x="450" y="562">
+                    מה שרץ בראש
+                  </text>
+                  <text className="gd-cap" opacity={p.caption.after} x="450" y="562">
+                    אותו מאורע, בתמונה ברורה
+                  </text>
+                </svg>
+              </section>
+            </div>
           </div>
         </div>
       </div>
