@@ -420,6 +420,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
           <div class="box"><b>המודל</b><code>api/anthropic/v1/messages.js</code></div>
           <div class="box new"><b>קובץ הראיון</b><code>api/interview-file.js</code> · AES-256-GCM</div>
           <div class="box new"><b>מייל</b><code>api/send-interview.js</code> · Resend · ממתין למפתח</div>
+          <div class="box new"><b>הדלת</b><code>api/door.js</code> · הסיסמה נבדקת בכניסה</div>
           <div class="box"><b>דוח תקלה · חיים</b><code>api/report.js</code> · <code>api/ping.js</code></div>
         </div>
       </div>
@@ -543,7 +544,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     <div class="sysflow" role="list">
       <div class="box" role="listitem"><b>Claude Code · סשני ענן</b>מכונת העבודה: <code>.claude/</code> סוכנים (<code>router-guard</code> · <code>prompt-editor</code> · <code>clinical-triage</code> · <code>live-run-analyst</code>), פקודות (<code>/resume</code> · <code>/ship-check</code> · <code>/deploy</code>). לפני דחיפה: 1,133 בדיקות, build, הסוכנים. דוחף רק לענף שלו, בזהות <code>ranzak@gmail.com</code>.<span class="sysarrow" aria-hidden="true">← push</span></div>
       <div class="box" role="listitem"><b>GitHub · <code>ranzak-ctrl/think-twice-app</code></b>ענף ה-QA <code>claude/youthful-hamilton-40ef4m</code> ← Preview · <code>main</code> ← Production. הקומיט <code>release: vX.Y.Z</code> הוא עוגן הגרסה; rollback = גרסה חדשה מעץ של גרסה ישנה, בלי לשכתב היסטוריה.<span class="sysarrow" aria-hidden="true">← webhook</span></div>
-      <div class="box" role="listitem"><b>Vercel · team Think Twice (<code>think-twice1</code>) · project <code>think-twice</code></b>Git integration: כל push נבנה (Vite, כ-13 שניות) לסטטי + 5 פונקציות. הסודות במשתני סביבה של השרת בלבד. Runtime Logs: מטא-דאטה, אף פעם לא תוכן. Vercel חוסם בשקט קומיט שמחברו לא מזוהה.<span class="sysarrow" aria-hidden="true">← deploy</span></div>
+      <div class="box" role="listitem"><b>Vercel · team Think Twice (<code>think-twice1</code>) · project <code>think-twice</code></b>Git integration: כל push נבנה (Vite, כ-13 שניות) לסטטי + 6 פונקציות. הסודות במשתני סביבה של השרת בלבד. Runtime Logs: מטא-דאטה, אף פעם לא תוכן. Vercel חוסם בשקט קומיט שמחברו לא מזוהה.<span class="sysarrow" aria-hidden="true">← deploy</span></div>
       <div class="box" role="listitem"><b>הכתובות</b><code>think-twice-nine.vercel.app</code> = Production (<code>main</code>) · כתובת Preview קבועה לענף ה-QA, עם מסך הבחירה בין שני הראיונות. שער הסיסמה המשותפת (<code>APP_PASSWORD</code>) עד שיהיו חשבונות. הגרסה מופיעה בשער ובמצב מדריך.</div>
     </div>
 
