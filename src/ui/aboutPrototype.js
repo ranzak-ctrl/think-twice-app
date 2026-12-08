@@ -60,7 +60,10 @@ export const ABOUT = {
       text: 'Think Twice is an AI interviewer for adults with ADHD. This is its alpha version, live in production. It takes one event that recently stirred you up and works through it with you, from the heat of the moment to a clear decision.',
     },
     {
-      text: 'It works like an interviewer, not like a script:',
+      // The sentence about the template stood in the third item until Ran gave
+      // that item to the human-like interview (8.12.2026); it is his message from
+      // the first brief, so it moved up here and was not dropped.
+      text: 'It works like an interviewer, not like a script. Nothing is scripted in advance: there is only an interview template, what professionals call a semi-structured interview.',
       items: [
         { lead: 'Goals for every part', text: 'each part of the interview has defined goals.' },
         {
@@ -68,8 +71,8 @@ export const ABOUT = {
           text: 'a dedicated agent steers the conversation and assesses how fully those goals are covered.',
         },
         {
-          lead: 'A live interview',
-          text: 'nothing is scripted in advance. There is only an interview template: what professionals call a semi-structured interview.',
+          lead: 'A human-like interview',
+          text: 'the system is trained to listen, to build on the interviewee’s own words, and to ask a question that builds trust and serves a clear informational goal.',
         },
       ],
     },

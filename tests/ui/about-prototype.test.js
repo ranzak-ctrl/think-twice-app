@@ -30,13 +30,29 @@ describe('what the popup says', () => {
   });
 
   // Ran's messages, each by the words that carry it.
-  it('says it works like an interviewer: goals and an agent for every part, live, semi-structured', () => {
+  it('says it works like an interviewer: goals and an agent for every part, nothing scripted, semi-structured', () => {
     const words = everyWord();
     expect(words).toContain('works like an interviewer');
     expect(words).toContain('each part of the interview has defined goals');
     expect(words).toContain('a dedicated agent steers the conversation and assesses how fully those goals are covered');
-    expect(words).toContain('nothing is scripted in advance');
+    expect(words).toContain('Nothing is scripted in advance');
     expect(words).toContain('semi-structured interview');
+  });
+
+  // Ran, 8.12.2026: the third item is the human-like interview. The system is
+  // trained to listen, to start from what the interviewee said, and to ask a
+  // question that builds trust and has a clear informational goal.
+  it('says the interview is human-like: it listens, builds on the person’s words, and asks with trust and a goal', () => {
+    const items = ABOUT.points[1].items;
+    expect(items.map((i) => i.lead)).toEqual(['Goals for every part', 'An agent for every part', 'A human-like interview']);
+    const human = items[2].text;
+    expect(human).toMatch(/trained to listen/);
+    expect(human).toMatch(/build on the interviewee’s own words/);
+    expect(human).toMatch(/a question that builds trust/);
+    expect(human).toMatch(/a clear informational goal/);
+    // One question, as the interview itself asks: never "questions".
+    expect(human).not.toMatch(/questions/);
+    expect(everyWord()).not.toContain('A live interview');
   });
 
   it('says the goals follow a clinical model for impulsivity in ADHD', () => {
