@@ -38,4 +38,23 @@ export const thinkTwiceAdultMigrations = {
     for (const k of ['awaitingConfirmation', 'pendingNextStage', 'pendingClose', 'confirmationFloor']) delete meta[k];
     return { ...session, state: { ...session.state, meta } };
   },
+  // 4 → 5 (8.12.2026): the state counts how many of the person's turns the
+  // registrar's record holds (meta.recordedThroughTurn), so that a turn it failed
+  // on is handed to it again. A version-4 file has no count, and nothing in it
+  // says which turns were missed: the app that wrote it never knew. So the file
+  // is read the way that app treated it — the record holds every answer in the
+  // transcript — and the next pass is handed the new turn alone, exactly as
+  // before. (Without the step the engine reads a missing count the same way,
+  // buildRegistrarMessages; the step makes the file what version 5 writes.)
+  // Bookkeeping for the registrar's reading only: the Router never reads it, and
+  // no slot, score or stage moves.
+  4: (session) => {
+    // The same count buildRegistrarMessages makes: a person's turn is a user
+    // message with text, so the file's count and the document's agree exactly.
+    const answered = (session.history ?? []).filter((m) => m?.role === 'user' && typeof m.content === 'string').length;
+    return {
+      ...session,
+      state: { ...session.state, meta: { ...(session.state?.meta ?? {}), recordedThroughTurn: answered } },
+    };
+  },
 };

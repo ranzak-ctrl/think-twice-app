@@ -30,21 +30,22 @@ function turnWith(registrarReply) {
 describe('each turn says what the registrar did', () => {
   it('ran, and how many new things it recorded', async () => {
     const r = await turnWith({ ok: true, raw: RECORD, usage: {} });
-    expect(r.registrar).toEqual({ ran: true, error: null, added: 3 });
+    expect(r.registrar).toEqual({ ran: true, error: null, added: 3, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null });
     expect(r.registrarFailure).toBeNull();
   });
 
   it('ran and had nothing to add — not a failure', async () => {
     const r = await turnWith({ ok: true, raw: '{}', usage: {} });
-    expect(r.registrar).toEqual({ ran: true, error: null, added: 0 });
+    expect(r.registrar).toEqual({ ran: true, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null });
     expect(r.registrarFailure).toBeNull();
   });
 
   it('a reply that does not parse is a failure, reported without the reply', async () => {
     const r = await turnWith({ ok: true, raw: `{"beats": [{"text": "${SAID}"`, usage: {} });
-    expect(r.registrar).toMatchObject({ ran: true, added: 0 });
+    // Asked for twice (registrar.js), and the turn it did not record is counted.
+    expect(r.registrar).toMatchObject({ ran: true, added: 0, behind: 1, attempts: 2 });
     expect(r.registrar.error).toMatch(/json/); // cut off before its closing brace: no_json
-    expect(r.registrarFailure).toMatchObject({ kind: 'registrar_parse', mode: 'registrar' });
+    expect(r.registrarFailure).toMatchObject({ kind: 'registrar_parse', mode: 'registrar', attempt: 2 });
     expect(JSON.stringify(r.registrarFailure)).not.toContain('הילדה');
     // The person's turn still happened.
     expect(r.reply).toBe('ומה היא עשתה אז?');
@@ -81,7 +82,7 @@ describe('the edges of it', () => {
     const complete = async () => REPLY;
     const interview = createEngine({ pack: four, prompts: { ...fourPrompts, registrar: null }, complete });
     const r = await interview.runTurn(interview.createState(), [], SAID);
-    expect(r.registrar).toEqual({ ran: false, error: null, added: 0 });
+    expect(r.registrar).toEqual({ ran: false, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 0, kept: 0, keys: null });
   });
 
   it('a safety stop returns no registrar fields, and neither field enters the state', async () => {

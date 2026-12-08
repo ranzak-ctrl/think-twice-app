@@ -14,6 +14,7 @@ import {
   buildOpenerPrompt,
   buildOpenerMessages,
   buildBoardPrompt,
+  buildRegistrarMessages,
   formatHistory,
 } from './promptBuilder.js';
 import { signpostForStage } from '../content/signposting.js';
@@ -57,7 +58,9 @@ function slotLevel(v) {
 // `inputTokens` is the uncached remainder once prompt caching is on; the cache
 // buckets are billed at different multipliers, so they are tallied separately
 // rather than folded into the input total.
-function addUsage(acc, u) {
+// `calls` is how many API calls the tally covers — one, except for the registrar,
+// which may have asked twice (registrar.js).
+function addUsage(acc, u, calls = 1) {
   if (!u) return acc;
   return {
     inputTokens: acc.inputTokens + (u.input_tokens ?? 0),
@@ -65,7 +68,7 @@ function addUsage(acc, u) {
     cacheWriteTokens:
       (acc.cacheWriteTokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
     cacheReadTokens: (acc.cacheReadTokens ?? 0) + (u.cache_read_input_tokens ?? 0),
-    calls: acc.calls + 1,
+    calls: acc.calls + Math.max(1, calls),
   };
 }
 
@@ -83,9 +86,12 @@ function requireDeps(deps, who) {
 }
 
 // Process a single user message against (state, history).
-// Returns { nextState, reply, decision, failure, registrar, registrarFailure }, plus
-// `unauthorized` on a locked door; the safety stop and the locked door return no
-// registrar fields. The caller owns the history array.
+// Returns { nextState, reply, decision, failure, registrar, registrarFailure,
+// failedReplies, model }, plus `unauthorized` on a locked door; the safety stop and
+// the locked door return no registrar fields. The caller owns the history array.
+// `failedReplies` is the one field here that holds interview content outside the
+// state and the reply: the text of model replies that could not be used, for the
+// readable export of guide mode and nothing else (registrar.js, model.js).
 // `deps` is { pack, prompts, complete }; a shell gets it bound by createEngine.
 export async function runTurn(state, history, userText, deps) {
   // Safety pre-check — an acute-distress mention stops the interview safely.
@@ -134,25 +140,72 @@ export async function runTurn(state, history, userText, deps) {
   // returns '' when it is off, and this call is then a no-op. A registrar failure
   // never costs the person their turn — runRegistrar returns the state untouched
   // and the interview proceeds without the assembled story.
+  //
+  // It does not read the interviewer's `messages`. It reads the transcript as a
+  // document, in one message — every turn the record does not hold yet, which is
+  // this turn alone unless an earlier pass failed (buildRegistrarMessages).
+  const reading = buildRegistrarMessages(currentHistory, state.meta.recordedThroughTurn);
   const registrar = await runRegistrar({
     state,
     stage,
-    messages,
+    messages: reading.messages,
     systemPrompt: buildRegistrarPrompt({ state, prompts, pack }),
     completeImpl: complete,
     turn,
     pack,
   });
-  usage = addUsage(usage, registrar.usage);
-  const probeState = registrar.state;
+  usage = addUsage(usage, registrar.usage, registrar.calls);
+  const registrarRan = registrar.error !== 'not_configured';
+  // ── How many of the person's turns the record holds, after this pass ──
+  // Bookkeeping for the registrar's next reading only — the Router never reads it.
+  //   · a pass that succeeded has read everything up to this turn;
+  //   · one that failed leaves the count where the reading stood, so the next
+  //     pass is handed the turns it missed. "Where the reading stood" and not
+  //     "as it was": a count that is missing, or ahead of a transcript a tester
+  //     cut, was read as "all but this turn", and is written down as that, so the
+  //     turns that fail from here on are counted (router-guard, 8.12.2026);
+  //   · one whose reply was CUT AT ITS CEILING was handed more than fits in one
+  //     report. Handing it the same turns plus one would be cut again, every
+  //     turn, for good. So the older half of what it was handed is given up
+  //     (with anything already too far back to hand over), and the next pass
+  //     reads fewer. A lone turn that does not fit is given up too: the next turn
+  //     is read alone, as every turn was before there was a catch-up.
+  // The document's own count of turns is the unit throughout (reading.turn).
+  const handed = reading.behind - reading.skipped;
+  const recordedBefore = reading.turn - reading.behind;
+  const cut = registrarRan && registrar.failure?.kind === 'truncated';
+  const dropped = cut ? reading.skipped + Math.ceil(handed / 2) : 0;
+  const recordedNow = registrar.error ? recordedBefore + dropped : reading.turn;
+  const probeState = registrarRan
+    ? { ...registrar.state, meta: { ...registrar.state.meta, recordedThroughTurn: recordedNow } }
+    : registrar.state;
+  // What could not be used, as the model wrote it — see the note on runTurn.
+  const failedReplies = (registrar.failedReplies ?? []).map((r) => ({ mode: 'registrar', stage, turn, ...r }));
   // What the registrar did this turn, for guide mode: whether it ran, whether it
   // failed, and how many new things it put in the record. "Ran and recorded
   // nothing" and "failed" look the same in the account; this tells them apart.
-  // Counts only — no content.
+  // Counts only, and names from a closed list — no content.
   const registrarRun = {
-    ran: registrar.error !== 'not_configured',
-    error: registrar.error === 'not_configured' ? null : registrar.error,
+    ran: registrarRan,
+    error: registrarRan ? registrar.error : null,
     added: Math.max(0, recordSize(probeState) - recordSize(state)),
+    // How many of the person's turns this pass left out of the record: none
+    // after a pass that succeeded, and after one that failed, every turn since
+    // the last that did.
+    behind: registrarRan && registrar.error ? reading.behind : 0,
+    // How many of those will NOT be handed over again (a reply cut at its ceiling).
+    dropped,
+    // Earlier turns this pass recorded along with its own, after a failure.
+    caughtUp: registrarRan && !registrar.error ? Math.max(0, handed - 1) : 0,
+    // Turns too far back to hand over (REGISTRAR_CATCH_UP_TURNS). Said, not hidden.
+    skipped: registrarRan ? reading.skipped : 0,
+    // 2 when the first reply was not a report and it was asked for once more.
+    attempts: registrarRan ? registrar.attempts : 0,
+    // How many unusable replies of this pass are kept for the readable export.
+    kept: failedReplies.length,
+    // A report that was read, and carried keys the record does not have:
+    // { folded: [names from registrar.js's closed list], other: a count }.
+    keys: registrar.notice ? { folded: registrar.notice.folded, other: registrar.notice.other } : null,
   };
 
   const result = await complete({
@@ -165,6 +218,7 @@ export async function runTurn(state, history, userText, deps) {
     messages,
   });
   usage = addUsage(usage, result.usage);
+  for (const r of result.rawReplies ?? []) failedReplies.push({ mode: 'turn', stage, turn, ...r });
 
   // The proxy rejected the shared access password. Nothing about the interview
   // happened, so nothing in the StateDocument moves — no counters, no saturation,
@@ -584,6 +638,9 @@ export async function runTurn(state, history, userText, deps) {
     failure: result.failure ?? transitionFailure ?? null,
     registrar: registrarRun,
     registrarFailure: registrar.failure ?? null,
+    failedReplies,
+    // The model id the API says answered this turn's question; null on the mock.
+    model: result.model ?? null,
   };
 }
 

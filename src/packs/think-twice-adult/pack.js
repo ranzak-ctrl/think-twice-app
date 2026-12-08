@@ -49,8 +49,12 @@ export const thinkTwiceAdult = {
   // checklist closes the turn prompt. 4 (24.10.2026, night): a stage closes on a
   // brief summary and moves on — no confirmation; the saved state loses the four
   // waiting fields (migrations.js, step 3). The state's shape did not change in
-  // 2 and 3.
-  version: 4,
+  // 2 and 3. 5 (8.12.2026): the registrar reads the transcript as a document it is
+  // not a party to, and is handed again the turns an earlier pass failed on (its
+  // text, v3); the saved state counts how many of the person's turns the record
+  // holds (meta.recordedThroughTurn; migrations.js, step 4). No stage, slot,
+  // threshold or dependency moved.
+  version: 5,
 
   // The Router's numbers. Each is a pack decision; none is clinically validated
   // beyond what docs/questions-for-natali.md records (§1 load guard, §13 grace).

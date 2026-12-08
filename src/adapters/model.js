@@ -792,15 +792,42 @@ function thinkingField(model) {
   return { thinking: { type: 'disabled' } };
 }
 
-export async function complete({
-  stage,
-  systemPrompt,
-  messages,
-  mode,
-  model: asked,
-  fetchImpl = fetch,
-  apiUrl = '/api/anthropic/v1/messages',
-}) {
+// ── WHAT A CALL LEAVES BEHIND FOR THE ONE WHO DEBUGS IT ──
+// Two things ride on a result beside the reply, and neither is in `failure`:
+//
+//   model       the model id the API says answered. The export's header records
+//               it, so a run can be read knowing what produced it — the session of
+//               23.11.2026 could only say what the code's default was.
+//   rawReplies  the text of each reply that could not be used: one that did not
+//               parse, one cut at its ceiling. On 23.11.2026 twenty-five replies
+//               failed to parse and nothing kept what the model had said instead.
+//
+// `rawReplies` IS INTERVIEW CONTENT — the model was answering the person's own
+// words. So it never enters `failure` (the error report and the Runtime Log carry
+// metadata only, principle 6), is never logged here, and leaves the tab only in
+// the readable export a tester takes by hand in guide mode (App.jsx).
+export async function complete(args) {
+  const trace = { model: null, replies: [] };
+  const out = await call(args, trace);
+  return {
+    ...out,
+    ...(trace.model ? { model: trace.model } : {}),
+    ...(trace.replies.length ? { rawReplies: trace.replies } : {}),
+  };
+}
+
+async function call(
+  {
+    stage,
+    systemPrompt,
+    messages,
+    mode,
+    model: asked,
+    fetchImpl = fetch,
+    apiUrl = '/api/anthropic/v1/messages',
+  },
+  trace
+) {
   // The shell passes the interview's model (interview.js); absent, the default.
   const model = asked ?? chooseModel();
   // Mock mode is explicit: VITE_USE_MOCK=true (local dev + tests). Anything else
@@ -924,6 +951,7 @@ export async function complete({
 
     const data = await res.json();
     usage = mergeUsage(usage, data.usage);
+    if (typeof data.model === 'string' && data.model) trace.model = data.model;
     // A model with safety classifiers (Sonnet 5.5) can decline a turn: HTTP 200,
     // stop_reason "refusal", and no usable reply. That is not a malformed reply —
     // feeding it back behind REPAIR_NUDGE would only ask for the same decline twice
@@ -957,6 +985,7 @@ export async function complete({
       // sends the reader hunting for a prompt bug that is not there. The API says
       // which happened; say it too.
       if (data.stop_reason === 'max_tokens') {
+        trace.replies.push({ attempt, error: 'truncated', raw });
         return {
           ok: false,
           error: 'registrar_truncated',
@@ -988,6 +1017,7 @@ export async function complete({
     // more, in front of a waiting person — and the report then names a prompt bug
     // that is not there. Said under its own name, as for the registrar above.
     if (data.stop_reason === 'max_tokens') {
+      trace.replies.push({ attempt, error: 'truncated', raw });
       if (overflow) return kept('the repair call hit max_tokens', res.status, attempt);
       return {
         ok: false,
@@ -1038,6 +1068,7 @@ export async function complete({
 
     // Parse failed — feed the broken turn back with a repair nudge and retry.
     lastFailure = parsed;
+    trace.replies.push({ attempt, error: parsed.error ?? 'parse_failed', raw });
     attemptMessages = [
       ...attemptMessages,
       { role: 'assistant', content: raw },

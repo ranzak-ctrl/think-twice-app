@@ -32,6 +32,11 @@
 // It reads a TURN PAIR, not an answer alone: "מה היא אמרה כשענתה לך?" → "שזה כבר
 // סוכם" needs the question to resolve what "זה" refers to.
 //
+// And it reads it AS A DOCUMENT (8.12.2026): one message holding the transcript,
+// not the conversation's own turns. Handed the turns, it sat in the interviewer's
+// seat and answered the person — promptBuilder.js, buildRegistrarMessages, has
+// the evidence and the shape.
+//
 // ── THE LOOP IS SERIAL ──
 //   registrar folds the answer → interviewer reads the updated story → asks
 // Parallel would hand the interviewer the story as of the PREVIOUS turn. Ran's
@@ -64,9 +69,53 @@ import {
 } from './state.js';
 import { DEFAULT_PACK, castOf } from './pack.js';
 
+// The keys of a registrar report, and the stores they land in.
+const REPORT_LISTS = {
+  beats: 'beats',
+  stances: 'stances',
+  emotions: 'emotions',
+  actors: 'actors',
+  edges: 'edges',
+  groups: 'groups',
+  open_forks: 'openForks',
+  gap_observations: 'gapObservations',
+};
+
+// A key the report does not have, that plainly means one it does. Seen live
+// (8.12.2026): a stance reported under `stance_updates`, whole and well-formed,
+// and dropped without a word because nothing reads that key. The items are the
+// same shape and every store validates what it is handed, so they are folded
+// into the list they belong to — and the key is still named in the turn's notice,
+// so that how often the model does this stays visible. The names this pattern
+// can match are a closed list of this file's own words, which is why they may be
+// named at all (see `unknown` below).
+const FOLDED = /^(beat|stance|emotion|actor|edge|group|open_fork|gap_observation)_(?:updates?|corrections?|changes?)$/;
+const FOLD_TARGET = {
+  beat: 'beats',
+  stance: 'stances',
+  emotion: 'emotions',
+  actor: 'actors',
+  edge: 'edges',
+  group: 'groups',
+  open_fork: 'open_forks',
+  gap_observation: 'gap_observations',
+};
+
 // Parse the registrar's reply. Deliberately NOT responseParser.parseResponse: that
 // one requires a `message` field and fails without one. The registrar has no
 // message by design, so its envelope is different and so is its parser.
+//
+// `unknown` is what the report carried beyond its own keys: `folded`, the names
+// of the keys that were folded in (FOLDED — a closed vocabulary), and `other`,
+// HOW MANY keys nothing reads. Those are counted and never named: a key is
+// written by the model, which was reading the person's words, and a key such as
+// `boss_humiliated_me` is the person's story in an identifier (router-guard,
+// 8.12.2026). So nothing here is model output.
+//
+// An object with none of the report's keys is not a report — `{"message": "…"}`
+// is the registrar answering the person in JSON — and is refused as
+// `not_a_report`, so it takes the second try like any reply that is not one.
+// `{}` is a report: nothing new to record.
 export function parseRegistrarResponse(raw) {
   const text = String(raw ?? '')
     .trim()
@@ -82,21 +131,37 @@ export function parseRegistrarResponse(raw) {
   } catch {
     return { ok: false, error: 'invalid_json' };
   }
+  // `[]`, `"…"` and `null` cannot reach here — the match starts at a brace — but a
+  // report is an object, and saying so costs one line.
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: 'no_json' };
 
   const arr = (v) => (Array.isArray(v) ? v : []);
+  const lists = Object.fromEntries(Object.keys(REPORT_LISTS).map((k) => [k, arr(obj[k])]));
+  const folded = [];
+  let known = 0;
+  let other = 0;
+  for (const key of Object.keys(obj)) {
+    if (key === 'setting' || key in REPORT_LISTS) {
+      known += 1;
+      continue;
+    }
+    const m = key.match(FOLDED);
+    if (!m) {
+      other += 1;
+      continue;
+    }
+    lists[FOLD_TARGET[m[1]]] = [...lists[FOLD_TARGET[m[1]]], ...arr(obj[key])];
+    if (!folded.includes(key)) folded.push(key);
+  }
+  if (other && !known && !folded.length) return { ok: false, error: 'not_a_report' };
+
   return {
     ok: true,
     deltas: {
       setting: obj.setting && typeof obj.setting === 'object' ? obj.setting : null,
-      beats: arr(obj.beats),
-      stances: arr(obj.stances),
-      emotions: arr(obj.emotions),
-      actors: arr(obj.actors),
-      edges: arr(obj.edges),
-      groups: arr(obj.groups),
-      openForks: arr(obj.open_forks),
-      gapObservations: arr(obj.gap_observations),
+      ...Object.fromEntries(Object.entries(REPORT_LISTS).map(([k, store]) => [store, lists[k]])),
     },
+    unknown: { folded, other },
   };
 }
 
@@ -157,53 +222,132 @@ export function applyRegistrar(state, deltas, turn = 0, pack = DEFAULT_PACK) {
   return next;
 }
 
-// Run one registrar pass. Returns { state, usage, error, failure } — never throws,
-// and on any failure returns the state untouched. `failure` is technical metadata
-// for the error report, in the adapter's shape and with no interview content: the
-// adapter's own when the call failed, or one built here when the reply did not
-// parse. Without it a failing registrar was invisible — the interview carried on
-// without the story, exactly as it does when there was nothing to record (Ran,
-// 16.10.2026: "הרשם … לא נראה שהוא עובד").
+// Run one registrar pass. Returns { state, usage, calls, attempts, error, failure,
+// notice, failedReplies } — never throws, and on any failure returns the state
+// untouched. `notice` is not a failure and is never reported as one: the pass
+// succeeded, and its report carried keys the record does not have —
+// { folded: [names from the closed list], other: a count }. It is for the guide
+// panel and the readable export. `failure` is technical metadata for the error report, in the
+// adapter's shape and with no interview content: the adapter's own when the call
+// failed, or one built here when the reply did not parse. Without it a failing
+// registrar was invisible — the interview carried on without the story, exactly
+// as it does when there was nothing to record (Ran, 16.10.2026: "הרשם … לא נראה
+// שהוא עובד").
 //
 // A registrar failure MUST NOT cost the person their turn. The interview can run
 // without an assembled story, so a bad parse or a network error degrades to the
 // interview without one instead of stopping it. The error is returned for the
 // guide trail. (A missing registrar TEXT is not a runtime failure any more: the
 // engine refuses to be composed without it while the switch is on — engine.js.)
+//
+// ── ONE MORE TRY WHEN THE REPLY IS NOT A REPORT ──
+// A reply that does not parse is asked for once more, with the same request and
+// nothing added to it: the model answers afresh, and a second reading of the same
+// document usually comes back as the JSON the first should have been. One retry,
+// not a loop — the person is waiting behind this call — and not for a call that
+// FAILED (the network, the proxy, a reply cut at its ceiling): the adapter already
+// said why, and asking again would say it again.
+//
+// ── WHAT IT ANSWERED, KEPT FOR THE ONE WHO DEBUGS IT ──
+// `failedReplies` is the text of each reply that could not be used: one that did
+// not parse, and one the adapter kept from a call that failed with a reply in
+// hand (cut at its ceiling). It is interview
+// content — the model was reading the person's words — so it is NOT in `failure`
+// and never reaches the error report or a log (principle 6). It travels beside
+// them, in memory, to the readable export a tester takes in guide mode: on
+// 23.11.2026 the registrar failed 23 times and there was no way to learn what it
+// had said instead.
+export const REGISTRAR_ATTEMPTS = 2;
+
+// Token tallies of the calls one pass made, as one usage object in the API's own
+// field names — what session.js adds to the session's total.
+function sumUsage(a, b) {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = typeof v === 'number' && typeof out[k] === 'number' ? out[k] + v : (out[k] ?? v);
+  }
+  return out;
+}
+
 export async function runRegistrar({ state, messages, systemPrompt, completeImpl, turn = 0, stage, pack = DEFAULT_PACK }) {
+  const idle = { usage: null, calls: 0, attempts: 0, failure: null, notice: null, failedReplies: [] };
   if (!systemPrompt || !messages?.length || typeof completeImpl !== 'function') {
-    return { state, usage: null, error: 'not_configured', failure: null };
+    return { ...idle, state, error: 'not_configured' };
   }
-  const failed = (kind, detail, requestId = null) => ({ kind, status: null, requestId, stage, mode: 'registrar', attempt: 1, detail });
-  let result;
-  try {
-    result = await completeImpl({ stage, systemPrompt, messages, mode: 'registrar' });
-  } catch (err) {
-    return { state, usage: null, error: 'call_failed', failure: failed('exception', 'the registrar call threw') };
-  }
-  if (!result?.ok) {
-    return {
-      state,
-      usage: result?.usage ?? null,
-      // A code only. On an HTTP error the adapter's `error` is the raw response
-      // body; the failure's kind says the same thing without it (router-guard).
-      error:
-        typeof result?.error === 'string' && /^[a-z_]{1,40}$/.test(result.error)
-          ? result.error
-          : (result?.failure?.kind ?? 'call_failed'),
-      failure: result?.failure ?? failed('call_failed', 'the registrar call failed'),
-    };
+  const failed = (kind, detail, requestId = null, attempt = 1) => ({ kind, status: null, requestId, stage, mode: 'registrar', attempt, detail });
+
+  let usage = null;
+  let calls = 0;
+  let parseError = null;
+  let requestId = null;
+  const failedReplies = [];
+  for (let attempt = 1; attempt <= REGISTRAR_ATTEMPTS; attempt++) {
+    let result;
+    try {
+      result = await completeImpl({ stage, systemPrompt, messages, mode: 'registrar' });
+    } catch (err) {
+      return { ...idle, state, usage, calls, attempts: attempt, failedReplies, error: 'call_failed', failure: failed('exception', 'the registrar call threw', null, attempt) };
+    }
+    calls += 1;
+    usage = sumUsage(usage, result?.usage ?? null);
+    if (!result?.ok) {
+      // A call can fail with a reply in hand — one cut at its ceiling. The adapter
+      // keeps it (model.js, rawReplies); it belongs with the rest of what could
+      // not be used.
+      for (const r of result?.rawReplies ?? []) {
+        failedReplies.push({ attempt, error: typeof r?.error === 'string' ? r.error : 'unusable', raw: String(r?.raw ?? '') });
+      }
+      return {
+        ...idle,
+        state,
+        usage,
+        calls,
+        attempts: attempt,
+        failedReplies,
+        // A code only. On an HTTP error the adapter's `error` is the raw response
+        // body; the failure's kind says the same thing without it (router-guard).
+        error:
+          typeof result?.error === 'string' && /^[a-z_]{1,40}$/.test(result.error)
+            ? result.error
+            : (result?.failure?.kind ?? 'call_failed'),
+        failure: result?.failure ?? failed('call_failed', 'the registrar call failed', null, attempt),
+      };
+    }
+
+    const raw = result.raw ?? result.message ?? '';
+    const parsed = parseRegistrarResponse(raw);
+    if (parsed.ok) {
+      // The report was read, and it carried keys the record does not have. Not a
+      // failure — what it did say is in the record — but worth a line: a key
+      // nothing reads is material the model meant to record and did not.
+      const { folded, other } = parsed.unknown;
+      const notice = folded.length || other ? { folded, other, attempt } : null;
+      return {
+        state: applyRegistrar(state, parsed.deltas, turn, pack),
+        usage,
+        calls,
+        attempts: attempt,
+        error: null,
+        failure: null,
+        notice,
+        failedReplies,
+      };
+    }
+    parseError = parsed.error;
+    requestId = result.requestId ?? null;
+    failedReplies.push({ attempt, error: parsed.error, raw: String(raw) });
   }
 
-  const parsed = parseRegistrarResponse(result.raw ?? result.message ?? '');
-  if (!parsed.ok) {
-    return {
-      state,
-      usage: result.usage ?? null,
-      error: parsed.error,
-      failure: failed('registrar_parse', `registrar reply: ${parsed.error}`, result.requestId ?? null),
-    };
-  }
-
-  return { state: applyRegistrar(state, parsed.deltas, turn, pack), usage: result.usage ?? null, error: null, failure: null };
+  return {
+    ...idle,
+    state,
+    usage,
+    calls,
+    attempts: REGISTRAR_ATTEMPTS,
+    failedReplies,
+    error: parseError,
+    failure: failed('registrar_parse', `registrar reply: ${parseError} (after ${REGISTRAR_ATTEMPTS} attempts)`, requestId, REGISTRAR_ATTEMPTS),
+  };
 }

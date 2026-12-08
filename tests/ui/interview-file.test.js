@@ -24,6 +24,7 @@ import {
   FORMAT_MIGRATIONS,
 } from '../../src/ui/sessionExport.js';
 import { importState, createState } from '../../src/core/state.js';
+import { buildRegistrarMessages } from '../../src/core/promptBuilder.js';
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
 import { interview, interviewMigrations } from '../../src/ui/interview.js';
 import {
@@ -212,6 +213,55 @@ describe('frozen files from shipped versions', () => {
       expect(() => interview.buildMap(state)).not.toThrow();
     });
   }
+});
+
+// ── Adult step 4 → 5 (8.12.2026): how many turns the registrar's record holds ──
+//
+// Version 5 counts the person's turns the record holds, so a turn the registrar
+// failed on is handed to it again. A version-4 file has no count and no way to
+// say which turns were missed, so it is read as that app treated it: the record
+// holds every answer in the file.
+describe('adult step 4 → 5: a saved interview is read as fully recorded', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+  const v4 = read('think-twice-adult.v4.format1.json');
+  const step = interviewMigrations[4];
+
+  it('the frozen version-4 file has no count, and gets one: its three answers', () => {
+    expect(v4.state.meta).not.toHaveProperty('recordedThroughTurn');
+    expect(step(v4).state.meta.recordedThroughTurn).toBe(3);
+  });
+
+  it('moves nothing else — not a slot, not a score, not a word of the transcript', () => {
+    const after = step(v4);
+    const { recordedThroughTurn: _count, ...meta } = after.state.meta;
+    expect({ ...after.state, meta }).toEqual(v4.state);
+    expect(after.history).toEqual(v4.history);
+    expect(after.revisions).toEqual(v4.revisions);
+  });
+
+  it('makes the file what version 5 itself writes for the same interview', () => {
+    expect(step(v4).state).toEqual(read('think-twice-adult.v5.format1.json').state);
+  });
+
+  it('so the first pass after opening is handed the new turn alone, as before', () => {
+    const opened = upgradeSession(v4, pack, interviewMigrations).session;
+    const history = [...opened.history, { role: 'user', content: 'ואז הלכתי לחדר.' }];
+    const reading = buildRegistrarMessages(history, opened.state.meta.recordedThroughTurn);
+    expect(reading).toMatchObject({ turn: 4, behind: 1, skipped: 0 });
+    expect(reading.messages[0].content).toContain('<new>\n<interviewer>ומה קרה מיד אחרי?</interviewer>\n<person>ואז הלכתי לחדר.</person>\n</new>');
+  });
+
+  it('a file with no answers yet counts none, and a file with no state or transcript does not throw', () => {
+    expect(step({ ...v4, history: [v4.history[0]] }).state.meta.recordedThroughTurn).toBe(0);
+    expect(step({ interview: v4.interview, format: 1 }).state.meta.recordedThroughTurn).toBe(0);
+  });
+
+  it('a version-1 file runs every step and ends with the count', () => {
+    const v1 = read('think-twice-adult.v1.format1.json');
+    const out = upgradeSession(v1, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    expect(out.session.state.meta.recordedThroughTurn).toBe(v1.history.filter((m) => m.role === 'user').length);
+  });
 });
 
 describe('the file the app seals', () => {

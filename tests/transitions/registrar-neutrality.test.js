@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { route } from '../../src/core/router.js';
 import { createState, mergeActorMap } from '../../src/core/state.js';
 import { applyRegistrar, parseRegistrarResponse } from '../../src/core/registrar.js';
+import { createEngine } from '../../src/core/engine.js';
+import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
 
 // The exit bar docs/event-model.md §8 states — "החלטות ה-Router זהות בית-בבית עם
 // הרשם ובלעדיו" — with no test enforcing it. router-guard flagged that gap: the
@@ -146,5 +148,98 @@ describe('the cast is the one documented exception, and it behaves exactly as be
     const after = applyRegistrar(s, cast([{ id: 'late', label: 'דמות חדשה', clear: false }]));
     expect(after.coverage.stage1.actors).toBe(1); // it did write
     expect(route(after)).toEqual(route(s));       // and stage 5 did not notice
+  });
+});
+
+
+// ── The same claim, asked of the whole turn loop (router-guard, 8.12.2026) ──
+//
+// Since 8.12.2026 the registrar can fail, be asked again, be handed turns it
+// missed, have a reply cut, and report under keys that are folded into its lists.
+// None of that may reach anything the Router reads. So: ten turns of the
+// four-stage interview, the interviewer's evaluations scripted, once with the
+// registrar off and once under each way it can behave — and the decision, the
+// coverage, the meta (but for the token tally and the registrar's own count), the
+// cast, the basket and the reply must be the same on every turn.
+describe('whatever the registrar does in a turn, the Router decides the same', () => {
+  const TURNS = [
+    { slots: { event: 1 } },
+    { slots: { event: 2, when: 1 } },
+    { slots: { event: 2, when: 2 } },
+    { slots: { people: 1, reading: 1 }, actor_map: [{ id: 'boss', label: 'המנהל', clear: false }] },
+    { slots: { people: 2, reading: 2, hidden_hurt: 1 }, actor_map: [{ id: 'boss', label: 'המנהל', clear: true }] },
+    { slots: { reading: 2, hidden_hurt: 1 } },
+    { slots: { reading: 2, hidden_hurt: 1 } },
+    { slots: { reading: 2, hidden_hurt: 2 } },
+    { slots: { options: 1 }, alternatives: ['לדבר איתו'] },
+    { slots: { options: 2 }, alternatives: ['לחכות'] },
+  ];
+  const PROSE = 'ומה הרגשת כשזה קרה?';
+  const ok = (raw) => ({ ok: true, raw, usage: { input_tokens: 1, output_tokens: 1 } });
+  // Everything but the cast, under the report's own keys and under folded ones.
+  const BODY = {
+    beats: [{ id: 'b1', slot: 'stage1.event', actor: 'self', text: 'עזבת', label: 'עזבת', camera: true, phase: 'during' }],
+    stance_updates: [{ id: 's1', slot: 'stage2.reading', type: 'reading', actor: 'self', text: 'לא רואים אותי', source: 'stated' }],
+    emotion_corrections: [{ id: 'e1', slot: 'stage2.reading', actor: 'self', name: 'עלבון', intensity: 9, source: 'stated' }],
+    edge_changes: [{ from: 'stance:s1', to: 'b1', kind: 'about', confirmed: true }],
+    gap_observation_updates: [{ target: 'stage1.event', level: 2 }],
+  };
+  const BEHAVIOURS = {
+    'an empty report': () => ok('{}'),
+    'prose, every time': () => ok(PROSE),
+    'a reply that is JSON and not a report': () => ok('{"evaluation":{"slots":{"event":2,"when":2,"people":2}},"message":"שאלה?"}'),
+    'a thrown call': () => { throw new Error('net'); },
+    'an HTTP failure': () => ({ ok: false, error: 'boom', failure: { kind: 'http', status: 529 } }),
+    'a reply cut at its ceiling, every time': () => ({ ok: false, error: 'truncated', failure: { kind: 'truncated' }, rawReplies: [{ attempt: 1, error: 'truncated', raw: '{"beats":[' }] }),
+    'eight failed calls, then caught up': (n) => ok(n <= 8 ? PROSE : JSON.stringify(BODY)),
+    'prose first and a report on the second try, each turn': (n) => ok(n % 2 ? PROSE : JSON.stringify(BODY)),
+    'a full report under folded keys, with a slot score smuggled in': () => ok(JSON.stringify({ ...BODY, evaluation: { slots: { event: 2, when: 2, people: 2 } }, coverage: { stage1: { event: 2 } } })),
+  };
+
+  async function run(behaviour) {
+    let calls = 0;
+    let t = 0;
+    const complete = async (req) => {
+      if (req.mode === 'registrar') return behaviour((calls += 1));
+      if (req.mode === 'turn' || req.mode === undefined) return { ok: true, message: 'שאלה?', evaluation: TURNS[t] };
+      return { ok: true, message: 'טקסט.', evaluation: { board: [] } };
+    };
+    const engine = createEngine({ pack: four, prompts: behaviour ? fourPrompts : { ...fourPrompts, registrar: null }, complete });
+    let state = engine.createState();
+    let history = [{ role: 'assistant', content: 'מה קרה?' }];
+    const trail = [];
+    for (t = 0; t < TURNS.length; t += 1) {
+      const said = `תשובה ${t + 1}`;
+      const r = await engine.runTurn(state, history, said);
+      history = [...history, { role: 'user', content: said }, { role: 'assistant', content: r.reply }];
+      state = r.nextState;
+      const { usage: _usage, recordedThroughTurn: _count, ...meta } = state.meta;
+      trail.push({ decision: r.decision, coverage: state.coverage, meta, actorMap: state.actorMap, basket: state.basket, reply: r.reply });
+    }
+    return { trail, state, calls };
+  }
+
+  it('the script itself moves through the stages (or this would prove nothing)', async () => {
+    const { state, trail } = await run(null);
+    expect(state.meta.currentStage).toBeGreaterThan(2);
+    expect(new Set(trail.map((x) => x.decision)).size).toBeGreaterThan(1);
+  });
+
+  for (const [name, behaviour] of Object.entries(BEHAVIOURS)) {
+    it(`${name}: identical to an interview with no registrar, turn by turn`, async () => {
+      const base = await run(null);
+      const withIt = await run(behaviour);
+      expect(withIt.calls).toBeGreaterThan(0);
+      for (let i = 0; i < TURNS.length; i += 1) expect(withIt.trail[i], `turn ${i + 1}`).toEqual(base.trail[i]);
+    });
+  }
+
+  it('a folded cast key is the cast and nothing more: `actor_updates` lands exactly where `actors` does', () => {
+    const cast = [{ id: 'boss', label: 'המנהל', role: 'מנהל', clear: true }];
+    const viaOwnKey = applyRegistrar(createState(), parseRegistrarResponse(JSON.stringify({ actors: cast })).deltas, 1);
+    for (const key of ['actor_updates', 'actor_corrections', 'actor_changes']) {
+      const viaFolded = applyRegistrar(createState(), parseRegistrarResponse(JSON.stringify({ [key]: cast })).deltas, 1);
+      expect(viaFolded, key).toEqual(viaOwnKey);
+    }
   });
 });

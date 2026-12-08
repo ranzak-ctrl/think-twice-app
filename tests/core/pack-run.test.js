@@ -235,3 +235,71 @@ describe('a four-stage interview runs from the first turn to a close', () => {
     expect(map.stations.find((n) => n.id === 'shout')).toMatchObject({ kind: 'fact' });
   });
 });
+
+// The barred slot, by the two routes the registrar gained on 8.12.2026: a key that
+// is folded into its list (`stance_updates`), and a second try after a reply that
+// was not a report. Both land in the same stores as before, which refuse a barred
+// slot at every display — whatever the pack calls it (router-guard, 8.12.2026).
+describe('a barred slot under a folded key, on the second try, with a record-drawn map', () => {
+  const SECRET = 'אני לא שווה כלום';
+  const LABEL = 'לא שווה';
+  const drawn = { ...four, map: { ...four.map, source: 'record' } };
+  const REPORT = JSON.stringify({
+    actors: [{ id: 'self', label: 'אתה', clear: true }],
+    beat_updates: [{ id: 'b1', slot: 'stage1.event', actor: 'self', text: 'עזבת את הפגישה', label: 'עזבת', camera: true, phase: 'during' }],
+    stance_updates: [{ id: 'hurt', slot: 'stage2.hidden_hurt', type: 'reading', actor: 'self', text: SECRET, label: LABEL, source: 'stated' }],
+    edge_changes: [{ from: 'stance:hurt', to: 'b1', kind: 'about', confirmed: true }],
+    group_updates: [{ id: 'g', label: 'ברקע', kind: 'community', members: ['stage2.hidden_hurt', 'stage1.event'], confirmed: true }],
+  });
+
+  const OWN_KEYS = JSON.stringify({
+    actors: JSON.parse(REPORT).actors,
+    beats: JSON.parse(REPORT).beat_updates,
+    stances: JSON.parse(REPORT).stance_updates,
+    edges: JSON.parse(REPORT).edge_changes,
+    groups: JSON.parse(REPORT).group_updates,
+  });
+  async function oneTurn(replies) {
+    let n = 0;
+    const complete = async (req) =>
+      req.mode === 'registrar'
+        ? { ok: true, raw: replies[Math.min(n++, replies.length - 1)] }
+        : { ok: true, message: 'שאלה?', evaluation: { slots: { event: 2, when: 2 } } };
+    const engine = createEngine({ pack: drawn, prompts, complete });
+    const r = await engine.runTurn(engine.createState(), [{ role: 'assistant', content: 'מה קרה?' }], 'עזבתי');
+    return { engine, r, state: r.nextState };
+  }
+
+  it('is kept for the probe, and reaches no drawing and no account a person reads', async () => {
+    const { engine, r, state } = await oneTurn(['ומה הרגשת באותו רגע?', REPORT]);
+
+    expect(r.registrar).toMatchObject({ error: null, attempts: 2, keys: { folded: ['beat_updates', 'stance_updates', 'edge_changes', 'group_updates'], other: 0 } });
+    // Stored, for the Router's stage and the interviewer's next question.
+    expect(state.eventRecord.stances.hurt.text).toBe(SECRET);
+    expect(state.eventRecord.beats.b1.text).toBe('עזבת את הפגישה');
+    expect(engine.renderEvent(state, { full: true })).toContain(SECRET);
+    // Refused wherever a person could see it.
+    const map = JSON.stringify(engine.buildMap(state));
+    expect(map).toContain('עזבת');
+    expect(map).not.toContain(SECRET);
+    expect(map).not.toContain(LABEL);
+    expect(engine.renderEvent(state)).not.toContain(SECRET);
+    expect(state.groups.g?.members ?? []).not.toContain('stage2.hidden_hurt');
+    expect(JSON.stringify([state.mapLabels, state.nodes, state.edges, state.groups])).not.toContain(LABEL);
+  });
+
+  it('is no new route: the same report under its own keys, read at the first try, leaves the same state', async () => {
+    const folded = await oneTurn(['ומה הרגשת באותו רגע?', REPORT]);
+    const own = await oneTurn([OWN_KEYS]);
+    const view = ({ state, engine }) => ({
+      record: state.eventRecord,
+      cast: state.actorMap,
+      edges: state.edges,
+      groups: state.groups,
+      forks: state.openForks,
+      coverage: state.coverage,
+      map: engine.buildMap(state),
+    });
+    expect(view(folded)).toEqual(view(own));
+  });
+});

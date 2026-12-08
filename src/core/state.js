@@ -122,6 +122,12 @@ export function createState(pack = DEFAULT_PACK) {
       // to the person; the Router is untouched). { asked, stage } for one turn,
       // then cleared — or null. See session.js and promptBuilder.js.
       offStage: null,
+      // How many of the person's turns the registrar's record holds (8.12.2026).
+      // A turn the registrar failed on is not lost: the next call is handed every
+      // turn past this count (promptBuilder.js, buildRegistrarMessages). Written by
+      // session.js on a registrar pass that succeeded; the Router never reads it.
+      // A file saved before it existed has none, and is read as "all but this turn".
+      recordedThroughTurn: 0,
       // (awaitingConfirmation, pendingNextStage, pendingClose and confirmationFloor
       // lived here until 24.10.2026, when the end-of-stage confirmation went —
       // router.js advanceStage. A file from before may still carry them; nothing

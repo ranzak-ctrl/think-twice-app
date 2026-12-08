@@ -94,11 +94,11 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the regi
   "opener.stage7": "8009:e06d7f41112279ed",
   "opener.stage7.reopen": "8039:2ed92960c777bb6a",
   "registrar": {
-    "stable": "27671:0dbcc3fd63bae874",
+    "stable": "28962:7d984b4fba8f3266",
     "volatile": "1564:ce98a8c2f3d373c5",
   },
   "summary": "5900:441a5cd322fa913c",
 }
 `;
 
-exports[`prompt fingerprints (engine/pack split must not move a byte) > the shape of a fresh StateDocument (key order reaches the prompt) 1`] = `"1337:26184acc528257a1"`;
+exports[`prompt fingerprints (engine/pack split must not move a byte) > the shape of a fresh StateDocument (key order reaches the prompt) 1`] = `"1361:d703494ccd0e1508"`;

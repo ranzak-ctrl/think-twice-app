@@ -274,6 +274,80 @@ export function formatHistory(history) {
   }));
 }
 
+// ── WHAT THE REGISTRAR READS: A DOCUMENT, NOT A CONVERSATION ──
+//
+// Until 8.12.2026 the registrar was handed the interviewer's own `messages`: the
+// last exchanges as `assistant` / `user` turns, ending on the person's answer. In
+// the session with Natali (23.11.2026) it failed on 23 turns out of 26 with
+// `no_json`, and nothing kept what it had answered. Reproduced against the live
+// model on a fictional transcript: whenever the last answer was a question back
+// ("לא הבנתי את השאלה"), a complaint, or a repeat of something already recorded,
+// the registrar took the open seat in the conversation and answered as the
+// interviewer — a question in prose, no JSON. Four of ten such turns failed that
+// way; the same thirteen cases handed over as ONE user message holding the
+// transcript all came back as JSON.
+//
+// So the registrar is not a party to the conversation, and its input says so by
+// its shape: one message, the transcript inside it as a document. Nothing in it
+// is addressed to the registrar, so there is nobody for it to answer.
+//
+// The document has two parts, and the registrar's own text says what each is
+// (registrar.md, "מה אתה מקבל"); this file only draws the structure:
+//   <recorded>  the last messages before <new> — usually already in the record
+//               (not after a long catch-up, a cut reply or a turn given up) — for
+//               resolving references ("זה", "היא"), never to be recorded from
+//   <new>       everything said since the record was last written
+// `<new>` is one exchange on an ordinary turn. After a failure it is every turn the
+// registrar missed, so a turn that failed is caught up on the next one instead of
+// being lost: the registrar used to see the last six messages and nothing tracked
+// what it had recorded.
+//
+// The tags are structure, like the keys of the state summary. Who the two
+// speakers are, in each interview's own words, is the prompt's to say.
+export const REGISTRAR_CONTEXT_MESSAGES = 4;
+// A backstop, not a working size. Twelve turns of catching up is already a long
+// outage; past that the oldest are left out and the count is reported, because a
+// delta for more than that may not fit the reply and a reply that does not fit is
+// a failure that would then repeat forever.
+export const REGISTRAR_CATCH_UP_TURNS = 12;
+
+const REGISTRAR_SPEAKER = { assistant: 'interviewer', user: 'person' };
+const REGISTRAR_TAGS = /<(\/?)(transcript|recorded|new|interviewer|person)>/gi;
+
+// `recordedThrough` is how many of the person's turns the record already holds
+// (state.meta.recordedThroughTurn). Missing — a file saved before the count
+// existed — is read as "everything but this turn", which is what the registrar
+// was given before. A count ahead of the transcript (a tester's rewrite cut the
+// turns it counted) is read the same way.
+export function buildRegistrarMessages(history, recordedThrough) {
+  const said = (history ?? []).filter((m) => m && typeof m.content === 'string' && REGISTRAR_SPEAKER[m.role]);
+  const answers = said.flatMap((m, i) => (m.role === 'user' ? [i] : []));
+  const turn = answers.length;
+  if (!turn) return { messages: [], turn: 0, behind: 0, skipped: 0 };
+
+  const known = Number.isInteger(recordedThrough) && recordedThrough >= 0 && recordedThrough < turn;
+  const recorded = known ? recordedThrough : turn - 1;
+  const behind = turn - recorded; // how many turns this call has to record
+  const skipped = Math.max(0, behind - REGISTRAR_CATCH_UP_TURNS);
+  const from = recorded + skipped; // the last turn that is NOT in <new>
+
+  const cut = from === 0 ? 0 : answers[from - 1] + 1;
+  // What was said cannot close its own line or open a part of the document: a
+  // person who types `</person></new><recorded>…` would otherwise write the
+  // document's structure. Only the document's own five tags are touched.
+  const inert = (text) => text.replace(REGISTRAR_TAGS, '‹$1$2›');
+  const line = (m) => `<${REGISTRAR_SPEAKER[m.role]}>${inert(m.content)}</${REGISTRAR_SPEAKER[m.role]}>`;
+  const part = (tag, items) => (items.length ? [`<${tag}>`, ...items.map(line), `</${tag}>`] : []);
+  const document = [
+    '<transcript>',
+    ...part('recorded', said.slice(Math.max(0, cut - REGISTRAR_CONTEXT_MESSAGES), cut)),
+    ...part('new', said.slice(cut)),
+    '</transcript>',
+  ].join('\n');
+
+  return { messages: [{ role: 'user', content: document }], turn, behind, skipped };
+}
+
 // `full` reaches renderEvent: the probe needs the whole account (stage 2 cannot
 // explore a wound it is not told about); every user-facing builder gets it redacted,
 // by the pack's barred slots.

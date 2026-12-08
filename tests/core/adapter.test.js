@@ -358,6 +358,83 @@ describe('adapter complete() — failure metadata carries no interview content',
 // runRegistrar deliberately returns the state untouched, so the graph stops
 // growing exactly as the interview gets richer (silently, until guide mode and the
 // error report learned to say so on 16.10.2026).
+// What a call leaves behind for the one who debugs it (fix plan א7, 8.12.2026):
+// the model id the API named, and the text of each reply that could not be used.
+// The second is interview content, so it rides beside `failure`, never inside it.
+describe('adapter complete() — the answering model, and the replies that could not be used', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const reply = (text, extra = {}) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'req_77' },
+    json: async () => ({ model: 'claude-haiku-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 }, ...extra }),
+    text: async () => '',
+  });
+  const scripted = (...replies) => {
+    let i = 0;
+    return vi.fn(async () => replies[Math.min(i++, replies.length - 1)]);
+  };
+
+  it('a good turn names the model that answered and carries no raw reply', async () => {
+    vi.stubGlobal('fetch', scripted(reply(VALID)));
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.model).toBe('claude-haiku-5-5');
+    expect(result).not.toHaveProperty('rawReplies');
+  });
+
+  it('a turn repaired on the second try keeps what the first one said', async () => {
+    vi.stubGlobal('fetch', scripted(reply('אני מבין. ספר לי עוד'), reply(VALID)));
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.rawReplies).toEqual([{ attempt: 1, error: 'no_json', raw: 'אני מבין. ספר לי עוד' }]);
+    expect(result).not.toHaveProperty('failure');
+  });
+
+  it('a turn that never parses keeps every reply — beside the failure, never in it', async () => {
+    vi.stubGlobal('fetch', scripted(reply('תשובה ראשונה בלי מעטפת'), reply('תשובה שנייה בלי מעטפת')));
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(false);
+    expect(result.rawReplies.length).toBeGreaterThanOrEqual(2);
+    expect(result.rawReplies[0]).toEqual({ attempt: 1, error: 'no_json', raw: 'תשובה ראשונה בלי מעטפת' });
+    expect(result.failure.kind).toBe('parse_failed');
+    expect(JSON.stringify(result.failure)).not.toContain('מעטפת');
+  });
+
+  it('a reply cut at its ceiling is kept as far as it got, for the turn and for the registrar', async () => {
+    for (const mode of [undefined, 'registrar']) {
+      vi.stubGlobal('fetch', scripted(reply('{"beats": [{"text": "עברת בסל', { stop_reason: 'max_tokens' })));
+      const result = await complete({ ...ARGS, mode });
+      expect(result.failure.kind).toBe('truncated');
+      expect(result.rawReplies).toEqual([{ attempt: 1, error: 'truncated', raw: '{"beats": [{"text": "עברת בסל' }]);
+      expect(JSON.stringify(result.failure)).not.toContain('עברת');
+    }
+  });
+
+  it('a registrar reply is handed back whole, with the model that wrote it', async () => {
+    vi.stubGlobal('fetch', scripted(reply('ואיך הוא הגיב?')));
+    const result = await complete({ ...ARGS, mode: 'registrar' });
+    // The adapter does not parse a registrar reply, so it cannot call it failed;
+    // registrar.js does, and keeps the text there.
+    expect(result).toMatchObject({ ok: true, raw: 'ואיך הוא הגיב?', model: 'claude-haiku-5-5' });
+    expect(result).not.toHaveProperty('rawReplies');
+  });
+
+  it('the mock names no model and keeps nothing', async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'true');
+    const result = await complete(ARGS);
+    expect(result).not.toHaveProperty('model');
+    expect(result).not.toHaveProperty('rawReplies');
+  });
+});
+
 describe('registrar mode — headroom and truncation', () => {
   const body = async (fetchImpl) => {
     await complete({ stage: 1, systemPrompt: 'sys', messages: [{ role: 'user', content: 'x' }], mode: 'registrar', fetchImpl });
