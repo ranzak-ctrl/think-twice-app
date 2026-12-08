@@ -1,41 +1,71 @@
 // The entry animation beside the password gate (Ran, 8.12.2026): the canvas's
 // version E, "ה · אנימציה: הצ'אט והתמונה". Its timings were tuned with Ran on
-// 21.11.2026; these hold them, and the rules the door keeps around it. How it
-// looks and moves was checked in Chromium against a build.
+// the canvas (21.11.2026) and are pinned here as numbers: a change to any of
+// them starts on the canvas, and then this file says so. Also held: the rules
+// the door keeps around it. How it looks and moves was checked in Chromium
+// against a build, at phone, tablet and desktop widths.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 import { SCHEDULE, CYCLE, STILL_T, PACE, OPENING, EXCHANGES, NODES, frameAt } from '../../src/ui/gateDemo.js';
 import GateDemo from '../../src/ui/GateDemo.jsx';
 import PasswordGate from '../../src/ui/PasswordGate.jsx';
 
 const IDENTITY = /^translate\(0\.00 0\.00\) rotate\(0\.00 /;
+const css = readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8');
 
 describe('the entry animation’s clock', () => {
-  it('opens mid-conversation and types the four answers in order, each after the last', () => {
-    expect(OPENING.map((m) => m.kind)).toEqual(['q', 'a', 'q', 'a', 'q']);
-    expect(EXCHANGES).toHaveLength(4);
-    expect(EXCHANGES[0].question).toBeNull();
-    const sent = SCHEDULE.ex.map((e) => e.a);
-    for (let i = 1; i < sent.length; i++) expect(sent[i]).toBeGreaterThan(sent[i - 1]);
-    // The third answer is typed at once: its question is already on screen.
-    expect(SCHEDULE.ex[0].typeFrom).toBe(PACE.lead);
+  it('keeps the pacing tuned on the canvas, number for number', () => {
+    expect(PACE).toEqual({
+      lead: 250,
+      think: 500,
+      beforeTyping: 250,
+      perChar: 15,
+      beforeSend: 150,
+      nextThink: 200,
+      settle: 100,
+      stretch: 1500,
+      delay: 500,
+      chatAfter: 1500,
+      hold: 1500,
+      fadeOut: 800,
+    });
   });
 
-  it('lands the picture two seconds after the fourth answer goes out — 1.5 s longer, half a second later', () => {
-    expect(SCHEDULE.waves.C.e).toBeCloseTo(SCHEDULE.ex[1].a + PACE.stretch + PACE.delay, 6);
-    for (const w of Object.values(SCHEDULE.waves)) expect(w.s).toBeGreaterThanOrEqual(PACE.delay + 300);
+  it('opens mid-conversation and types the four answers in order', () => {
+    expect(OPENING.map((m) => m.kind)).toEqual(['q', 'a', 'q', 'a', 'q']);
+    expect(EXCHANGES).toHaveLength(4);
+    // The third answer is typed at once: its question is already on screen.
+    expect(EXCHANGES[0].question).toBeNull();
+    expect(SCHEDULE.ex[0].typeFrom).toBe(250);
+    expect(SCHEDULE.ex.map((e) => e.a)).toEqual([1885, 4650, 6845, 9370]);
+  });
+
+  it('starts the picture moving 0.8 s in, and lands it two seconds after the fourth answer goes out', () => {
+    // The fourth answer of the conversation is the second one typed in the loop.
+    expect(SCHEDULE.waves.A.s).toBe(800);
+    expect(SCHEDULE.waves.C.e).toBe(6650);
+    expect(SCHEDULE.waves.C.e - SCHEDULE.ex[1].a).toBe(2000);
+    // Three waves, each joining after the one before it.
+    expect(SCHEDULE.waves.B.s).toBeGreaterThan(SCHEDULE.waves.A.s);
+    expect(SCHEDULE.waves.C.s).toBeGreaterThan(SCHEDULE.waves.B.s);
+    expect(SCHEDULE.waves.B.e).toBeGreaterThan(SCHEDULE.waves.A.e);
+    expect(SCHEDULE.waves.C.e).toBeGreaterThan(SCHEDULE.waves.B.e);
   });
 
   it('stops the chat 1.5 s after the picture lands, then holds and fades before the loop starts again', () => {
-    expect(SCHEDULE.stopAt).toBeCloseTo(SCHEDULE.waves.C.e + PACE.chatAfter, 6);
-    expect(SCHEDULE.hideAt).toBeGreaterThan(SCHEDULE.stopAt);
-    expect(CYCLE).toBe(SCHEDULE.hideAt + PACE.fadeOut);
+    expect(SCHEDULE.stopAt).toBe(8150);
+    expect(SCHEDULE.hideAt).toBe(10250);
+    expect(CYCLE).toBe(11050);
     const at = frameAt(SCHEDULE.stopAt + 1);
     const later = frameAt(SCHEDULE.stopAt + 900);
     expect(later.typed).toBe(at.typed);
     expect(later.exchanges).toEqual(at.exchanges);
+    // The picture keeps its own clock while the chat stands still.
+    expect(later.scene).toBe(true);
+    expect(frameAt(SCHEDULE.hideAt).scene).toBe(false);
   });
 });
 
@@ -55,10 +85,12 @@ describe('what a frame draws', () => {
     expect(typing.typed.length).toBeGreaterThan(0);
   });
 
-  it('moves something from the first second — the pieces do not wait for the chat', () => {
-    const before = frameAt(PACE.delay + 300);
-    const soon = frameAt(PACE.delay + 1300);
+  it('moves the first pieces within the second after they start — they do not wait for the chat', () => {
+    const before = frameAt(800);
+    const soon = frameAt(1800);
     expect(soon.picture.nodes.mikre.tf).not.toBe(before.picture.nodes.mikre.tf);
+    // …while the last wave has not left yet.
+    expect(soon.picture.nodes.nachon.tf).toBe(before.picture.nodes.nachon.tf);
   });
 
   it('ends with every thought in place under its name, and the decision lit', () => {
@@ -71,8 +103,11 @@ describe('what a frame draws', () => {
     }
     expect(f.picture.edges.e5.stroke).toBe('rgb(255,138,0)');
     expect(f.picture.edges.e6.stroke).toBe('rgb(255,138,0)');
+    expect(f.picture.halo).toBe('0.16');
+    expect(f.picture.caption.before).toBe('0.00');
     expect(f.picture.caption.after).toBe('1.00');
     expect(f.picture.noise.w1.op).toBe('0.00');
+    expect(f.picture.noise.w2.op).toBe('0.00');
   });
 
   it('never draws a broken number on any frame of the loop', () => {
@@ -86,6 +121,7 @@ describe('what a frame draws', () => {
     const f = frameAt(0, { still: true });
     expect(f.scene).toBe(true);
     expect(f.picture.nodes.nachon.tf).toMatch(IDENTITY);
+    expect(f).toEqual(frameAt(STILL_T, { still: true }));
   });
 });
 
@@ -122,5 +158,17 @@ describe('the door it stands beside', () => {
     expect(out).toContain('the app');
     expect(out).not.toContain('aside-here');
     expect(out).not.toContain('has-aside');
+  });
+
+  // The gate carries `has-aside` at every width, and the animation is hidden on
+  // a phone. A side-by-side rule outside the wide-screen query would reach the
+  // phone's form: a fixed 340px that cannot shrink was clipped at 320px (found
+  // in review, 8.12.2026). In this file a rule inside a query is indented.
+  it('keeps every side-by-side rule inside the wide-screen query, so a phone’s form still shrinks', () => {
+    const rules = css.split('\n').filter((line) => line.includes('.gate.has-aside') && line.trim().endsWith('{'));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const line of rules) expect(line.startsWith('  ')).toBe(true);
+    const wide = css.slice(css.indexOf('@media (min-width: 901px) {'));
+    expect(wide.slice(0, wide.indexOf('\n}\n'))).toContain('.gate.has-aside form');
   });
 });

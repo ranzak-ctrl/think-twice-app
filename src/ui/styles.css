@@ -1764,15 +1764,25 @@ button {
 /* ------------------------------------------------------------ gate demo -- */
 
 /* Ran, 8.12.2026: on the first door, the login sits to the right and the entry
-   animation (GateDemo.jsx, the canvas's version E) to its left. Below 900px
-   there is no room for both to be read, so the door is the form alone. */
-.gate.has-aside {
-  gap: clamp(24px, 3.5vw, 56px);
-  padding: 24px clamp(20px, 3vw, 48px);
-}
+   animation (GateDemo.jsx, the canvas's version E) to its left.
 
-.gate.has-aside form {
-  flex: 0 0 340px;
+   Three widths:
+   - 1200px and up: the form, and the whole animation (chat and picture).
+   - 901–1199px: there the pair would be too small to read, so the picture
+     alone, the part that matters more (Ran, 21.11.2026), beside the form.
+   - 900px and down: the form alone, exactly as it was. Every side-by-side
+     rule lives inside the query below for that reason: the class is on the
+     gate at every width, and a phone's form must still shrink with the
+     window (tests/ui/gate-demo.test.js). */
+@media (min-width: 901px) {
+  .gate.has-aside {
+    gap: clamp(24px, 3.5vw, 56px);
+    padding: 24px clamp(20px, 3vw, 48px);
+  }
+
+  .gate.has-aside form {
+    flex: 0 0 340px;
+  }
 }
 
 .gate-demo {
@@ -1784,7 +1794,8 @@ button {
 }
 
 /* The canvas's 1600×860 stage, scaled to the width it is given and never taller
-   than the window (1.8605 = 1600 / 860). */
+   than the window (1.8605 = 1600 / 860). GateDemo.jsx reads the stage's width
+   from here to set the scale, so the sizes are written once. */
 .gd-box {
   position: relative;
   width: min(100%, calc((100vh - 48px) * 1.8605));
@@ -1807,6 +1818,26 @@ button {
   font-family: var(--font);
 }
 
+/* The picture alone: the stage without the chat and the gap beside it
+   (1600 − 560 − 32 = 1008; 1.1721 = 1008 / 860). */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .gd-box {
+    width: min(100%, calc((100vh - 48px) * 1.1721));
+    width: min(100%, calc((100dvh - 48px) * 1.1721));
+    aspect-ratio: 1008 / 860;
+  }
+
+  .gd-stage {
+    width: 1008px;
+  }
+
+  .gate-demo .gd-chat {
+    display: none;
+  }
+}
+
+/* GateDemo.jsx does not draw it at these widths at all; this holds where the
+   browser cannot be asked. */
 @media (max-width: 900px) {
   .gate-demo {
     display: none;
@@ -1839,7 +1870,9 @@ button {
   opacity: 0.7;
 }
 
+/* content-box, as on the canvas: 56px and the line under it. */
 .gd-chat-head {
+  box-sizing: content-box;
   height: 56px;
   flex-shrink: 0;
   display: flex;
@@ -2189,13 +2222,18 @@ button {
   }
 }
 
-/* GateDemo.jsx shows a still picture of the end; nothing here moves either. */
+/* GateDemo.jsx shows a still picture of the end; nothing here moves either. The
+   caret is visible only through its blink, so the still picture holds it on. */
 @media (prefers-reduced-motion: reduce) {
   .gate-demo *,
   .gate-demo *::before,
   .gate-demo *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .gate-demo .gd-caret.is-on {
+    opacity: 1;
   }
 }
 

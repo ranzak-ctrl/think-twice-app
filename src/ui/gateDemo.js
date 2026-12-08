@@ -11,9 +11,8 @@
 // Interface copy, not prompt content: the model never reads any of it, and the
 // dialogue is an illustration, not an interview anyone gave.
 
-// The stage the canvas was drawn on; the component scales it to its box.
-export const DEMO_W = 1600;
-export const DEMO_H = 860;
+// The stage it is drawn on (the canvas's 1600×860) is sized in styles.css, and
+// the component scales it to its box.
 
 // On screen when the loop opens: the first two exchanges and the third question.
 // `h` is roughly each message's full height (see .gd-row/.gd-ans in styles.css).

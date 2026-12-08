@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { DEMO_W, CYCLE, STILL_T, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt } from './gateDemo.js';
+import { CYCLE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt } from './gateDemo.js';
 
 // The animation beside the password gate (Ran, 8.12.2026): version E of the
 // entry-page canvas. The logic and the words are in gateDemo.js; this runs the
-// clock, scales the canvas's 1600×860 stage to the box it is given, and draws.
+// clock, scales the canvas's stage to the box it is given, and draws.
 //
 // Decorative for assistive technology: one label says what it shows, and the
 // moving chat inside is hidden from screen readers, so it is not read out again
@@ -13,27 +13,60 @@ import { DEMO_W, CYCLE, STILL_T, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameA
 // every frame, and nothing in it moves fast enough to need more.
 const FRAME_MS = 33;
 
-export default function GateDemo({ still: forcedStill = false }) {
-  const [t, setT] = useState(forcedStill ? STILL_T : 0);
-  const [still, setStill] = useState(forcedStill);
-  const [scale, setScale] = useState(0);
-  const boxRef = useRef(null);
+// Below this the door is the form alone (styles.css hides the demo there as
+// well, for a browser that cannot be asked).
+const SHOWN = '(min-width: 901px)';
+const REDUCED = '(prefers-reduced-motion: reduce)';
 
-  useEffect(() => {
-    if (forcedStill) return undefined;
-    let reduce = false;
+// A media query as state, followed while the component is mounted: a tablet is
+// turned while the door is open, or the motion setting changes. Outside a
+// browser there is nothing to ask, and the fallback stands.
+function useMedia(query, fallback) {
+  const [matches, setMatches] = useState(() => {
     try {
-      reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      return window.matchMedia(query).matches;
     } catch {
-      reduce = false;
+      return fallback;
     }
-    if (reduce) {
-      setStill(true);
+  });
+  useEffect(() => {
+    let list;
+    try {
+      list = window.matchMedia(query);
+    } catch {
       return undefined;
     }
+    const update = () => setMatches(list.matches);
+    update();
+    if (list.addEventListener) {
+      list.addEventListener('change', update);
+      return () => list.removeEventListener('change', update);
+    }
+    // Safari before 14.
+    list.addListener(update);
+    return () => list.removeListener(update);
+  }, [query]);
+  return matches;
+}
+
+export default function GateDemo({ still: forcedStill = false }) {
+  const shown = useMedia(SHOWN, true);
+  const reduced = useMedia(REDUCED, false);
+  const still = forcedStill || reduced;
+  // The clock runs only while there is something moving to see: not on a phone,
+  // where the demo is not drawn, and not for a still picture.
+  const running = shown && !still;
+  const [t, setT] = useState(0);
+  const [scale, setScale] = useState(0);
+  const boxRef = useRef(null);
+  const stageRef = useRef(null);
+
+  useEffect(() => {
+    if (!running) return undefined;
     let raf = 0;
     let start = null;
     let last = -Infinity;
+    setT(0);
     const frame = (now) => {
       if (start === null) start = now;
       let elapsed = now - start;
@@ -49,12 +82,15 @@ export default function GateDemo({ still: forcedStill = false }) {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [forcedStill]);
+  }, [running]);
 
+  // The stage keeps the size styles.css gives it (the whole animation, or the
+  // picture alone on a narrower window) and is scaled to the box's width.
   useEffect(() => {
     const box = boxRef.current;
-    if (!box) return undefined;
-    const fit = () => setScale(box.clientWidth / DEMO_W);
+    const stage = stageRef.current;
+    if (!box || !stage) return undefined;
+    const fit = () => setScale(stage.offsetWidth ? box.clientWidth / stage.offsetWidth : 0);
     fit();
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', fit);
@@ -62,16 +98,19 @@ export default function GateDemo({ still: forcedStill = false }) {
     }
     const observer = new ResizeObserver(fit);
     observer.observe(box);
+    observer.observe(stage);
     return () => observer.disconnect();
-  }, []);
+  }, [shown]);
+
+  if (!shown) return null;
 
   const f = frameAt(t, { still });
   const p = f.picture;
 
   return (
-    <div className="gate-demo" role="img" aria-label="הדגמה: שיחה עם Think Twice, ולידה מחשבות מפוזרות שמתארגנות לתמונה אחת ברורה">
+    <div className="gate-demo" role="img" aria-label="הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה">
       <div className="gd-box" ref={boxRef}>
-        <div className="gd-stage" style={{ transform: `scale(${scale})` }} aria-hidden="true">
+        <div className="gd-stage" ref={stageRef} style={{ transform: `scale(${scale})` }} aria-hidden="true">
           <div className={`gd-scene${f.scene ? ' is-on' : ''}`}>
             <section className="gd-chat">
               <div className="gd-chat-head">
