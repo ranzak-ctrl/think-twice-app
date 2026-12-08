@@ -23,7 +23,7 @@ describe('what the popup says', () => {
   it('has the form of the popup it follows: a label, a title, numbered points, a box of what to do, a note', () => {
     expect(ABOUT.eyebrow).toBe('Alpha version');
     expect(ABOUT.title).toBe('What you are looking at');
-    expect(ABOUT.points.length).toBeGreaterThanOrEqual(4);
+    expect(ABOUT.points).toHaveLength(4);
     expect(ABOUT.howTo.steps.length).toBeGreaterThan(0);
     expect(ABOUT.note).toBe('The interface is in Hebrew.');
     expect(ABOUT.dismiss).toBe('Got it');
@@ -56,13 +56,26 @@ describe('what the popup says', () => {
   });
 
   it('says the goals follow a clinical model for impulsivity in ADHD', () => {
-    expect(everyWord()).toMatch(/clinical model built for coping with impulsivity, which characterizes most people with ADHD/);
+    expect(everyWord()).toMatch(/follow a clinical model .* The model is built for coping with impulsivity, which characterizes most people with ADHD/);
   });
 
-  it('names the Registrar and the graph', () => {
-    const words = everyWord();
-    expect(words).toContain('the Registrar, documents the whole event');
-    expect(words).toContain('conversational knowledge graph');
+  // Ran, 8.12.2026: the model is not something he made up. It was defined by
+  // the partners in the venture who are therapists in the field, and the point
+  // says so before it says what the model is for.
+  it('says whose clinical model it is: defined by partners in the venture who are therapists in the field', () => {
+    const model = ABOUT.points[2].text;
+    expect(model).toMatch(/a clinical model defined by partners in the venture who are therapists in the ADHD field/);
+    expect(model.indexOf('defined by partners')).toBeLessThan(model.indexOf('impulsivity'));
+    expect(model).toMatch(/coping with impulsivity, which characterizes most people with ADHD/);
+    // Nobody is named, and nothing is claimed of them beyond that.
+    expect(model).not.toMatch(/Natali|Dr\.|psycholog|psychiatr|licensed|certified/i);
+  });
+
+  // The point about the Registrar and the knowledge graph was in v1.7.0. Ran
+  // took it out the same day: not needed in front of the door.
+  it('no longer speaks of the Registrar or the graph', () => {
+    expect(everyWord()).not.toMatch(/Registrar|knowledge graph|as a graph/i);
+    expect(ABOUT.points.map((p) => p.text.slice(0, 16))).toEqual(['Think Twice is a', 'It works like an', 'The agents’ goal', 'Where it stands:']);
   });
 
   it('says how to use it: share an event, and the system does the rest', () => {

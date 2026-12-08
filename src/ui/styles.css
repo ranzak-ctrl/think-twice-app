@@ -1861,6 +1861,8 @@ button {
   padding: 0;
   list-style: none;
   counter-reset: about;
+  /* No last line of one word, where the browser can help it. */
+  text-wrap: pretty;
 }
 
 .about-points > li {

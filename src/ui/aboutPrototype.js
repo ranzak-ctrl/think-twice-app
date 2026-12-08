@@ -77,11 +77,13 @@ export const ABOUT = {
       ],
     },
     {
-      text: 'The agents’ goals follow a clinical model built for coping with impulsivity, which characterizes most people with ADHD.',
+      // Whose model it is comes first (Ran, 8.12.2026): it was defined by the
+      // partners in the venture who are therapists in the field, and is not
+      // something Ran made up.
+      text: 'The agents’ goals follow a clinical model defined by partners in the venture who are therapists in the ADHD field. The model is built for coping with impulsivity, which characterizes most people with ADHD.',
     },
-    {
-      text: 'Alongside the interviewing agents, one more agent, the Registrar, documents the whole event. The system follows the story and represents it as a graph: a conversational knowledge graph.',
-    },
+    // The point about the Registrar and the knowledge graph stood here until
+    // Ran took it out the same day: not needed in front of the door.
     {
       text: 'Where it stands:',
       items: [
