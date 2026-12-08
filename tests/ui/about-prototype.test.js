@@ -8,7 +8,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { ABOUT, ABOUT_PARAM, SHOWN_PASSWORD, aboutAsked } from '../../src/ui/aboutPrototype.js';
+import { ABOUT, ABOUT_PARAM, GUIDE_LABEL, SHOWN_PASSWORD, aboutAsked } from '../../src/ui/aboutPrototype.js';
 import { choiceHref } from '../../src/ui/interview.js';
 import AboutPrototype from '../../src/ui/AboutPrototype.jsx';
 import PasswordGate from '../../src/ui/PasswordGate.jsx';
@@ -80,6 +80,44 @@ describe('what the popup says', () => {
 
   it('says how to use it: share an event, and the system does the rest', () => {
     expect(ABOUT.howTo.steps.join(' ')).toMatch(/Share an event that stirred you up recently\. The system does the rest\./);
+  });
+
+  // Ran, 8.12.2026: the third thing to do. The password is the first, the
+  // event the second.
+  it('says the guide button shows the system behind the scenes, and names the button as the interview draws it', () => {
+    expect(ABOUT.howTo.steps).toHaveLength(3);
+    const step = ABOUT.howTo.steps[1];
+    expect(step).toMatch(/behind the scenes/);
+    expect(step).toMatch(/press the Guide button/);
+    expect(step).toContain(`(${GUIDE_LABEL})`);
+    // The label the popup names is the one on the button itself.
+    const app = readFileSync(new URL('../../src/ui/App.jsx', import.meta.url), 'utf8');
+    expect(app).toContain(`<span className="btn-label">${GUIDE_LABEL}</span>`);
+    // On a phone the header hides that label, so the step says where to look.
+    expect(step).toMatch(/at the top of the screen/);
+    // Drawn third in the box, after the password and the event.
+    const drawn = render(createElement(AboutPrototype, {}));
+    const box = drawn.slice(drawn.indexOf('about-how-title'));
+    expect(box.indexOf('about-pw')).toBeLessThan(box.indexOf('Share an event'));
+    expect(box.indexOf('Share an event')).toBeLessThan(box.indexOf('behind the scenes'));
+  });
+
+  // Ran, 8.12.2026: the fourth. It may say no more than the app does: the end
+  // screen tells the person the interview is erased from the browser and that
+  // nothing of it is kept with us.
+  it('says the person can feel at ease: at the end everything is erased and nothing is kept', () => {
+    const step = ABOUT.howTo.steps[2];
+    expect(step).toMatch(/^Feel at ease: /);
+    expect(step).toMatch(/when the session ends, everything you shared is erased/);
+    expect(step).toMatch(/We keep none of it\./);
+    const end = readFileSync(new URL('../../src/ui/EndScreen.jsx', import.meta.url), 'utf8');
+    expect(end).toContain('כל מה שנאמר כאן יימחק מהדפדפן. אצלנו לא נשמר ממנו דבר.');
+    // It speaks for the app alone: no promise about encryption, anonymity or
+    // what anyone else does with the words.
+    expect(step).not.toMatch(/encrypt|anonym|never leaves|no one|nobody|secure|private/i);
+    const drawn = render(createElement(AboutPrototype, {}));
+    const box = drawn.slice(drawn.indexOf('about-how-title'));
+    expect(box.indexOf('behind the scenes')).toBeLessThan(box.indexOf('Feel at ease'));
   });
 
   it('says where it stands: in clinical validation, and the UX not finished', () => {
@@ -162,7 +200,12 @@ describe('the popup itself', () => {
     expect(how).toBeGreaterThan(scroll);
     expect(foot).toBeGreaterThan(how);
     expect(css).toMatch(/\.about-how-wrap \{\s*position: sticky;\s*bottom: 0;/);
-    expect(css).toMatch(/@media \(max-height: 560px\) \{\s*\.about-how-wrap \{\s*position: static;/);
+    // Pinned only where it leaves room to read the points above it: with four
+    // lines the box is too tall for a short window, and for any phone but a
+    // tall one (measured in Chromium: at 360x640 it left 112px, at 320x568 none).
+    expect(css).toMatch(
+      /@media \(max-height: 599px\), \(max-width: 560px\) and \(max-height: 779px\) \{\s*\.about-how-wrap \{\s*position: static;/
+    );
   });
 
   it('stays hidden while it is closed, whatever its layout when open', () => {

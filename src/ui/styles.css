@@ -1946,9 +1946,13 @@ button {
   pointer-events: none;
 }
 
-/* Too short for the points and the box at once (a phone on its side): the box
-   scrolls with the rest, after the points. */
-@media (max-height: 560px) {
+/* Too short for the points and the box at once: the box scrolls with the rest,
+   after the points. The box holds four lines (Ran, 8.12.2026) and is about
+   190px tall on a wide screen and 300 to 400px on a phone, where its lines
+   wrap; pinned on a screen shorter than these, it would leave a strip too
+   small to read the points in, or none. So: a short window anywhere, and any
+   phone but a tall one. */
+@media (max-height: 599px), (max-width: 560px) and (max-height: 779px) {
   .about-how-wrap {
     position: static;
   }

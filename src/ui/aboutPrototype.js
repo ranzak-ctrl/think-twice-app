@@ -52,6 +52,10 @@ export function aboutAsked(search) {
   }
 }
 
+// The guide button's label in the interview's header (App.jsx), as the popup
+// names it.
+export const GUIDE_LABEL = 'מדריך';
+
 export const ABOUT = {
   eyebrow: 'Alpha version',
   title: 'What you are looking at',
@@ -100,7 +104,20 @@ export const ABOUT = {
     passwordLabel: 'Password',
     copy: 'Copy',
     copied: 'Copied',
-    steps: ['Share an event that stirred you up recently. The system does the rest.'],
+    steps: [
+      'Share an event that stirred you up recently. The system does the rest.',
+      // The third thing to do (Ran, 8.12.2026). The button is the one in the
+      // interview's header, and its label there is in Hebrew: GUIDE_LABEL below,
+      // which a test holds to the label App.jsx draws. On a phone the header
+      // shows the icon alone, so the step also says where the button is.
+      'To see the system behind the scenes, press the Guide button (מדריך) at the top of the screen.',
+      // The fourth (Ran, 8.12.2026). It says what the end screen says, in the
+      // interview's own words: when the screen closes everything said is erased
+      // from the browser, and nothing of it is kept with us (EndScreen.jsx). It
+      // promises nothing about anyone else: the answers pass through the model's
+      // provider on their way (docs/privacy-security-research.md).
+      'Feel at ease: when the session ends, everything you shared is erased. We keep none of it.',
+    ],
   },
   note: 'The interface is in Hebrew.',
   dismiss: 'Got it',

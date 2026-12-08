@@ -11,10 +11,12 @@ import { ABOUT, SHOWN_PASSWORD } from './aboutPrototype.js';
 // "Got it" and on Escape, and not on a click beside it: it carries the password,
 // and a stray click should not take that away.
 //
-// THE PASSWORD IS ALWAYS IN VIEW. The points are long, and on a laptop or a phone
-// they scroll. The box of what to do stays at the bottom of the scrolling part
-// while they pass behind it, so nobody has to find the password by scrolling.
-// (On a screen too short for both, a phone on its side, it scrolls with the rest.)
+// THE PASSWORD IS IN VIEW WHEREVER THERE IS ROOM. The points are long, and on a
+// laptop or a phone they scroll. The box of what to do stays at the bottom of
+// the scrolling part while they pass behind it, so nobody has to find the
+// password by scrolling. On a screen too short for both (a short window, and
+// any phone but a tall one) it scrolls with the rest, after the points, and the
+// link on the door brings the popup back for whoever closed it too soon.
 //
 // Left to right and in English, on a page that is right to left and in Hebrew.
 const COPIED_MS = 2000;
