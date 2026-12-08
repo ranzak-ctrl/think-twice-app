@@ -5,7 +5,6 @@ import GuidePanel from './GuidePanel.jsx';
 import StageRail from './StageRail.jsx';
 import StoryMap from './StoryMap.jsx';
 import { serializeMap, rasterize } from './mapExport.js';
-import { getPref, setPref } from '../adapters/uiPrefs.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import EndScreen from './EndScreen.jsx';
 import { Logo, Download, Upload, Gauge, MapSketch, Exit } from './icons.jsx';
@@ -79,6 +78,9 @@ const openingMessage = () => ({
   at: Date.now(),
 });
 
+// The drawing beside the chat is closed when the app comes up (Ran, 8.12.2026).
+const MAP_OPEN_AT_START = false;
+
 const GUIDE_MIN = 260;
 const CHAT_MIN = 360;
 
@@ -86,11 +88,13 @@ export default function App({ onUnauthorized }) {
   const [state, setState] = useState(() => interview.createState());
   const [history, setHistory] = useState(() => [openingMessage()]);
   const [guideOpen, setGuideOpen] = useState(false);
-  // Whether the case map is on screen. Ran, 6.9.2026: a button that hides and
-  // reveals the drawing. Remembered per browser — see src/adapters/uiPrefs.js for
-  // why a display preference is not the user content principle 6 keeps out of
-  // storage. Shown by default, so nobody has to find the button to see the map.
-  const [mapOpen, setMapOpen] = useState(() => getPref('mapOpen', true));
+  // Whether the case map is on screen. THE APP COMES UP WITH IT CLOSED (Ran,
+  // 8.12.2026: the drawing looks bad and does not tell the story right). The
+  // button in the header opens it, once the map holds something, and that lasts
+  // for this visit: nothing is remembered, so every load starts closed, whatever
+  // was clicked before. (Ran's button of 6.9.2026 used to show the map by
+  // default and remember the choice per browser.)
+  const [mapOpen, setMapOpen] = useState(MAP_OPEN_AT_START);
   const [guideWidth, setGuideWidth] = useState(340); // resizable via the divider
   const [loading, setLoading] = useState(false);
   // The end screen, while it is open: { reason: 'complete' | 'leave', fileName }.
@@ -613,11 +617,7 @@ export default function App({ onUnauthorized }) {
             {!map.isEmpty && (
               <button
                 className={`btn btn-map${mapOpen ? ' is-on' : ''}`}
-                onClick={() => {
-                  const next = !mapOpen;
-                  setMapOpen(next);
-                  setPref('mapOpen', next);
-                }}
+                onClick={() => setMapOpen((open) => !open)}
                 aria-pressed={mapOpen}
                 title={mapOpen ? 'הסתר את האיור' : 'הצג את האיור'}
               >
