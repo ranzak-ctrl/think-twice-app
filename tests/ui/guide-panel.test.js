@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import GuidePanel from '../../src/ui/GuidePanel.jsx';
+import GuidePanel, { clarificationKindText } from '../../src/ui/GuidePanel.jsx';
 import { interview } from '../../src/ui/interview.js';
 import { createEngine } from '../../src/core/engine.js';
 import { mergeActorMap } from '../../src/core/state.js';
@@ -121,5 +121,34 @@ describe('the guide panel says when the registrar is behind', () => {
     const html = withRun({ ran: false, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 0, kept: 0, keys: null });
     expect(html).not.toContain('role="alert"');
     expect(html).toContain('הרשם כבוי בראיון הזה');
+  });
+});
+
+// The registrar took command (Ran, 8.12.2026): a tester sees which question was
+// the registrar's, and how many of its questions still wait.
+describe('the guide panel shows the registrar’s question', () => {
+  const asked = { id: 'shout_when', question: 'מתי היא צעקה, לפני או אחרי?', about: 'order', settled: false, askedTurn: 3, seq: 1 };
+  const open = { id: 'who_left', question: 'מי יצא קודם?', about: 'actor', settled: false, askedTurn: null, seq: 2 };
+
+  it('names the question and what kind of hole it fills', () => {
+    const html = render(interview, { clarifications: { shout_when: asked }, meta: { registrarAsk: { id: asked.id, question: asked.question, about: asked.about } } });
+    expect(html).toContain('הרשם שאל');
+    expect(html).toContain('מתי היא צעקה, לפני או אחרי? (סדר הדברים)');
+    expect(html).toContain('שאלות פתוחות של הרשם');
+    expect(html).toContain('>אחת<');
+  });
+
+  it('counts the open ones, asked or not, and drops the settled', () => {
+    const html = render(interview, { clarifications: { shout_when: { ...asked, settled: true }, who_left: open, third: { ...open, id: 'third', about: 'nonsense' } } });
+    expect(html).not.toContain('הרשם שאל');
+    expect(html).toContain('>2<');
+    expect(clarificationKindText('nonsense')).toBe('אחר');
+    expect(clarificationKindText('said')).toBe('מה נאמר');
+  });
+
+  it('says nothing when the registrar asked nothing', () => {
+    const html = render(interview);
+    expect(html).not.toContain('הרשם שאל');
+    expect(html).not.toContain('שאלות פתוחות של הרשם');
   });
 });

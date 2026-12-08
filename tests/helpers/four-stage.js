@@ -54,6 +54,7 @@ export const prompts = {
   resistance: t('resistance'),
   evaluator: t('evaluator'),
   registrar: t('registrar'),
+  registrarAsk: t('registrarAsk'),
   summary: t('summary'),
   summaryNudge: 'סכם בקצרה, במילים שלי, את מה שמסרתי בשלב הזה. בלי שאלה.',
   opener: t('opener'),

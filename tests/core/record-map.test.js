@@ -269,3 +269,58 @@ describe('the order of the story is the order it happened', () => {
     expect(buildMap(state, adult).ground.map((n) => n.label)).toEqual(['המטבח בלחץ', 'לא מקצועי']);
   });
 });
+
+// Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
+// איזו פעולה בוצעה על ידי איזו דמות? אל איזה דמות היתה פעולה כלשהי מכוונת? בלי
+// הקשרים האלה הסיפור לא שלם". The record held `actor` and `toward` all along.
+describe('who did what, and to whom', () => {
+  const WHO = {
+    actors: [
+      { id: 'user', label: 'המשתמש', role: 'הטבח', relation: 'עצמו', clear: true },
+      { id: 'daughter', label: 'הבת', role: 'הבת', relation: 'הבת', clear: true },
+    ],
+    beats: [
+      { id: 'told', slot: 'stage1.trigger', actor: 'self', toward: 'daughter', text: 'אמרת לה לשבת בשקט', label: 'תשב בשקט', camera: true, phase: 'during' },
+      { id: 'shout', slot: 'stage1.auto_reaction', actor: 'daughter', toward: 'self', text: 'צעקה עליך', label: 'צעקה', camera: true, phase: 'during' },
+      // A character the registrar named on a beat and never registered.
+      { id: 'brought', slot: 'stage1.timeline', actor: 'supplier', text: 'הספק הביא בשר', label: 'הספק הביא', camera: true, phase: 'before' },
+      { id: 'tense', slot: 'stage1.status', actor: 'daughter', text: 'מתוחה כל השבוע', label: 'מתוחה', camera: true, scale: 'ongoing' },
+    ],
+    emotions: [{ id: 'hurt', slot: 'stage3.emotion', actor: 'self', name: 'עלבון', label: 'עלבון', source: 'stated', granular: true }],
+  };
+  const drawn = () => {
+    const s = applyRegistrar(createState(adult), WHO, 1, adult);
+    return buildMap({
+      ...s,
+      coverage: {
+        ...s.coverage,
+        stage1: { ...s.coverage.stage1, trigger: 2, auto_reaction: 2, timeline: 2, status: 2 },
+        stage3: { ...s.coverage.stage3, emotion: 2 },
+      },
+    }, adult);
+  };
+
+  it('every cube says who, in the cast’s own names — and a beat says to whom', () => {
+    const who = Object.fromEntries(drawn().stations.map((n) => [n.id, n.who]));
+    expect(who['beat:told']).toBe('אתה → הבת');
+    expect(who['beat:shout']).toBe('הבת → אתה');
+    expect(who['emotion:hurt']).toBe('אתה');
+    // Not hidden: a name the cast does not know is a thing to clear up.
+    expect(who['beat:brought']).toBe('supplier');
+    expect(drawn().ground.map((n) => n.who)).toEqual(['הבת']);
+  });
+
+  it('a character stands by the beats it did or received, not only by a confirmed edge', () => {
+    const anchors = Object.fromEntries(drawn().agents.map((a) => [a.id, a.anchors]));
+    expect(anchors.daughter).toEqual(expect.arrayContaining(['beat:told', 'beat:shout', 'beat:tense']));
+    expect(anchors.daughter).not.toContain('beat:brought');
+    expect(anchors.user).toEqual(expect.arrayContaining(['beat:told', 'beat:shout', 'emotion:hurt']));
+    expect(anchors.user).not.toContain('beat:brought');
+  });
+
+  it('a cube with nobody on it has no caption', () => {
+    const s = applyRegistrar(createState(adult), { beats: [{ id: 'rain', slot: 'stage1.trigger', text: 'ירד גשם', label: 'ירד גשם', camera: true }] }, 1, adult);
+    const map = buildMap({ ...s, coverage: { ...s.coverage, stage1: { ...s.coverage.stage1, trigger: 2 } } }, adult);
+    expect(map.stations.map((n) => n.who)).toEqual(['']);
+  });
+});

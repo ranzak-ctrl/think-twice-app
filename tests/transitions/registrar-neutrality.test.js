@@ -16,6 +16,13 @@ import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
 // than a model reporting one. That is the pre-existing, CLAUDE.md-blessed contract
 // that session.js already ran. The claim is that it writes NOTHING ELSE the Router
 // can see, ever — no meta field, and no other coverage cell.
+//
+// Since 8.12.2026 there is a second documented exception, and it is session.js's,
+// not applyRegistrar's: a turn the registrar commanded (a `clarifications` item the
+// code hands the interviewer to ask) that brings the stage nothing does not count
+// toward saturation — bounded by the streak cap, a delay and never a hastening
+// (transition-protocol rule 3; the bound is pinned in session-registrar-ask.test.js).
+// The last describe here says exactly what else that turn may differ in: nothing.
 
 const CORES = {
   1: ['trigger', 'timeline', 'actors', 'status', 'auto_reaction'],
@@ -233,6 +240,33 @@ describe('whatever the registrar does in a turn, the Router decides the same', (
       for (let i = 0; i < TURNS.length; i += 1) expect(withIt.trail[i], `turn ${i + 1}`).toEqual(base.trail[i]);
     });
   }
+
+  // The second exception, bounded: a clarification every turn changes the four
+  // fields the channel owns and the saturation count — and nothing else the Router
+  // reads. The decision is the same on every turn of this script, because no stage
+  // in the four-stage pack moves on saturation (its soft threshold is full
+  // coverage); the count may only ever be lower than without the registrar.
+  it('a clarification every turn: the same decisions, coverage, cast and reply; only the channel’s own fields and a frozen count differ', async () => {
+    const base = await run(null);
+    const withIt = await run((n) => ok(JSON.stringify({ ...BODY, clarifications: [{ id: `hole${n}`, question: `מתי זה היה, ${n}?`, about: 'order' }] })));
+    expect(withIt.calls).toBeGreaterThan(0);
+    const strip = ({ registrarAsk: _a, registrarAskStreak: _s, saturationCount: _c, ...rest }) => rest;
+    let commandedTurns = 0;
+    for (let i = 0; i < TURNS.length; i += 1) {
+      const a = base.trail[i];
+      const b = withIt.trail[i];
+      expect(b.decision, `turn ${i + 1}`).toBe(a.decision);
+      expect(b.coverage, `turn ${i + 1}`).toEqual(a.coverage);
+      expect(b.actorMap, `turn ${i + 1}`).toEqual(a.actorMap);
+      expect(b.basket, `turn ${i + 1}`).toEqual(a.basket);
+      expect(b.reply, `turn ${i + 1}`).toBe(a.reply);
+      expect(strip(b.meta), `turn ${i + 1}`).toEqual(strip(a.meta));
+      expect(b.meta.saturationCount, `turn ${i + 1}`).toBeLessThanOrEqual(a.meta.saturationCount);
+      if (b.meta.registrarAsk) commandedTurns += 1;
+    }
+    expect(commandedTurns).toBeGreaterThan(0);                  // the channel really was exercised
+    expect(withIt.state.meta.currentStage).toBe(base.state.meta.currentStage);
+  });
 
   it('a folded cast key is the cast and nothing more: `actor_updates` lands exactly where `actors` does', () => {
     const cast = [{ id: 'boss', label: 'המנהל', role: 'מנהל', clear: true }];

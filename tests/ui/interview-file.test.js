@@ -264,6 +264,58 @@ describe('adult step 4 → 5: a saved interview is read as fully recorded', () =
   });
 });
 
+// ── Adult step 5 → 6 (8.12.2026): the registrar takes command ──
+//
+// Version 6 holds what the registrar could not settle (`clarifications`), the
+// question it ordered this turn and its streak. A version-5 file has none: its app
+// never asked in the registrar's name, so all three start empty.
+describe('adult step 5 → 6: a saved interview opens with no registrar question pending', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+  const v5 = read('think-twice-adult.v5.format1.json');
+  const step = interviewMigrations[5];
+
+  it('the frozen version-5 file has none of the three, and gets them empty', () => {
+    expect(v5.state).not.toHaveProperty('clarifications');
+    expect(v5.state.meta).not.toHaveProperty('registrarAsk');
+    expect(v5.state.meta).not.toHaveProperty('registrarAskStreak');
+    const after = step(v5);
+    expect(after.state.clarifications).toEqual({});
+    expect(after.state.meta.registrarAsk).toBeNull();
+    expect(after.state.meta.registrarAskStreak).toBe(0);
+  });
+
+  it('moves nothing else — not a slot, not a score, not a word of the transcript', () => {
+    const after = step(v5);
+    const { clarifications: _c, ...state } = after.state;
+    const { registrarAsk: _a, registrarAskStreak: _s, ...meta } = state.meta;
+    expect({ ...state, meta }).toEqual(v5.state);
+    expect(after.history).toEqual(v5.history);
+    expect(after.revisions).toEqual(v5.revisions);
+  });
+
+  it('makes the file what version 6 itself writes for the same interview', () => {
+    expect(step(v5).state).toEqual(read('think-twice-adult.v6.format1.json').state);
+  });
+
+  it('keeps what a file already has, and does not throw on a file with no state', () => {
+    const kept = { id: 'q', question: 'מתי?', about: 'order', settled: false, askedTurn: null, seq: 1 };
+    const withOne = { ...v5, state: { ...v5.state, clarifications: { q: kept } } };
+    expect(step(withOne).state.clarifications).toEqual({ q: kept });
+    expect(step({ interview: v5.interview, format: 1 }).state.clarifications).toEqual({});
+  });
+
+  it('a version-1 file runs every step and opens with the registrar asking nothing', () => {
+    const v1 = read('think-twice-adult.v1.format1.json');
+    const out = upgradeSession(v1, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    expect(out.session.interview.version).toBe(pack.version);
+    expect(out.session.state.clarifications).toEqual({});
+    expect(out.session.state.meta.registrarAsk).toBeNull();
+    const opened = importState(JSON.stringify(out.session));
+    expect(opened.clarifications).toEqual({});
+  });
+});
+
 describe('the file the app seals', () => {
   it('is the interview and nothing more, opening with its header', () => {
     const f = buildInterviewFile({

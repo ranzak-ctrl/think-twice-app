@@ -15,8 +15,22 @@ describe('nodesFromRecord — the map becomes a rendering of the ledger', () => 
       { id: 'b1', slot: 'stage1.trigger', text: 'עברת בסלון', label: 'עברת בסלון' },
     ]);
     expect(nodesFromRecord(withRecord(r))['beat:b1']).toEqual({
-      id: 'beat:b1', label: 'עברת בסלון', slot: 'stage1.trigger', scale: 'episode', seq: 1, phase: '',
+      id: 'beat:b1', label: 'עברת בסלון', slot: 'stage1.trigger', scale: 'episode', seq: 1, phase: '', actor: '', toward: '',
     });
+  });
+
+  // Ran, 8.12.2026: the drawing showed neither who did a thing nor whom it was
+  // aimed at, though the record held both.
+  it('carries who did it and whom it was aimed at — toward on beats only', () => {
+    let r = mergeBeats(createEventRecord(), [
+      { id: 'told', slot: 'stage1.trigger', actor: 'self', toward: 'daughter', text: 'אמרת לה', label: 'אמרת לה' },
+    ]);
+    r = mergeStances(r, [{ id: 's', slot: 'stage2.causal', type: 'reading', actor: 'daughter', text: 'חשבה', label: 'חשבה', source: 'attributed' }]);
+    r = mergeEmotions(r, [{ id: 'e', slot: 'stage3.emotion', actor: 'self', name: 'עלבון', label: 'עלבון', source: 'stated' }]);
+    const out = nodesFromRecord(withRecord(r));
+    expect(out['beat:told']).toMatchObject({ actor: 'self', toward: 'daughter' });
+    expect(out['stance:s']).toMatchObject({ actor: 'daughter', toward: '' });
+    expect(out['emotion:e']).toMatchObject({ actor: 'self', toward: '' });
   });
 
   it('draws beats, stances and emotions — and never the setting', () => {
