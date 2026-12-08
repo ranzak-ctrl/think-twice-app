@@ -9,7 +9,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { SCHEDULE, CYCLE, STILL_T, PACE, LOOPS, PLAY_MS, OPENING, EXCHANGES, NODES, frameAt, clockAt } from '../../src/ui/gateDemo.js';
+import { SCHEDULE, CYCLE, STILL_T, PACE, LOOPS, PLAY_MS, HEADLINE, OPENING, EXCHANGES, NODES, frameAt, clockAt } from '../../src/ui/gateDemo.js';
 import GateDemo from '../../src/ui/GateDemo.jsx';
 import PasswordGate from '../../src/ui/PasswordGate.jsx';
 
@@ -188,6 +188,45 @@ describe('the component', () => {
     expect(out).toContain('role="img"');
     expect(out).toContain('aria-hidden="true"');
     expect(out).not.toMatch(/NaN|undefined/);
+  });
+});
+
+// Ran, 8.12.2026: one line in a large font above the two panels, which are
+// lower by its height.
+describe('the line above the panels', () => {
+  const html = () => renderToString(createElement(GateDemo, { still: true })).replace(/<!-- -->/g, '');
+
+  it('says the three words, exactly', () => {
+    expect(HEADLINE).toBe('עוצרים. חושבים. ביחד.');
+    expect(html()).toContain('<p class="gd-headline">עוצרים. חושבים. ביחד.</p>');
+  });
+
+  // The panels are one picture to a screen reader. The line is text, so it
+  // stands outside them, and before them.
+  it('is real text, above the panels and outside the picture', () => {
+    const out = html();
+    const line = out.indexOf('class="gd-headline"');
+    const picture = out.indexOf('role="img"');
+    expect(line).toBeGreaterThan(-1);
+    expect(line).toBeLessThan(picture);
+    expect(out).toMatch(/^<div class="gate-demo"><p class="gd-headline">/);
+    expect(out).toMatch(/<div class="gd-box" role="img" aria-label="[^"]+">/);
+    expect(out.slice(picture)).not.toContain('gd-headline');
+  });
+
+  it('is large, and takes its height from the panels: together they are as tall as the card', () => {
+    const line = css.match(/\n\.gate-demo \.gd-headline \{[^}]*\}/)[0];
+    expect(Number(line.match(/font-size: (\d+)px;/)[1])).toBeGreaterThanOrEqual(28);
+    expect(line).toMatch(/font-weight: 700;/);
+    expect(line).toMatch(/flex: 0 0 auto;/);
+    // The gate styles every paragraph inside it small and grey; this rule has to
+    // outrank that one.
+    expect(css).toMatch(/\n\.gate p \{/);
+    const demo = css.match(/\n\.gate-demo \{[^}]*\}/)[0];
+    expect(demo).toMatch(/flex-direction: column;/);
+    const box = css.match(/\n\.gd-box \{[^}]*\}/)[0];
+    expect(box).toMatch(/flex: 1 1 auto;/);
+    expect(box).toMatch(/min-height: 0;/);
   });
 });
 

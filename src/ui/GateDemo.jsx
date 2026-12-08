@@ -1,13 +1,18 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt, clockAt } from './gateDemo.js';
+import { HEADLINE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt, clockAt } from './gateDemo.js';
 
 // The animation beside the password gate (Ran, 8.12.2026): version E of the
 // entry-page canvas. The logic and the words are in gateDemo.js; this runs the
 // clock, scales the canvas's stage to the box it is given, and draws.
 //
-// Decorative for assistive technology: one label says what it shows, and the
-// moving chat inside is hidden from screen readers, so it is not read out again
-// on every loop. With reduced motion it is a still picture of the end.
+// Above the two panels stands one line in a large font (Ran, 8.12.2026), and the
+// panels are lower by its height: the line and the panels together are as tall
+// as the login card. The line is real text and stays put; only the panels move.
+//
+// The panels are decorative for assistive technology: one label says what they
+// show, and the moving chat inside is hidden from screen readers, so it is not
+// read out again on every loop. With reduced motion they are a still picture of
+// the end.
 //
 // The clock runs at about 30 frames a second: the picture is drawn from `t` on
 // every frame, and nothing in it moves fast enough to need more.
@@ -98,8 +103,8 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
     return () => cancelAnimationFrame(raf);
   }, [running]);
 
-  // The box is as tall as the login form beside it and as wide as styles.css
-  // says. The stage keeps its own height (the canvas's panels) and is scaled so
+  // The box is what the headline leaves of the login form's height, and as wide
+  // as styles.css says. The stage keeps its own height (the canvas's panels) and is scaled so
   // that this height is the box's; its width is then whatever fills the box, and
   // the picture's panel takes up the difference. So the panels meet the form's
   // top and bottom exactly, at any size of the form.
@@ -128,8 +133,9 @@ export default function GateDemo({ still: forcedStill = false, paused = false })
   const p = f.picture;
 
   return (
-    <div className="gate-demo" role="img" aria-label="הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה">
-      <div className="gd-box" ref={boxRef}>
+    <div className="gate-demo">
+      <p className="gd-headline">{HEADLINE}</p>
+      <div className="gd-box" ref={boxRef} role="img" aria-label="הדגמה: בזמן שיחה עם Think Twice, מחשבות מפוזרות מתארגנות לתמונה אחת ברורה">
         <div
           className="gd-stage"
           ref={stageRef}

@@ -16,6 +16,9 @@
 
 // On screen when the loop opens: the first two exchanges and the third question.
 // `h` is roughly each message's full height (see .gd-row/.gd-ans in styles.css).
+// The line above the two panels, in a large font (Ran, 8.12.2026).
+export const HEADLINE = 'עוצרים. חושבים. ביחד.';
+
 export const OPENING = [
   { kind: 'q', h: 'qh1', text: 'אז ספר לי — מה קרה?' },
   {
