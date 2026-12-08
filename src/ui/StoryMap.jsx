@@ -428,7 +428,12 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
     return [start, [ch, (a.y + b.y) / 2], end];
   };
 
-  const Node = ({ n, h = CH, max, cls = '' }) => (
+  // `who` — who did it, and to whom ("אתה → הבת", storyMap.js) — sits over the top
+  // edge of the cube, in the cast's hand (small, muted), so the cube reads
+  // "actor → recipient: what happened" (Ran, 8.12.2026). Not in the backdrop:
+  // its rows are packed too tight for a line above each cube, and a standing
+  // state is less about who than about how things are.
+  const Node = ({ n, h = CH, max, cls = '', who = true }) => (
     <g className={`mp-station is-${n.kind}${cls}`}>
       <Cube
         x={n.x ?? COLS.meaning.cx}
@@ -445,6 +450,9 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
         text={n.label}
         cls={n.provisional ? 'mp-label is-provisional' : 'mp-label'}
       />
+      {who && n.who ? (
+        <text className="mp-who" x={n.x ?? COLS.meaning.cx} y={n.y - h / 2 - 4}>{n.who}</text>
+      ) : null}
     </g>
   );
 
@@ -550,7 +558,7 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
       ))}
       {band.map((row, r) =>
         row.map((g) => (
-          <Node key={g.id} n={{ ...g, y: bandRowY[r] }} h={rowH(row)} cls=" is-standing" />
+          <Node key={g.id} n={{ ...g, y: bandRowY[r] }} h={rowH(row)} cls=" is-standing" who={false} />
         )),
       )}
 

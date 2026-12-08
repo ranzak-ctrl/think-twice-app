@@ -181,6 +181,24 @@ export function registrarKeysText(run) {
   return parts.join(' · ') || null;
 }
 
+// The kind of hole the registrar's question fills, in the tester's words. The list
+// is the code's (state.js, CLARIFICATION_KINDS); a kind it does not know reads as
+// "אחר", never as the raw word.
+const CLARIFICATION_KIND_HE = {
+  order: 'סדר הדברים',
+  actor: 'מי עשה, כלפי מי',
+  promised: 'מה הובטח',
+  done: 'מה בוצע',
+  said: 'מה נאמר',
+  other: 'אחר',
+};
+export const clarificationKindText = (about) => CLARIFICATION_KIND_HE[about] ?? CLARIFICATION_KIND_HE.other;
+
+// How many of the registrar's questions are still open — raised and not yet closed
+// by it, asked or not.
+export const openClarifications = (state) =>
+  Object.values(state?.clarifications ?? {}).filter((c) => c && !c.settled).length;
+
 function RegistrarAlert({ run }) {
   const text = registrarBehindText(run);
   if (!text) return null;
@@ -278,6 +296,13 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
             view); the person saw the question as it was, and the next prompt names
             the stage's boundaries to the model (Ran, 24.10.2026). */}
         {meta.offStage?.asked && <Row label="חריגה מהשלב" value={`השאלה כיוונה ל-${meta.offStage.asked}; מתוקן בתור הבא`} />}
+        {/* The registrar took command this turn (Ran, 8.12.2026): the question the
+            interviewer was made to ask in its name, and how many of its
+            questions still wait. A tester's view; the person is told nothing. */}
+        {meta.registrarAsk?.question && <Row label="הרשם שאל" value={`${meta.registrarAsk.question} (${clarificationKindText(meta.registrarAsk.about)})`} />}
+        {openClarifications(state) > 0 && (
+          <Row label="שאלות פתוחות של הרשם" value={openClarifications(state) === 1 ? 'אחת' : String(openClarifications(state))} />
+        )}
       </Section>
 
       {/* Tester feedback collected on individual interviewer questions. Rides in

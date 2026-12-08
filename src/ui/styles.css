@@ -704,6 +704,13 @@ button {
   fill: var(--text-muted);
 }
 
+/* Who did it, and to whom — over a cube, in the cast's hand (StoryMap.jsx, Node;
+   Ran, 8.12.2026). */
+.mp-who {
+  font-size: 9.5px;
+  fill: var(--text-muted);
+}
+
 .mp-branch-label {
   font-size: 10px;
   fill: var(--text-muted);
