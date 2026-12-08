@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { CYCLE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt } from './gateDemo.js';
+import { OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt, clockAt } from './gateDemo.js';
 
 // The animation beside the password gate (Ran, 8.12.2026): version E of the
 // entry-page canvas. The logic and the words are in gateDemo.js; this runs the
@@ -11,7 +11,16 @@ import { CYCLE, OPENING, EXCHANGES, NODES, EDGES, TRAIL, frameAt } from './gateD
 //
 // The clock runs at about 30 frames a second: the picture is drawn from `t` on
 // every frame, and nothing in it moves fast enough to need more.
+//
+// It plays three times and stops on the finished picture (Ran, 8.12.2026;
+// gateDemo.js `clockAt`). What counts is animation actually shown: while
+// something stands in front of the door (`paused`, the popup that introduces the
+// prototype) the clock waits, and so do the three times.
 const FRAME_MS = 33;
+// The longest step one frame may add to the clock. A tab left in the background
+// draws no frames, and the time it spent there is not animation anyone saw:
+// without this, coming back to the tab would find the three times already over.
+const MAX_STEP_MS = 100;
 
 // Below this the door is the form alone (styles.css hides the demo there as
 // well, for a browser that cannot be asked).
@@ -49,34 +58,39 @@ function useMedia(query, fallback) {
   return matches;
 }
 
-export default function GateDemo({ still: forcedStill = false }) {
+export default function GateDemo({ still: forcedStill = false, paused = false }) {
   const shown = useMedia(SHOWN, true);
   const reduced = useMedia(REDUCED, false);
   const still = forcedStill || reduced;
   // The clock runs only while there is something moving to see: not on a phone,
-  // where the demo is not drawn, and not for a still picture.
-  const running = shown && !still;
+  // where the demo is not drawn, not for a still picture, and not while the door
+  // is covered.
+  const running = shown && !still && !paused;
   const [t, setT] = useState(0);
   const [fit, setFit] = useState(null);
   const boxRef = useRef(null);
   const stageRef = useRef(null);
+  // How much of the animation has been shown so far. It outlives a pause, a
+  // turned tablet and a strict-mode remount: the count of three is one count.
+  const played = useRef(0);
 
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running || clockAt(played.current).done) return undefined;
     let raf = 0;
-    let start = null;
+    let prev = null;
     let last = -Infinity;
-    setT(0);
     const frame = (now) => {
-      if (start === null) start = now;
-      let elapsed = now - start;
-      if (elapsed >= CYCLE) {
-        start = now;
-        elapsed = 0;
+      if (prev !== null) played.current += Math.min(Math.max(0, now - prev), MAX_STEP_MS);
+      prev = now;
+      const clock = clockAt(played.current);
+      if (clock.done) {
+        // The last frame, and no other is asked for: the clock is off.
+        setT(clock.t);
+        return;
       }
-      if (elapsed === 0 || now - last >= FRAME_MS) {
+      if (now - last >= FRAME_MS) {
         last = now;
-        setT(elapsed);
+        setT(clock.t);
       }
       raf = requestAnimationFrame(frame);
     };

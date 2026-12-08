@@ -118,6 +118,21 @@ export const CYCLE = SCHEDULE.cycle;
 // The frame a still picture shows (reduced motion): everything has landed.
 export const STILL_T = SCHEDULE.done + 100;
 
+// THE DOOR'S ANIMATION PLAYS THREE TIMES AND STOPS (Ran, 8.12.2026). Until then
+// it looped for as long as the door stood open. The third time it does not hold,
+// fade and start over: it stays on the finished picture, the frame a still
+// picture shows, so what is left on screen is the event in order, not the noise.
+export const LOOPS = 3;
+// How much of the animation is played, in all, before it stops.
+export const PLAY_MS = (LOOPS - 1) * CYCLE + STILL_T;
+
+// Where the animation is after `played` milliseconds of it have been shown:
+// the time inside the loop to draw, and whether it has stopped for good.
+export function clockAt(played) {
+  if (played >= PLAY_MS) return { t: STILL_T, done: true };
+  return { t: Math.max(0, played) % CYCLE, done: false };
+}
+
 // Each piece of the picture: its wave, a small delay inside it (lag, ms), where
 // it lands (cx, cy) and where it starts relative to that (dx, dy, r).
 export const NODES = [

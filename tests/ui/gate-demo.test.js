@@ -9,7 +9,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
-import { SCHEDULE, CYCLE, STILL_T, PACE, OPENING, EXCHANGES, NODES, frameAt } from '../../src/ui/gateDemo.js';
+import { SCHEDULE, CYCLE, STILL_T, PACE, LOOPS, PLAY_MS, OPENING, EXCHANGES, NODES, frameAt, clockAt } from '../../src/ui/gateDemo.js';
 import GateDemo from '../../src/ui/GateDemo.jsx';
 import PasswordGate from '../../src/ui/PasswordGate.jsx';
 
@@ -66,6 +66,58 @@ describe('the entry animation’s clock', () => {
     // The picture keeps its own clock while the chat stands still.
     expect(later.scene).toBe(true);
     expect(frameAt(SCHEDULE.hideAt).scene).toBe(false);
+  });
+});
+
+// Ran, 8.12.2026: the animation stops after three times. Until then it looped
+// for as long as the door stood open.
+describe('three times, and then it stops', () => {
+  it('plays three times', () => {
+    expect(LOOPS).toBe(3);
+    expect(PLAY_MS).toBe(2 * CYCLE + STILL_T);
+  });
+
+  it('runs the first two times whole, to the fade, and starts over', () => {
+    expect(clockAt(0)).toEqual({ t: 0, done: false });
+    expect(clockAt(CYCLE - 1)).toEqual({ t: CYCLE - 1, done: false });
+    expect(clockAt(CYCLE)).toEqual({ t: 0, done: false });
+    expect(clockAt(CYCLE + 500)).toEqual({ t: 500, done: false });
+    expect(clockAt(2 * CYCLE)).toEqual({ t: 0, done: false });
+    // The picture really leaves the screen between the times.
+    expect(frameAt(clockAt(CYCLE - 1).t).scene).toBe(false);
+  });
+
+  it('stops the third time on the finished picture, before the fade, and stays there', () => {
+    expect(clockAt(PLAY_MS - 1).done).toBe(false);
+    expect(clockAt(PLAY_MS)).toEqual({ t: STILL_T, done: true });
+    expect(clockAt(PLAY_MS + 1)).toEqual({ t: STILL_T, done: true });
+    expect(clockAt(100 * CYCLE)).toEqual({ t: STILL_T, done: true });
+    // Nothing jumps as it stops: the last moving frame is the frame it stays on.
+    expect(clockAt(PLAY_MS - 1).t).toBe(STILL_T - 1);
+    expect(STILL_T).toBeLessThan(SCHEDULE.hideAt);
+  });
+
+  it('stays on the very picture reduced motion shows: everything landed, the decision lit', () => {
+    const held = frameAt(clockAt(PLAY_MS).t);
+    expect(held).toEqual(frameAt(0, { still: true }));
+    expect(held.scene).toBe(true);
+    expect(held.picture.caption.after).toBe('1.00');
+  });
+
+  it('never hands the frame a time outside the loop', () => {
+    for (let played = -50; played <= PLAY_MS + CYCLE; played += 137) {
+      const { t } = clockAt(played);
+      expect(t).toBeGreaterThanOrEqual(0);
+      expect(t).toBeLessThan(CYCLE);
+    }
+  });
+
+  // The count is of animation shown. The popup that introduces the prototype
+  // covers the door, and a tab in the background draws nothing.
+  it('waits while the door is covered, and does not count time nobody saw', () => {
+    const src = readFileSync(new URL('../../src/ui/GateDemo.jsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/const running = shown && !still && !paused;/);
+    expect(src).toMatch(/Math\.min\(Math\.max\(0, now - prev\), MAX_STEP_MS\)/);
   });
 });
 
