@@ -102,4 +102,4 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the regi
 }
 `;
 
-exports[`prompt fingerprints (engine/pack split must not move a byte) > the shape of a fresh StateDocument (key order reaches the prompt) 1`] = `"1424:0469c47d986be879"`;
+exports[`prompt fingerprints (engine/pack split must not move a byte) > the shape of a fresh StateDocument (key order reaches the prompt) 1`] = `"1440:416899e9b6f7b694"`;

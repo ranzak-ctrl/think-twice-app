@@ -115,14 +115,29 @@ describe('the registrar hands the interviewer a question, and the code makes it 
     expect(t2.nextState.meta.registrarAsk).toBeNull();
   });
 
-  it('a failed call on a commanded turn asked nothing for anyone, and counts the way any failed turn counts', async () => {
+  // A failed call is a lost turn (session.js, 8.12.2026): nothing was asked for
+  // anyone and nothing counts — not for the plain turn, not for the commanded one
+  // — and the registrar's question goes back into its queue for the next turn.
+  it('a failed call on a commanded turn is a lost turn: nothing counts, and the question goes back into the queue', async () => {
     const plain = scripted({ registrar: [{}], turns: [{ fail: true }] });
-    const commanded = scripted({ registrar: [{ clarifications: [ORDER] }], turns: [{ fail: true }] });
+    const commanded = scripted({ registrar: [{ clarifications: [ORDER] }], turns: [{ fail: true }, { message: 'מתי?', evaluation: { slots: {} } }] });
     const a = await plain.e.runTurn(plain.e.createState(), [], 'א');
     const b = await commanded.e.runTurn(commanded.e.createState(), [], 'א');
-    expect(b.nextState.meta.saturationCount).toBe(a.nextState.meta.saturationCount);
-    expect(b.nextState.meta.questionCount).toBe(a.nextState.meta.questionCount);
+    expect(a.lost).toBe(true);
+    expect(b.lost).toBe(true);
+    expect(a.nextState.meta.questionCount).toBe(0);
+    expect(a.nextState.meta.saturationCount).toBe(0);
+    expect(b.nextState.meta.questionCount).toBe(0);
+    expect(b.nextState.meta.saturationCount).toBe(0);
+    expect(b.nextState.meta.registrarAsk).toBeNull();
+    expect(b.nextState.meta.registrarAskStreak).toBe(0);
     expect(b.nextState.clarifications.shout_when.askedTurn).toBeNull();
+    // The next turn asks it, as if the lost one had not happened.
+    const c = await commanded.e.runTurn(b.nextState, [{ role: 'user', content: 'א' }, { role: 'notice', content: 'שגיאה' }], 'ב');
+    expect(c.lost).toBeUndefined();
+    expect(c.nextState.meta.registrarAsk).toEqual(ORDER);
+    expect(c.nextState.clarifications.shout_when.askedTurn).toBe(2);
+    expect(c.nextState.meta.questionCount).toBe(1);
   });
 
   // The one Router-visible effect of the channel, and its bound (router-guard,

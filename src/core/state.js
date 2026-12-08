@@ -139,6 +139,11 @@ export function createState(pack = DEFAULT_PACK) {
       // session.js on a registrar pass that succeeded; the Router never reads it.
       // A file saved before it existed has none, and is read as "all but this turn".
       recordedThroughTurn: 0,
+      // The index of the turn the interviewer's call was lost on (session.js,
+      // 8.12.2026), or null. The same words sent again are that turn once more,
+      // and the registrar, whose record already holds them, is not asked to read
+      // them twice. Cleared by any turn that goes through. The Router never reads it.
+      lostTurn: null,
       // The registrar's question the interviewer was ordered to ask THIS turn
       // (Ran, 8.12.2026): { id, question, about } for one turn, then set again or
       // cleared by session.js — or null. Rendered into the interviewer's turn

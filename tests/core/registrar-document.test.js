@@ -229,7 +229,7 @@ describe('the turn loop hands the registrar the document, and the interviewer th
     expect(registrarRequests()).toHaveLength(2);
     // The same request, with nothing added: no nudge, no trace of the first reply.
     expect(registrarRequests()[1].messages).toEqual(registrarRequests()[0].messages);
-    expect(r.registrar).toEqual({ ran: true, error: null, added: 1, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 2, kept: 1, keys: null });
+    expect(r.registrar).toEqual({ ran: true, error: null, added: 1, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 2, kept: 1, keys: null, held: false });
     expect(r.registrarFailure).toBeNull();
     expect(r.nextState.eventRecord.beats.left.text).toBe('עזבת באמצע המשמרת');
     expect(r.nextState.meta.recordedThroughTurn).toBe(1);

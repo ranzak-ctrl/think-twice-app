@@ -267,14 +267,31 @@ export function buildBoardPrompt({ state, prompts, pack = DEFAULT_PACK }) {
     .join('\n\n---\n\n');
 }
 
+// What the interviewer reads of the conversation: the last LAST_K_TURNS things
+// said, from the first of the person's turns among them. Two kinds of entry in the
+// shell's history are not things said and never reach the model:
+//   · a `notice` — what the shell shows the person when a turn is lost (session.js):
+//     a technical line, not the interviewer's, and the model would read it as its
+//     own words;
+//   · anything without a speaker or without text.
+// After a lost turn the person has spoken twice with no question between — the
+// unanswered answer and what they wrote next, or the same words sent again. Two
+// turns of one speaker in a row are joined into one, so the request is the shape
+// the conversation would have had, and the model reads both as one answer.
 export function formatHistory(history) {
-  const recent = history.slice(-LAST_K_TURNS);
+  const said = (history ?? []).filter(
+    (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
+  );
+  const recent = said.slice(-LAST_K_TURNS);
   const firstUserIdx = recent.findIndex((m) => m.role === 'user');
   if (firstUserIdx === -1) return [];
-  return recent.slice(firstUserIdx).map((m) => ({
-    role: m.role,
-    content: m.content,
-  }));
+  const out = [];
+  for (const m of recent.slice(firstUserIdx)) {
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.content = `${last.content}\n\n${m.content}`;
+    else out.push({ role: m.role, content: m.content });
+  }
+  return out;
 }
 
 // ── WHAT THE REGISTRAR READS: A DOCUMENT, NOT A CONVERSATION ──

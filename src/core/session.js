@@ -120,8 +120,12 @@ function requireDeps(deps, who) {
 
 // Process a single user message against (state, history).
 // Returns { nextState, reply, decision, failure, registrar, registrarFailure,
-// failedReplies, model }, plus `unauthorized` on a locked door; the safety stop and
-// the locked door return no registrar fields. The caller owns the history array.
+// failedReplies, model }, plus `unauthorized` on a locked door and `lost` on a
+// turn the interviewer's call did not survive (then `reply` is a notice for the
+// person, not an interviewer line, and nothing the Router reads has moved); the
+// safety stop and the locked door return no registrar fields. The caller owns the
+// history array, and keeps a notice out of what the model reads by its role
+// (`notice`, formatHistory).
 // `failedReplies` is the one field here that holds interview content outside the
 // state and the reply: the text of model replies that could not be used, for the
 // readable export of guide mode and nothing else (registrar.js, model.js).
@@ -178,15 +182,28 @@ export async function runTurn(state, history, userText, deps) {
   // document, in one message — every turn the record does not hold yet, which is
   // this turn alone unless an earlier pass failed (buildRegistrarMessages).
   const reading = buildRegistrarMessages(currentHistory, state.meta.recordedThroughTurn);
-  const registrar = await runRegistrar({
-    state,
-    stage,
-    messages: reading.messages,
-    systemPrompt: buildRegistrarPrompt({ state, prompts, pack }),
-    completeImpl: complete,
-    turn,
-    pack,
-  });
+  const registrarPrompt = buildRegistrarPrompt({ state, prompts, pack });
+  // The same words sent again after a lost turn (the shell's "נסה שוב"): the
+  // registrar read them the first time and its record holds them, so it is not
+  // asked to read them twice — a second reading costs a call and invites the same
+  // beat under a fresh id (router-guard, 8.12.2026). The marker is the lost
+  // turn's index (meta.lostTurn), written by the lost branch below and cleared by
+  // any turn that goes through; new words typed after a lost turn are the next
+  // turn, and are read as usual. Only while the record holds this turn: a
+  // registrar that failed on the lost turn reads it now.
+  const configured = Boolean(registrarPrompt) && reading.messages.length > 0;
+  const held = configured && state.meta.lostTurn === turn && (state.meta.recordedThroughTurn ?? -1) >= turn;
+  const registrar = held
+    ? { state, error: null, usage: null, calls: 0, attempts: 0, failure: null, notice: null, failedReplies: [] }
+    : await runRegistrar({
+        state,
+        stage,
+        messages: reading.messages,
+        systemPrompt: registrarPrompt,
+        completeImpl: complete,
+        turn,
+        pack,
+      });
   usage = addUsage(usage, registrar.usage, registrar.calls);
   const registrarRan = registrar.error !== 'not_configured';
   // ── How many of the person's turns the record holds, after this pass ──
@@ -253,6 +270,9 @@ export async function runTurn(state, history, userText, deps) {
     attempts: registrarRan ? registrar.attempts : 0,
     // How many unusable replies of this pass are kept for the readable export.
     kept: failedReplies.length,
+    // True when the record already held this turn (the same words sent again
+    // after a lost turn) and the registrar was not called.
+    held,
     // A report that was read, and carried keys the record does not have:
     // { folded: [names from registrar.js's closed list], other: a count }.
     keys: registrar.notice ? { folded: registrar.notice.folded, other: registrar.notice.other } : null,
@@ -266,6 +286,14 @@ export async function runTurn(state, history, userText, deps) {
     // still returns the joined text for anything that wants one string.
     systemPrompt: buildSystemPromptParts({ stage, state: probeState, prompts, pack }),
     messages,
+    // Every turn ends in one question (turn-lint), and the adapter sends a reply
+    // without one back once — except in the stage that decides, where the
+    // interview may end on this very reply (SESSION_COMPLETE returns the
+    // interviewer's own words). A closing stage is not exempt: it ends on its
+    // summary call, never on a turn reply, so its turns need a question like any
+    // other's (router-guard, 8.12.2026). The adapter does not know the pack; the
+    // loop does.
+    requireQuestion: !hasComponent(stageAt(pack, stage), 'decision'),
   });
   usage = addUsage(usage, result.usage);
   for (const r of result.rawReplies ?? []) failedReplies.push({ mode: 'turn', stage, turn, ...r });
@@ -280,6 +308,48 @@ export async function runTurn(state, history, userText, deps) {
       reply: result.message,
       unauthorized: true,
       decision: null,
+    };
+  }
+
+  // ── A LOST TURN IS NOT A TURN (8.12.2026) ──
+  // The interviewer's call came back with nothing usable — the network, the
+  // proxy, a refusal, a reply cut at its ceiling, or three replies that did not
+  // parse and could not be read as a plain question (model.js). Nothing was asked,
+  // and nothing was scored: the evaluator never read the person's words, so this
+  // turn is no evidence about the stage. Until now it counted as a question asked
+  // and as a turn without new information, which is how two outages in a row at a
+  // nearly covered stage could move the interview on by themselves — a routing
+  // decision made on noise. So nothing in the Router's view moves: not the
+  // question count, not the saturation count, not the signals, not the
+  // deviation still waiting to be corrected. What the registrar wrote before the
+  // call stays — it read the person's words and recorded them — and so does its
+  // bookkeeping, with the turn's index as the mark of a lost turn, so that the
+  // same words sent again are not read twice (`held`, above); the question it
+  // commanded goes back into its queue, and the streak stands where it stood
+  // (whether or not this turn was commanded: a streak zeroed by an outage would
+  // let the registrar command a third turn in a row — router-guard, 8.12.2026).
+  // The shell shows the person a notice with a way to send the same words again,
+  // not an interviewer line, and the model never sees the notice (formatHistory).
+  // Ran, 24.10.2026: "ראיון תמיד אפשר לתקן ולהחזיר למסלול."
+  if (!result.ok) {
+    let lostState = {
+      ...probeState,
+      meta: { ...probeState.meta, usage, registrarAsk: null, registrarAskStreak: streak, lostTurn: turn },
+    };
+    if (commanded) {
+      const prev = lostState.clarifications?.[commanded.id];
+      if (prev) lostState = { ...lostState, clarifications: { ...lostState.clarifications, [commanded.id]: { ...prev, askedTurn: null } } };
+    }
+    return {
+      nextState: lostState,
+      reply: result.message ?? PARSE_FALLBACK,
+      lost: true,
+      decision: null,
+      failure: result.failure ?? null,
+      registrar: registrarRun,
+      registrarFailure: registrar.failure ?? null,
+      failedReplies,
+      model: result.model ?? null,
     };
   }
 
@@ -433,24 +503,29 @@ export async function runTurn(state, history, userText, deps) {
   // Counters + per-turn signals. Saturation tracks real coverage progress, not the
   // model's "new_info" self-report (which over-reports — Ran, live testing: saturation
   // stuck at 0). A turn that raised no current-stage slot counts toward saturation —
-  // the stage's own slots, as the pack lists them, and nothing else. Except a turn
-  // the registrar commanded (header) and the interviewer actually took: it asked
-  // about the story, not the stage, so bringing the stage nothing new is no sign the
-  // stage is exhausted. A failed call on a commanded turn asked nothing for anyone,
-  // and counts the way any failed turn counts. The freeze is bounded by the streak
-  // cap (at most two of every three turns), and the question count still grows, so
-  // the load guard is untouched: the registrar can delay a saturation, never hasten
-  // one (router-guard, 8.12.2026; the exception is written into the protocol).
+  // the stage's own slots, as the pack lists them, and nothing else. Two turns do
+  // not count, because neither is evidence that the stage is exhausted:
+  //   · a turn the registrar commanded (header) — it asked about the story, not the
+  //     stage, so bringing the stage nothing new says nothing about the stage. The
+  //     freeze is bounded by the streak cap (at most two of every three turns), and
+  //     the question count still grows, so the load guard is untouched: the
+  //     registrar can delay a saturation, never hasten one (router-guard,
+  //     8.12.2026; the exception is written into the protocol);
+  //   · a SALVAGED turn (model.js) — the model's reply was a plain question with no
+  //     evaluation around it, so a question was asked (the load guard counts it)
+  //     but nothing was scored. The rule under both: saturation counts only turns
+  //     the evaluator scored. A failed call returned above and counts nothing.
   const beforeCov = state.coverage[currentKey] ?? {};
   const afterCov = nextState.coverage[currentKey] ?? {};
   const newInfo = currentSlots.some((k) => slotLevel(afterCov[k]) > slotLevel(beforeCov[k]));
-  const registrarsTurn = !!commanded && result.ok;
+  const registrarsTurn = !!commanded;
+  const scored = !result.salvaged;
   nextState = {
     ...nextState,
     meta: {
       ...nextState.meta,
       questionCount: nextState.meta.questionCount + 1,
-      saturationCount: newInfo ? 0 : registrarsTurn ? nextState.meta.saturationCount : nextState.meta.saturationCount + 1,
+      saturationCount: newInfo ? 0 : registrarsTurn || !scored ? nextState.meta.saturationCount : nextState.meta.saturationCount + 1,
       mergeAttempt: ev.mergeAttempt ?? null,
       signals: {
         overflow: !!ev.flagOverflow,
@@ -701,7 +776,8 @@ export async function runTurn(state, history, userText, deps) {
     };
   }
 
-  nextState = { ...nextState, meta: { ...nextState.meta, usage } };
+  // A turn that went through clears the mark of a lost one (`held`, above).
+  nextState = { ...nextState, meta: { ...nextState.meta, usage, lostTurn: null } };
   // `failure` is technical metadata for the error report (null on a good turn).
   // The adapter builds it and carries no interview content in it — see
   // describeUpstream in model.js and principle 6.

@@ -23,6 +23,17 @@ describe('formatTranscript', () => {
   it('skips malformed entries', () => {
     expect(formatTranscript([{ role: 'user' }, null])).toBe('');
   });
+
+  it('leaves out the shell’s notice of a lost turn: it is not a line the interviewee said', () => {
+    const out = formatTranscript([
+      { role: 'assistant', content: 'מה קרה?' },
+      { role: 'user', content: 'משהו קרה' },
+      { role: 'notice', content: 'בעיית תקשורת. בדוק חיבור לאינטרנט.', kind: 'network' },
+      { role: 'user', content: 'משהו קרה' },
+    ]);
+    expect(out).not.toContain('בעיית תקשורת');
+    expect(out).toBe('מראיין: מה קרה?\nמרואיין: משהו קרה\nמרואיין: משהו קרה');
+  });
 });
 
 describe('parseJudgeScores', () => {

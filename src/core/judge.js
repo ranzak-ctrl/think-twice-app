@@ -24,10 +24,12 @@ export function buildJudgePrompt(prompts) {
   return rubricOf(prompts);
 }
 
-// Render a {role, content}[] history as a labelled Hebrew transcript.
+// Render a {role, content}[] history as a labelled Hebrew transcript. The two
+// speakers only: the shell's notice of a lost turn (role `notice`, 8.12.2026) is
+// not a line anyone said.
 export function formatTranscript(history) {
   return (history ?? [])
-    .filter((m) => m && typeof m.content === 'string')
+    .filter((m) => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant'))
     .map((m) => `${m.role === 'assistant' ? 'מראיין' : 'מרואיין'}: ${m.content}`)
     .join('\n');
 }

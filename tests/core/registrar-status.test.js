@@ -30,13 +30,13 @@ function turnWith(registrarReply) {
 describe('each turn says what the registrar did', () => {
   it('ran, and how many new things it recorded', async () => {
     const r = await turnWith({ ok: true, raw: RECORD, usage: {} });
-    expect(r.registrar).toEqual({ ran: true, error: null, added: 3, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null });
+    expect(r.registrar).toEqual({ ran: true, error: null, added: 3, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null, held: false });
     expect(r.registrarFailure).toBeNull();
   });
 
   it('ran and had nothing to add — not a failure', async () => {
     const r = await turnWith({ ok: true, raw: '{}', usage: {} });
-    expect(r.registrar).toEqual({ ran: true, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null });
+    expect(r.registrar).toEqual({ ran: true, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 1, kept: 0, keys: null, held: false });
     expect(r.registrarFailure).toBeNull();
   });
 
@@ -82,7 +82,7 @@ describe('the edges of it', () => {
     const complete = async () => REPLY;
     const interview = createEngine({ pack: four, prompts: { ...fourPrompts, registrar: null }, complete });
     const r = await interview.runTurn(interview.createState(), [], SAID);
-    expect(r.registrar).toEqual({ ran: false, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 0, kept: 0, keys: null });
+    expect(r.registrar).toEqual({ ran: false, error: null, added: 0, behind: 0, dropped: 0, caughtUp: 0, skipped: 0, attempts: 0, kept: 0, keys: null, held: false });
   });
 
   it('a safety stop returns no registrar fields, and neither field enters the state', async () => {
