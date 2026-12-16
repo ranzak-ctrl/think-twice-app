@@ -23,7 +23,7 @@ import { countSelfOther } from './kpi.js';
 // references are real, where the cast is gated, which stage decides, where
 // intensity is measured — it asks the pack. Until 10.10.2026 it was written for
 // Think Twice's seven stages (plan, phase 1 slice 3).
-import { stageAt, stageWith, hasComponent, slotIds, parseSlotRef, castOf, intensityKey, mapSource } from './pack.js';
+import { stageAt, stageWith, hasComponent, slotIds, parseSlotRef, castOf, intensityKey, mapSource, CODE_OWNED_SLOTS } from './pack.js';
 import {
   appendDecisionLog,
   recordGapObservation,
@@ -402,6 +402,10 @@ export async function runTurn(state, history, userText, deps) {
     requireQuestion: !hasComponent(stageAt(pack, stage), 'decision'),
     // And the adapter sends a reply that asks it in the same words back once.
     ...(typeof returnTo === 'string' ? { notSameAs: returnTo } : {}),
+    // And one that asks, word for word, a question it already asked in this
+    // interview (16.12.2026). What the interviewer said is in the history; nothing
+    // is kept for this, and the Router never reads it.
+    askedBefore: currentHistory.filter((m) => m.role === 'assistant').map((m) => m.content),
     // The person asked something: the reply answers it before its own question,
     // and the adapter sends a bare one back once (Ran, 16.12.2026).
     ...(asksBack(userText) ? { answerFirst: true } : {}),
@@ -486,7 +490,8 @@ export async function runTurn(state, history, userText, deps) {
   let nextState = { ...probeState };
   const ev = result.evaluation ?? {};
 
-  // Slot updates. Bare slot names → the current stage (set as reported). Cross-stage
+  // Slot updates. Bare slot names → the current stage (set as reported, except a 0
+  // over a slot already touched: below). Cross-stage
   // keys ("stageN.slot", N a stage of this pack) let the model capture info that
   // belongs to a later stage as it surfaces — pre-seeded to level 1 only; the owning
   // stage still explores it to 2 (Ran, 21.6). A slot the stage does not have is
@@ -496,18 +501,38 @@ export async function runTurn(state, history, userText, deps) {
   // the saturation count (router-guard F4, 10.10.2026).
   const currentKey = stageAt(pack, stage).key;
   const currentSlots = slotIds(stageAt(pack, stage));
+  const castRef = castOf(pack);
   if (ev.slots && Object.keys(ev.slots).length) {
     let coverage = nextState.coverage;
     for (const [rawKey, value] of Object.entries(ev.slots)) {
       const ref = parseSlotRef(pack, rawKey);
       const stageKey = ref ? ref.key : currentKey;
       const slot = ref ? ref.slot : rawKey;
+      if (CODE_OWNED_SLOTS.has(slot)) continue; // the code's to write, never the model's
       if (stageKey === currentKey) {
         if (!currentSlots.includes(slot)) continue; // unknown slot — ignore
+        // The scale is 0 · 1 · 2 · U (evaluator.md); anything else — null, "2", 3 —
+        // is not a score, and is ignored rather than written over one (router-
+        // guard, 16.12.2026).
+        if (!(value === 0 || value === 1 || value === 2 || value === 'U')) continue;
+        // 0 is "not touched" (evaluator.md), and a slot once touched stays touched:
+        // a 0 over a 1, a 2 or a U is a slot the model did not touch THIS turn, not
+        // a step back. Written as reported, it wiped a stage's progress (16.12.2026,
+        // a whole live interview: stage 2 went from 1·1·1·0 to 0·0·0·0 on one turn,
+        // and stage 3 likewise), so the stage closed on its load guard. A slot that
+        // goes down on new information still can: from 2 to 1. Not the cast's slot
+        // while nobody is on the map: there the model's number stands as reported,
+        // 0 included — the open exception of questions-for-natali §15 (below),
+        // which this rule does not decide (router-guard, 16.12.2026).
+        const castOpen = castRef && stageKey === castRef.key && slot === castRef.slot && !Object.keys(nextState.actorMap ?? {}).length;
+        if (value === 0 && !castOpen && (coverage[stageKey]?.[slot] ?? 0) !== 0) continue;
         coverage = { ...coverage, [stageKey]: { ...coverage[stageKey], [slot]: value } };
       } else {
         const stageSlots = coverage[stageKey];
         if (!stageSlots || !(slot in stageSlots)) continue; // unknown slot — ignore
+        // 'U' is a final value, and Math.max('U', 1) is NaN — which a saved file
+        // carries as null, read as an untouched slot (router-guard, 16.12.2026).
+        if (stageSlots[slot] === 'U') continue;
         if (typeof value !== 'number' || value < 1) continue; // ignore 0 / 'U' / junk
         coverage = {
           ...coverage,
@@ -598,7 +623,9 @@ export async function runTurn(state, history, userText, deps) {
   // standing over the cast, even over what the registrar derived this very turn
   // (router-guard F5a, 10.10.2026). CLAUDE.md: "לא מהמספר שהמודל מדווח".
   // An EMPTY cast is the one exception, and it is open: the model's number stands
-  // until someone is on the map — questions-for-natali §15.
+  // until someone is on the map — questions-for-natali §15. As reported, 0 included:
+  // the slot loop's "a 0 never takes back a touched slot" (16.12.2026) leaves this
+  // slot out while the map is empty.
   if (cast && Object.keys(nextState.actorMap ?? {}).length) {
     nextState = {
       ...nextState,
@@ -804,13 +831,17 @@ export async function runTurn(state, history, userText, deps) {
       if (nextState.meta.sessionComplete) {
         // The closing stage: its summary is the last thing said before the end screen.
         reply = summary;
+        // A summary used as it came, off its shape (it asked something) — on record.
+        transitionFailure = summaryResult.failure ?? null;
       } else {
         // currentHistory ends on the person's own answer, so the opener's messages
         // need no appended turn; the summary it follows rides in its prompt.
         const opener = await completeStageOpener(nextState, currentHistory, { after: summary }, deps);
         if (opener.aborted) return calledOff(state);
         usage = addUsage(usage, opener.usage);
-        transitionFailure = opener.failure ?? null;
+        // The opener's failure first; else the summary's, when it was used off its
+        // shape (router-guard, 16.12.2026: dropped until then). Technical only.
+        transitionFailure = opener.failure ?? summaryResult.failure ?? null;
         reply = `${summary}\n\n${opener.message}`;
       }
     } else {

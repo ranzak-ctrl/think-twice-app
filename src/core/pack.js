@@ -52,6 +52,11 @@ export const MAP_KINDS = new Set(['fact', 'thought', 'feeling', 'action', 'plan'
 // The decision component reads these slots by name — they are the engine's, not
 // the pack's, for as long as the component is written against them.
 export const DECISION_SLOTS = ['goal', 'board_presented', 'sharp_decision', 'package_test'];
+// Of those, the one the code writes and the model never does (principle 1): the
+// board was presented when the code presented it (session.js, SHOW_BOARD). A
+// model's report of it is ignored — before 16.12.2026 a non-zero one, sent before
+// the board was shown, kept SHOW_BOARD from ever firing (router-guard).
+export const CODE_OWNED_SLOTS = new Set(['board_presented']);
 
 // The load guard is the anti-deadlock backstop: the one guarantee that a stage
 // can end when saturation never fires. A pack chooses its value; this bound only
@@ -362,6 +367,12 @@ export function validatePack(pack) {
       if (c.type === 'decision') {
         for (const s of DECISION_SLOTS) if (!ids.includes(s)) err(`${where}: the decision component needs slot "${s}"`);
       }
+    }
+    // A slot only the code writes (CODE_OWNED_SLOTS) belongs to the decision stage:
+    // anywhere else the model could never fill it, and the stage could leave only on
+    // its load guard (router-guard, 16.12.2026).
+    if (!hasComponent(stage, 'decision')) {
+      for (const id of ids) if (CODE_OWNED_SLOTS.has(id)) err(`${where}: slot "${id}" is the code's to write, and belongs to the decision stage only`);
     }
     // The decision stage routes by its own rules (board, sharpness, close) and the
     // Router returns before it reads the cast, so a cast gate there would never

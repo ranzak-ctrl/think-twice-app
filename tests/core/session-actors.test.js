@@ -68,6 +68,15 @@ describe('session — actor map → derived actors score', () => {
     expect(nextState.actorMap).toEqual({});
   });
 
+  // Since 16.12.2026 a reported 0 never takes back a touched slot — except this one
+  // while nobody is on the map: the open exception says the model's number stands,
+  // and that rule does not decide it (router-guard, 16.12.2026; §15).
+  it('while the cast is empty, the reported number stands as reported — a later 0 too', async () => {
+    const first = (await runWithEval({ slots: { actors: 2 } })).nextState;
+    expect((await runWithEval({ slots: { actors: 0 } }, first)).nextState.coverage.stage1.actors).toBe(0);
+    expect((await runWithEval({ slots: { actors: 1 } }, first)).nextState.coverage.stage1.actors).toBe(1);
+  });
+
   // router-guard F5a, 10.10.2026: a turn with no actor_map used to leave the
   // model's number standing over a cast already on record.
   it('derives from the cast on record on a turn that reports no map', async () => {

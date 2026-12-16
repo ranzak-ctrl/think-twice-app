@@ -60,6 +60,8 @@ describe('validatePack refuses what the engine cannot run', () => {
   it('a stage with no slots', () => fails((p) => { p.stages[3].slots = []; }, 'at least one slot'));
   it('a dependency on a later stage', () => fails((p) => { p.stages[1].requires = ['stage5']; }, 'earlier stage'));
   it('a dependency on no stage', () => fails((p) => { p.stages[4].requires = ['stage99']; }, 'unknown stage'));
+  // router-guard, 16.12.2026: the code alone writes board_presented.
+  it('a code-owned slot outside the decision stage', () => fails((p) => { p.stages[1].slots.push({ id: 'board_presented' }); }, 'is the code\'s to write'));
   it('a component outside the catalog', () => fails((p) => { p.stages[0].components.push({ type: 'askTheModel' }); }, 'unknown component'));
   it('castClarity on a slot the stage lacks', () => fails((p) => { p.stages[0].components[0].slot = 'cast'; }, 'castClarity.slot'));
   it('a decision stage missing its slots', () => fails((p) => { p.stages[6].slots.pop(); }, 'package_test'));
