@@ -237,7 +237,7 @@ function RegistrarStatus({ run }) {
   return <div style={{ ...style, color: '#2e7d4f' }}>{notes.join(' · ')}</div>;
 }
 
-export default function GuidePanel({ state, pack, account, lastRegistrar = null, width = 320, notes = [], revisions = [], onClose, onExportPlain }) {
+export default function GuidePanel({ state, pack, account, lastRegistrar = null, lastContinued = false, width = 320, notes = [], revisions = [], onClose, onExportPlain }) {
   const modelId = chooseModel();
   const { coverage, meta } = state;
   const eventText = account(state);
@@ -300,6 +300,10 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
             interviewer was made to ask in its name, and how many of its
             questions still wait. A tester's view; the person is told nothing. */}
         {meta.registrarAsk?.question && <Row label="הרשם שאל" value={`${meta.registrarAsk.question} (${clarificationKindText(meta.registrarAsk.about)})`} />}
+        {/* The last message continued the answer before the last question
+            (src/core/continuation.js): the interviewer was told to take it in and
+            return to its question. */}
+        {lastContinued && <Row label="המשך לתשובה" value="ההודעה האחרונה המשיכה את התשובה הקודמת" />}
         {openClarifications(state) > 0 && (
           <Row label="שאלות פתוחות של הרשם" value={openClarifications(state) === 1 ? 'אחת' : String(openClarifications(state))} />
         )}

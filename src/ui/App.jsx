@@ -28,6 +28,11 @@ import { APP_VERSION } from '../adapters/appVersion.js';
 import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
 import { withoutTrailingNotice, retryTarget } from './lostTurn.js';
+import { createGatherer, pendingTurn } from './gather.js';
+
+// The notice under messages that never reached the interviewer (a file saved
+// while they waited to go). Interface copy: the model never reads it.
+const UNSENT_NOTICE = 'ההודעה האחרונה שלך עוד לא נשלחה למראיין.';
 import { textFor, WITHHELD } from '../core/intake.js';
 
 // Why an export was not loaded — said plainly to whoever chose the file.
@@ -137,6 +142,9 @@ export default function App({ onUnauthorized }) {
   // What the registrar did on the last turn — ran, failed, how many things it
   // recorded — shown in guide mode. Counts only, like the failures.
   const [lastRegistrar, setLastRegistrar] = useState(null);
+  // Whether the last turn's message continued the answer before the last question
+  // (src/core/continuation.js), for guide mode.
+  const [lastContinued, setLastContinued] = useState(false);
   // The text of model replies that could not be used — a registrar reply that was
   // not a report, a turn that did not parse (fix plan א7, 8.12.2026). THIS IS
   // INTERVIEW CONTENT, unlike the failures above: it stays in the tab's memory
@@ -296,13 +304,31 @@ export default function App({ onUnauthorized }) {
   // person just wrote and for the same message sent again after a lost turn.
   // `base` is the history BEFORE the person's message; the message itself is
   // already on screen when this runs.
+  // `signal` and `seq` come from the gatherer (below): a turn that a newer message
+  // called off returns into nothing — its state, its reply, its failures, all
+  // dropped (gather.js).
   const converse = useCallback(
-    async (base, text) => {
+    async (base, text, { signal, seq } = {}) => {
+      const current = () => seq === undefined || gatherer.isCurrent(seq);
       setLoading(true);
       try {
-        const { nextState, reply, unauthorized, lost, failure, registrar, registrarFailure, failedReplies: unusable, model } =
-          await interview.runTurn(state, base, text);
+        const {
+          nextState,
+          reply,
+          unauthorized,
+          lost,
+          failure,
+          registrar,
+          registrarFailure,
+          continuation,
+          continuationFailure,
+          failedReplies: unusable,
+          model,
+        } = await interview.runTurn(state, base, text, { signal });
+        if (!current()) return;
+        if (seq !== undefined) gatherer.settled(seq);
         setState(nextState);
+        setLastContinued(Boolean(continuation));
         if (unusable?.length) {
           const at = new Date().toISOString();
           setFailedReplies((kept) =>
@@ -320,13 +346,21 @@ export default function App({ onUnauthorized }) {
         // A registrar failure never costs the person their turn, so it is not the
         // turn's `failure` — but it goes into the error report all the same.
         if (registrarFailure) recordFailure(registrarFailure, nextState);
+        // Likewise the check for a continued answer: it never costs the turn.
+        if (continuationFailure) recordFailure(continuationFailure, nextState);
         if (failure) recordFailure(failure, nextState);
         if (unauthorized) {
           // A locked door, not a failed turn. Take the person's message back out
           // of the transcript (and the notice under it, if this was a retry) so
           // they can send it again once they are through, rather than leaving it
           // answered by an error.
-          setHistory((h) => withoutTrailingNotice(h).slice(0, -1));
+          // Every message of the run: a batch went out as one turn, and comes back as one.
+          setHistory((h) => {
+            const kept = withoutTrailingNotice(h);
+            let end = kept.length;
+            while (end > 0 && kept[end - 1].role === 'user') end -= 1;
+            return kept.slice(0, end);
+          });
           onUnauthorized?.();
           return;
         }
@@ -341,11 +375,42 @@ export default function App({ onUnauthorized }) {
         }
         setHistory((h) => [...withoutTrailingNotice(h), { role: 'assistant', content: reply, at: Date.now() }]);
       } finally {
-        setLoading(false);
+        if (current()) setLoading(false);
       }
     },
     [state, onUnauthorized, recordFailure]
   );
+
+  // ── AN ANSWER IN MORE THAN ONE MESSAGE (gather.js; Ran, 16.12.2026) ──
+  // A message waits GATHER_MS after the person's last send or keystroke, and
+  // every message sent in between goes with it. A message sent while the model
+  // works calls that turn off and goes with the ones before it. The gatherer runs
+  // from a timer, so it reads the newest history and the newest converse.
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const endRef = useRef(end);
+  endRef.current = end;
+  const converseRef = useRef(converse);
+  converseRef.current = converse;
+  const gatherer = useMemo(
+    () =>
+      createGatherer({
+        pending: () => pendingTurn(historyRef.current),
+        run: (turn, opts) => converseRef.current(turn.before, turn.text, opts),
+        onCallOff: () => setLoading(false),
+        ended: () => Boolean(endRef.current),
+      }),
+    []
+  );
+
+  // A keystroke in the composer.
+  const handleTyping = useCallback(() => gatherer.typed(), [gatherer]);
+
+  // Nothing waits past the interview it was written in, nor past its end screen.
+  useEffect(() => () => gatherer.cancel(), [gatherer]);
+  useEffect(() => {
+    if (end) gatherer.cancel();
+  }, [end, gatherer]);
 
   // One intake answer (Intake.jsx; src/core/intake.js). The engine checks it for
   // acute distress before anything else reads it; on a stop the transcript holds
@@ -401,23 +466,36 @@ export default function App({ onUnauthorized }) {
   );
 
   const handleUserMessage = useCallback(
-    async (text) => {
-      if (loading) return;
-      setHistory((h) => [...h, { role: 'user', content: text, at: Date.now() }]);
-      await converse(history, text);
+    (text) => {
+      if (endRef.current) return;
+      const message = { role: 'user', content: text, at: Date.now() };
+      const before = historyRef.current;
+      historyRef.current = [...before, message];
+      setHistory((h) => [...h, message]);
+      // Sent while the model works: that turn is called off, and this message goes
+      // with the ones before it, after the pause. Never held: a run in acute
+      // distress — this message with the ones waiting before it, so a phrase split
+      // across two is caught — goes now, and the turn's safety check stops the
+      // interview.
+      const run = [];
+      for (let i = before.length - 1; i >= 0 && before[i].role !== 'assistant'; i -= 1) {
+        if (before[i].role === 'user') run.unshift(before[i].content);
+      }
+      run.push(text);
+      gatherer.sent({ urgent: interview.acuteDistress(run.join('\n')) ? { before, text } : null });
     },
-    [history, loading, converse]
+    [gatherer]
   );
 
   // "נסה שוב" on the notice of a lost turn: the person's last message, sent again
   // with the history it was first sent with. Nothing is retyped and nothing is
   // duplicated on screen.
-  const handleRetry = useCallback(async () => {
+  const handleRetry = useCallback(() => {
     if (loading) return;
     const target = retryTarget(history);
     if (!target) return;
-    await converse(target.before, target.text);
-  }, [history, loading, converse]);
+    gatherer.retry(target);
+  }, [history, loading, gatherer]);
 
   const download = (href, filename) => {
     const a = document.createElement('a');
@@ -587,6 +665,9 @@ export default function App({ onUnauthorized }) {
   const closeEnd = () => {
     if (end?.reason === 'complete') setEndDismissed(true);
     setEnd(null);
+    // Messages that were waiting when the end screen opened go on their way now
+    // (router-guard, 16.12.2026): they are on screen, and nothing else would send them.
+    gatherer.resume();
   };
 
   // Opened by the "leave site?" prompt above, when the person chose to stay.
@@ -606,6 +687,9 @@ export default function App({ onUnauthorized }) {
   };
 
   const applyOpened = ({ session, viewOnly }) => {
+    // Messages waiting to go belonged to the interview this one replaces.
+    gatherer.cancel();
+    setLastContinued(false);
     setState(importState(JSON.stringify(session)));
     setLastRegistrar(null); // the status belonged to the interview this one replaces
     // So did what the model failed to say about it: another interview's content
@@ -614,7 +698,13 @@ export default function App({ onUnauthorized }) {
     setRegistrarNotices([]);
     setServedModels([]);
     setRevisions(Array.isArray(session.revisions) ? session.revisions : []);
-    setHistory(Array.isArray(session.history) && session.history.length ? session.history : startingHistory(importState(JSON.stringify(session))));
+    // A file saved while messages waited to go ends on them: they are said, and the
+    // interviewer has not read them. So they get the lost turn's notice, and the
+    // person sends them on with "נסה שוב" — nothing goes to the model by itself on
+    // opening a file (router-guard, 16.12.2026).
+    const opened = Array.isArray(session.history) && session.history.length ? session.history : startingHistory(importState(JSON.stringify(session)));
+    const unsent = !viewOnly && pendingTurn(opened) && !session.state?.meta?.sessionComplete && !session.state?.meta?.safetyFlag;
+    setHistory(unsent ? [...opened, { role: 'notice', content: UNSENT_NOTICE, kind: 'unsent', at: Date.now() }] : opened);
     setIntakeRedirect(null);
     // A person's file of an unfinished interview opens straight into it, the
     // composer open: opening it is wanting to go on (Ran, 14.10.2026 — "הצ'אט
@@ -814,6 +904,7 @@ export default function App({ onUnauthorized }) {
             onFeedback={handleFeedback}
             onRewrite={handleRewrite}
             onSend={handleUserMessage}
+            onTyping={handleTyping}
             onRetry={handleRetry}
             viewing={viewing}
             // An interview with an intake showed its preamble above the first
@@ -851,6 +942,7 @@ export default function App({ onUnauthorized }) {
             pack={interview.pack}
             account={interview.renderEvent}
             lastRegistrar={lastRegistrar}
+            lastContinued={lastContinued}
             width={guideWidth}
             revisions={revisions}
             notes={history

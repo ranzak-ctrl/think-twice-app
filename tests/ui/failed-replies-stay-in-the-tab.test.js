@@ -79,8 +79,10 @@ describe('a note about the registrar’s report is not a failure', () => {
   const turn = handler('converse');
 
   it('only a failure is recorded as one', () => {
-    expect(turn.match(/recordFailure\(/g)).toHaveLength(2);
+    // The registrar's, the check for a continued answer's (16.12.2026), the turn's.
+    expect(turn.match(/recordFailure\(/g)).toHaveLength(3);
     expect(turn).toContain('if (registrarFailure) recordFailure(registrarFailure, nextState);');
+    expect(turn).toContain('if (continuationFailure) recordFailure(continuationFailure, nextState);');
     expect(turn).toContain('if (failure) recordFailure(failure, nextState);');
     expect(turn).not.toMatch(/recordFailure\([^)]*(notice|keys)/i);
     // And the core hands the failure path the failure alone.

@@ -22,6 +22,9 @@ export default function Chat({
   onFeedback,
   onRewrite,
   onSend,
+  // A keystroke in the composer: the person is still answering, so the messages
+  // waiting to go wait on (gather.js).
+  onTyping,
   // "נסה שוב" on the notice of a lost turn (lostTurn.js): the person's last
   // message, sent again.
   onRetry,
@@ -73,8 +76,11 @@ export default function Chat({
     el.style.height = `${el.scrollHeight}px`;
   }, [input]);
 
+  // Sending is open while the model works (Ran, 16.12.2026): a message sent then
+  // calls the turn off and goes with the one before it (gather.js). A retry is not:
+  // it would be a second turn on top of the one out now.
   const blocked = loading || sessionComplete;
-  const canSend = !blocked && input.trim().length > 0;
+  const canSend = !sessionComplete && input.trim().length > 0;
 
   const submit = () => {
     if (!canSend) return;
@@ -193,11 +199,15 @@ export default function Chat({
               ref={textareaRef}
               rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                onTyping?.();
+              }}
               onKeyDown={handleKeyDown}
-              // Editable while the model works, so the next answer can be typed
-              // ahead; only sending is gated. (The confirmation gate went on
-              // 24.10.2026 — a stage closes on its summary and moves on.)
+              // Editable while the model works, and sending too: a message sent
+              // then goes with the one before it (gather.js, 16.12.2026). (The
+              // confirmation gate went on 24.10.2026 — a stage closes on its
+              // summary and moves on.)
               placeholder="התשובה שלך…"
               aria-label="הודעה"
             />
