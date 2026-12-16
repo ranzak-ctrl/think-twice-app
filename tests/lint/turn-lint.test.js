@@ -18,6 +18,9 @@ const FORBIDDEN_TERMS = [
   'הייתי עושה',
   'אפשר לדבר על',
   'רוצה שנמשיך',
+  // Natali §6 (16.12.2026, ADULT_FORBIDDEN): the model's words, never the person's.
+  'מוגלה',
+  'הפרעת קשב',
   'על מה תרצה לדבר',
 ];
 

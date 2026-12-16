@@ -59,7 +59,14 @@ export const thinkTwiceAdult = {
   // the ids of what it recorded; the drawing says who did what to whom. The saved
   // state gains `clarifications` and two bookkeeping fields in meta (its text, v4;
   // migrations.js, step 5). Again no stage, slot, threshold or dependency moved.
-  version: 6,
+  // 7 (16.12.2026, the fixes from the live persona run of 8.12): the interviewer is
+  // told which slots of its stage are untouched and which questions it asked
+  // before its window; it never talks about the format; one question is one
+  // question word; the registrar sees what it settled, raises no twin of it, and
+  // commands up to four turns in a row (Ran); stage 2 carries Natali's two rules
+  // (§6). The saved clarifications gain `askedStage` (migrations.js, step 6). No
+  // stage, slot, threshold or dependency moved.
+  version: 7,
 
   // The Router's numbers. Each is a pack decision; none is clinically validated
   // beyond what docs/questions-for-natali.md records (§1 load guard, §13 grace).

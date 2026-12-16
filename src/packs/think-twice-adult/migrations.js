@@ -74,4 +74,17 @@ export const thinkTwiceAdultMigrations = {
       meta: { ...(session.state?.meta ?? {}), registrarAsk: null, registrarAskStreak: 0 },
     },
   }),
+  // 6 → 7 (16.12.2026): the texts changed (the fixes from the live persona run of
+  // 8.12.2026), and each saved clarification gains `askedStage` — the stage it was
+  // asked in, for the bound of three of one kind per stage (state.js,
+  // nextClarification). A version-6 file never recorded it, so it is null: such a
+  // question is not counted toward the bound, the lenient side, and it is still
+  // never asked twice (its `askedTurn` stays). The Router never reads it; no slot,
+  // score or stage moves.
+  6: (session) => {
+    const clarifications = Object.fromEntries(
+      Object.entries(session.state?.clarifications ?? {}).map(([id, c]) => [id, { ...c, askedStage: c?.askedStage ?? null }])
+    );
+    return { ...session, state: { ...session.state, clarifications } };
+  },
 };

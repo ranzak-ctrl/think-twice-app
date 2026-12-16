@@ -419,3 +419,32 @@ describe('src/adapters/interviewFile.js', () => {
     expect(name).toBe(`think-twice-2026-10-10-1432${FILE_EXTENSION}`);
   });
 });
+
+// ── Adult step 6 → 7 (16.12.2026): the stage a registrar question was asked in ──
+//
+// Version 7 bounds the registrar to three questions of one kind per stage, and
+// counts them by `askedStage`. A version-6 file never recorded it: null, so an old
+// question is not counted (the lenient side), and its `askedTurn` still keeps it
+// from being asked twice.
+describe('adult step 6 → 7: saved clarifications gain the stage they were asked in', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+  const v6 = read('think-twice-adult.v6.format1.json');
+  const step = interviewMigrations[6];
+
+  it('adds askedStage: null to each, and keeps everything else', () => {
+    const asked = { id: 'q', question: 'מתי?', about: 'order', settled: false, askedTurn: 3, seq: 1 };
+    const withOne = { ...v6, state: { ...v6.state, clarifications: { q: asked } } };
+    const after = step(withOne);
+    expect(after.state.clarifications.q).toEqual({ ...asked, askedStage: null });
+    expect({ ...after.state, clarifications: {} }).toEqual({ ...withOne.state, clarifications: {} });
+    expect(after.history).toEqual(v6.history);
+  });
+
+  it('makes the file what version 7 itself writes for the same interview', () => {
+    expect(step(v6).state).toEqual(read('think-twice-adult.v7.format1.json').state);
+  });
+
+  it('does not throw on a file with no state', () => {
+    expect(step({ interview: v6.interview, format: 1 }).state.clarifications).toEqual({});
+  });
+});

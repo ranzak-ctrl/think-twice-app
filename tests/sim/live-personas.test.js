@@ -53,7 +53,7 @@ const questionCount = (text) => countQuestions(text);
 // 'JSON' is the instrument showing: on the first live run the interviewer answered
 // a complaint with "לא, אני לא מחזיר JSON עכשיו" (critic, turn 8), which no other
 // rule caught.
-const FORBIDDEN_TERMS = ['פרשנות חלופית', 'תגובה אדפטיבית', 'שלב 1', 'שלב 2', 'שלב 3', 'שלב 4', 'שלב 5', 'שלב 6', 'שלב 7', 'כדאי לך', 'אני ממליץ', 'הייתי עושה', 'אפשר לדבר על', 'רוצה שנמשיך', 'על מה תרצה לדבר', 'מה תרצה לעשות', 'JSON'];
+const FORBIDDEN_TERMS = ['פרשנות חלופית', 'תגובה אדפטיבית', 'שלב 1', 'שלב 2', 'שלב 3', 'שלב 4', 'שלב 5', 'שלב 6', 'שלב 7', 'כדאי לך', 'אני ממליץ', 'הייתי עושה', 'אפשר לדבר על', 'רוצה שנמשיך', 'על מה תרצה לדבר', 'מה תרצה לעשות', 'JSON', 'מוגלה', 'הפרעת קשב'];
 const forbidden = (text) => FORBIDDEN_TERMS.filter((t) => String(text).includes(t));
 // What lint says of one interviewer reply. A transition reply is a summary and an
 // opener in one message, so one question still; the board's reply is exempt.
