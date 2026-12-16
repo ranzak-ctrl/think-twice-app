@@ -42,7 +42,7 @@ describe('the report carries clarifications', () => {
       clarifications: [{ id: 'shout_when', question: 'מתי היא צעקה?', about: 'order' }],
     })).deltas, 1, four);
     expect(s.clarifications.shout_when).toEqual({
-      id: 'shout_when', question: 'מתי היא צעקה?', about: 'order', settled: false, askedTurn: null, seq: 1,
+      id: 'shout_when', question: 'מתי היא צעקה?', about: 'order', askedStage: null, settled: false, askedTurn: null, seq: 1,
     });
     expect(s.coverage).toEqual(s0.coverage);
     expect(s.meta).toEqual(s0.meta);
@@ -63,7 +63,7 @@ describe('mergeClarifications — the code owns the bookkeeping', () => {
 
   it('keeps the kinds to a closed list and reads anything else as other', () => {
     expect(CLARIFICATION_KINDS).toEqual(['order', 'actor', 'promised', 'done', 'said', 'other']);
-    const s = mergeClarifications(createState(), [one({ id: 'x', about: 'the_story_in_a_key' }), one({ id: 'y', about: undefined })]);
+    const s = mergeClarifications(createState(), [one({ id: 'x', about: 'the_story_in_a_key' }), one({ id: 'y', question: 'מי נכנס אחרון?', about: undefined })]);
     expect(s.clarifications.x.about).toBe('other');
     expect(s.clarifications.y.about).toBe('other');
   });
@@ -105,6 +105,42 @@ describe('mergeClarifications — the code owns the bookkeeping', () => {
     s = mergeClarifications(s, [{ id: 'b', settled: true }]);
     expect(nextClarification(s).id).toBe('c');
     expect(nextClarification({})).toBeNull();
+  });
+
+  // 16.12.2026: on the live run of 8.12.2026 the registrar closed a question and
+  // raised its twin under a fresh id, turn after turn; each twin was "new", so each
+  // was asked.
+  it('the same question under a new id is dropped, open or settled, whatever its punctuation', () => {
+    let s = mergeClarifications(createState(), [one({ id: 'a', question: 'מי צעק קודם?' })]);
+    s = mergeClarifications(s, [one({ id: 'b', question: 'מי  צעק קודם' })]);
+    expect(Object.keys(s.clarifications)).toEqual(['a']);
+    s = mergeClarifications(s, [{ id: 'a', settled: true }]);
+    s = mergeClarifications(s, [one({ id: 'c', question: 'מי, צעק קודם?!' })]);
+    expect(Object.keys(s.clarifications)).toEqual(['a']);
+    // A different question is a different hole.
+    s = mergeClarifications(s, [one({ id: 'd', question: 'מי צעק אחרון?' })]);
+    expect(Object.keys(s.clarifications)).toEqual(['a', 'd']);
+    // A correction to a known one is never a duplicate of itself.
+    s = mergeClarifications(s, [one({ id: 'd', question: 'מי צעק אחרון?', settled: true })]);
+    expect(s.clarifications.d.settled).toBe(true);
+  });
+
+  it('in one stage, at most maxPerKind of one kind are asked; then a hole of that kind waits', () => {
+    let s = mergeClarifications(createState(), [
+      one({ id: 'o1', question: 'מה קודם, א או ב?', about: 'order' }),
+      one({ id: 'o2', question: 'מה קודם, ג או ד?', about: 'order' }),
+      one({ id: 'o3', question: 'מה קודם, ה או ו?', about: 'order' }),
+      one({ id: 'w1', question: 'מי אמר את זה?', about: 'actor' }),
+    ]);
+    const ask = (st, id, turn, stage) => ({ ...st, clarifications: { ...st.clarifications, [id]: { ...st.clarifications[id], askedTurn: turn, askedStage: stage } } });
+    s = ask(ask(s, 'o1', 1, 1), 'o2', 2, 1);
+    // Two "order" asked in stage 1, bound of two: the next order waits, the actor goes.
+    expect(nextClarification(s, { stage: 1, maxPerKind: 2 }).id).toBe('w1');
+    // Under a bound of three the order is next; in another stage the count starts over.
+    expect(nextClarification(s, { stage: 1, maxPerKind: 3 }).id).toBe('o3');
+    expect(nextClarification(s, { stage: 2, maxPerKind: 2 }).id).toBe('o3');
+    // No stage, no bound.
+    expect(nextClarification(s).id).toBe('o3');
   });
 
   it('an older export without the store imports with it empty', () => {
@@ -159,8 +195,12 @@ describe('the registrar sees the ids of what it recorded; the interviewer does n
     expect(turn).not.toContain('clarifications:');
     expect(turn).not.toContain('שאלת הרשם');          // no question was ordered this turn
     expect(buildSummaryPrompt({ state: s, prompts: texts, pack: four })).not.toContain('clarifications:');
-    // A settled one leaves the list.
+    // A settled one leaves the open list, and is listed as settled (16.12.2026),
+    // so the registrar can see the hole is closed and does not raise it again.
     const done = mergeClarifications(s, [{ id: 'who_first', settled: true }]);
-    expect(buildRegistrarPrompt({ state: done, prompts: texts, pack: four }).volatile).not.toContain('clarifications:');
+    const after = buildRegistrarPrompt({ state: done, prompts: texts, pack: four }).volatile;
+    expect(after).not.toMatch(/\nclarifications:/);
+    expect(after).toContain('settled_clarifications: [{"id":"who_first","question":"מי צעק קודם?","about":"actor"}]');
+    expect(buildSystemPrompt({ stage: 1, state: done, prompts: texts, pack: four })).not.toContain('clarifications:');
   });
 });

@@ -1,5 +1,5 @@
 import { renderEvent } from './eventView.js';
-import { DEFAULT_PACK, stageKey, barredSlots, mapSource, stageAt } from './pack.js';
+import { DEFAULT_PACK, stageKey, barredSlots, mapSource, stageAt, slotIds, hasComponent } from './pack.js';
 import { composeGuidelines, composeGuidelinesTail } from './guidelines.js';
 
 // ── THE CORE IMPORTS NO PROMPT ──
@@ -97,14 +97,15 @@ const SEP = '\n\n---\n\n';
 // The split is described in plain data — `stable` and `volatile` — and NOT in the
 // API's cache_control vocabulary. Which of the two is cacheable is a fact about the
 // content; how a provider expresses caching belongs to the adapter (principle 4).
-export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK }) {
+export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK, history = null }) {
   const stagePrompt = stagePromptFor(prompts, stage);
   // The ONLY caller that gets the unredacted account — its output is a question
   // to the person, never a text spoken verbatim, and stage 2 must see the מוגלה to
   // probe it. Summary / opener / board keep the safe default. Also the only caller
   // that gets the course correction after a stray question (`correction`): it is
-  // an instruction to the one who writes the next question, and nobody else.
-  const stateSummary = summarizeState(state, { full: true, correction: true, pack, prompts });
+  // an instruction to the one who writes the next question, and nobody else —
+  // and the questions it asked before what it can see (`earlier`, below).
+  const stateSummary = summarizeState(state, { full: true, correction: true, pack, prompts, earlier: earlierQuestions(history) });
 
   return {
     // The stage prompt sits inside the cached half deliberately. It changes seven
@@ -294,6 +295,77 @@ export function formatHistory(history) {
   return out;
 }
 
+// ── WHAT THE INTERVIEWER ASKED BEFORE WHAT IT CAN SEE (16.12.2026) ──
+// The interviewer reads the last LAST_K_TURNS messages (formatHistory). The story
+// beyond them reaches it through the registrar's account; its OWN earlier
+// questions reached it through nothing, so a question answered ten turns ago could
+// be asked again as if new — the tester's "זה כבר דובר. יותר מפעם אחת צריך
+// להתקדם" (fix plan 23.11.2026, א1). So the questions it asked before the window
+// are handed to it, the question sentence of each, newest last. Content, like the
+// account: in the interviewer's turn prompt only, rebuilt from the history each
+// turn, never kept in the state. What to do with them is the guidelines' to say.
+export const EARLIER_QUESTIONS_MAX = 12;
+const QUESTION_TEXT_MAX = 200;
+
+// The sentence that carries a message's last question: from the boundary before
+// its last question mark to the mark. A mark that closes quoted speech is the
+// person's words, not a question of ours (as in the adapter's count).
+export function questionSentence(text) {
+  const s = String(text ?? '');
+  let last = -1;
+  for (const m of s.matchAll(/[?؟](?!["'”’»])/g)) last = m.index;
+  if (last < 0) return '';
+  const before = s.slice(0, last);
+  const boundary = Math.max(before.lastIndexOf('.'), before.lastIndexOf('!'), before.lastIndexOf('…'), before.lastIndexOf('\n'));
+  const q = s.slice(boundary + 1, last + 1).replace(/\s+/g, ' ').trim();
+  return q.length > QUESTION_TEXT_MAX ? `${q.slice(0, QUESTION_TEXT_MAX).trim()}…` : q;
+}
+
+export function earlierQuestions(history) {
+  const said = (history ?? []).filter(
+    (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
+  );
+  const older = said.slice(0, Math.max(0, said.length - LAST_K_TURNS));
+  const out = [];
+  for (const m of older) {
+    if (m.role !== 'assistant') continue;
+    const q = questionSentence(m.content);
+    if (q && out[out.length - 1] !== q) out.push(q);
+  }
+  return out.slice(-EARLIER_QUESTIONS_MAX);
+}
+
+function renderEarlierQuestions(earlier) {
+  if (!Array.isArray(earlier) || !earlier.length) return '';
+  return ['## שאלות ששאלת קודם בשיחה (hidden from user)', ...earlier.map((q) => `- ${q}`)].join('\n');
+}
+
+// ── THE SLOT THAT HOLDS THE STAGE (16.12.2026) ──
+// A stage moves on only when every one of its slots has been touched (router.js,
+// evaluateStage: `missingSlots`, a slot at 0). On the live run of 8.12.2026 five
+// personas of six were still in stage 1 after ten turns, and the rerun showed why:
+// four slots were at 2 by the fourth turn and `status` sat at 0 for all ten — the
+// interviewer never asked it, and the Router, rightly, does not close a stage on a
+// slot nobody touched. The coverage was in the summary all along, as one JSON line
+// among many. So the slots still at 0 are named on a line of their own, once the
+// stage is under way (some slot touched — at its start every slot is untouched and
+// saying so is noise). Not the barred slots: what is not to be pressed for
+// (gap-management, the wound) is not put to the model as a gap to close; and not
+// in the stage that decides, whose slots the code owns. Read-only: the Router
+// computes its own and never reads this. What the interviewer does with the line
+// is the guidelines' to say.
+function untouchedSlots(state, pack) {
+  const n = state?.meta?.currentStage;
+  const def = stageAt(pack, n);
+  if (!def || hasComponent(def, 'decision')) return [];
+  const cov = state.coverage?.[stageKey(n)] ?? {};
+  const cores = slotIds(def);
+  const missing = cores.filter((k) => (cov[k] ?? 0) === 0);
+  if (!missing.length || missing.length === cores.length) return [];
+  const barred = barredSlots(pack);
+  return missing.filter((k) => !barred.has(k));
+}
+
 // ── WHAT THE REGISTRAR READS: A DOCUMENT, NOT A CONVERSATION ──
 //
 // Until 8.12.2026 the registrar was handed the interviewer's own `messages`: the
@@ -440,15 +512,28 @@ function renderRegistrarAsk(state, prompts) {
 // transcript answers it — or correct its wording. Only in its own prompt: the
 // interviewer is handed one at a time, as an instruction (renderRegistrarAsk), and a
 // list of open questions in its prompt would be an invitation to ask them all.
+//
+// And the ones it already settled, the latest SETTLED_SHOWN of them (16.12.2026):
+// on the live run of 8.12.2026 it closed a question and raised its twin under a new
+// id, turn after turn, because a closed question vanished from its view. What it
+// settled is listed so it can see the hole is closed; what to do with that is its
+// text's to say (registrar.md).
+const SETTLED_SHOWN = 12;
 function renderOpenClarifications(state) {
-  const open = Object.values(state?.clarifications ?? {})
-    .filter((c) => c && !c.settled)
-    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  const all = Object.values(state?.clarifications ?? {})
+    .filter(Boolean)
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  const open = all
+    .filter((c) => !c.settled)
     .map(({ id, question, about, askedTurn }) => ({ id, question, about, asked: askedTurn != null }));
-  return open.length ? `\nclarifications: ${JSON.stringify(open)}` : '';
+  const settled = all
+    .filter((c) => c.settled)
+    .slice(-SETTLED_SHOWN)
+    .map(({ id, question, about }) => ({ id, question, about }));
+  return `${open.length ? `\nclarifications: ${JSON.stringify(open)}` : ''}${settled.length ? `\nsettled_clarifications: ${JSON.stringify(settled)}` : ''}`;
 }
 
-function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts } = {}) {
+function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts, earlier = null } = {}) {
   const { coverage, meta } = state;
   const threads = (meta.savedThreads ?? []).length
     ? `\nsaved_threads: ${JSON.stringify(meta.savedThreads)}`
@@ -514,12 +599,16 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   // guidelines' checklist, where a small model reads it last.
   const registrarAsk = correction ? renderRegistrarAsk(state, prompts) : '';
   const clarifications = registrar ? renderOpenClarifications(state) : '';
+  // The interviewer's own: its earlier questions, and the slots still untouched.
+  const asked = correction ? renderEarlierQuestions(earlier) : '';
+  const untouched = correction ? untouchedSlots(state, pack) : [];
+  const untouchedLine = untouched.length ? `\nuntouched_this_stage: ${untouched.join(' · ')}` : '';
 
-  return `${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
+  return `${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
 stage: ${meta.currentStage}
 questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}
 question_aperture: ${meta.questionAperture}
 resistance: ${meta.resistanceFlag || 'none'}${threads}${actorMap}${openForks}${nodes}${edges}${groups}${clarifications}
-coverage: ${JSON.stringify(coverage)}${registrarAsk ? `\n\n${registrarAsk}` : ''}`;
+coverage: ${JSON.stringify(coverage)}${untouchedLine}${registrarAsk ? `\n\n${registrarAsk}` : ''}`;
 }

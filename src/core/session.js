@@ -57,7 +57,12 @@ const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
 //     id when the answer arrives, and one it never closes is not asked again;
 //   · at most this many turns in a row are the registrar's, then one is the
 //     interviewer's own, so an interview is never only the registrar clearing up
-//     the story — the person came to be interviewed;
+//     the story — the person came to be interviewed. Two until 16.12.2026; Ran
+//     raised it to four that day, so the registrar finishes the hole it is on
+//     ("הרשם משלים את כל המידע … זה יכול לקחת גם יותר משאלה אחת", 8.12.2026);
+//   · at most this many of one kind (`about`) are asked in one stage
+//     (REGISTRAR_ASKS_PER_KIND): on the live run of 8.12.2026 it asked "in what
+//     order" seven times in stage 1, closing a question and raising its twin;
 //   · not in the stage that decides, nor in a closing stage after it: the story is
 //     told by then, and 6→7 is one-way (the Transition Protocol) — a story question
 //     there would re-open what the Router closed, from the side. A clarification
@@ -65,7 +70,8 @@ const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
 // A commanded turn does not count toward the stage's saturation when it brought
 // the stage nothing new: it was not the stage's turn to begin with. It does count
 // as a question asked (the overload backstop is about the person's fatigue).
-export const REGISTRAR_ASK_MAX_STREAK = 2;
+export const REGISTRAR_ASK_MAX_STREAK = 4;
+export const REGISTRAR_ASKS_PER_KIND = 3;
 
 // Whether the registrar may command the interviewer in this stage (see above).
 function registrarMayAsk(pack, stage) {
@@ -236,14 +242,14 @@ export async function runTurn(state, history, userText, deps) {
   // and nothing else: set here every turn, to the question or to null.
   const streak = probeState.meta.registrarAskStreak ?? 0;
   const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < REGISTRAR_ASK_MAX_STREAK
-    ? nextClarification(probeState)
+    ? nextClarification(probeState, { stage, maxPerKind: REGISTRAR_ASKS_PER_KIND })
     : null;
   const commanded = wanted ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
   probeState = {
     ...probeState,
     meta: { ...probeState.meta, registrarAsk: commanded, registrarAskStreak: commanded ? streak + 1 : 0 },
     ...(commanded
-      ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, askedTurn: turn } } }
+      ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, askedTurn: turn, askedStage: stage } } }
       : {}),
   };
   // What could not be used, as the model wrote it — see the note on runTurn.
@@ -284,7 +290,9 @@ export async function runTurn(state, history, userText, deps) {
     // where the serial order actually pays.
     // The split form, so the adapter can cache the unchanging half. buildSystemPrompt
     // still returns the joined text for anything that wants one string.
-    systemPrompt: buildSystemPromptParts({ stage, state: probeState, prompts, pack }),
+    // The history too: the interviewer is shown the questions it asked before the
+    // messages it reads (promptBuilder.js, earlierQuestions).
+    systemPrompt: buildSystemPromptParts({ stage, state: probeState, prompts, pack, history: currentHistory }),
     messages,
     // Every turn ends in one question (turn-lint), and the adapter sends a reply
     // without one back once — except in the stage that decides, where the
@@ -338,7 +346,7 @@ export async function runTurn(state, history, userText, deps) {
     };
     if (commanded) {
       const prev = lostState.clarifications?.[commanded.id];
-      if (prev) lostState = { ...lostState, clarifications: { ...lostState.clarifications, [commanded.id]: { ...prev, askedTurn: null } } };
+      if (prev) lostState = { ...lostState, clarifications: { ...lostState.clarifications, [commanded.id]: { ...prev, askedTurn: null, askedStage: null } } };
     }
     return {
       nextState: lostState,
@@ -772,7 +780,7 @@ export async function runTurn(state, history, userText, deps) {
     nextState = {
       ...nextState,
       meta: { ...nextState.meta, registrarAsk: null, registrarAskStreak: streak },
-      ...(prev ? { clarifications: { ...nextState.clarifications, [commanded.id]: { ...prev, askedTurn: null } } } : {}),
+      ...(prev ? { clarifications: { ...nextState.clarifications, [commanded.id]: { ...prev, askedTurn: null, askedStage: null } } } : {}),
     };
   }
 

@@ -273,32 +273,32 @@ describe('a lost turn is not a turn', () => {
 });
 
 describe('the bounds a lost turn must leave standing (router-guard, 8.12.2026)', () => {
-  const SIX = ['order', 'actor', 'promised'].map((about, i) => ({ id: `c${i + 1}`, question: `שאלה ${i + 1}?`, about }));
+  const KINDS = ['order', 'actor', 'promised', 'done', 'said', 'other'];
+  const HOLES = Array.from({ length: REGISTRAR_ASK_MAX_STREAK + 1 }, (_, i) => ({ id: `c${i + 1}`, question: `שאלה ${i + 1}?`, about: KINDS[i % KINDS.length] }));
+  const NEXT = HOLES[REGISTRAR_ASK_MAX_STREAK].id;
 
-  it('an outage on the interviewer’s own turn, after two commanded ones, does not zero the streak: the retry is not a third commanded turn in a row', async () => {
+  it('an outage on the interviewer’s own turn, after a full streak of commanded ones, does not zero the streak: the retry is not one commanded turn too many', async () => {
     const { e, interviewer, systemText } = scripted({
-      registrar: [{ clarifications: SIX }, {}],
+      registrar: [{ clarifications: HOLES }, {}],
       turns: [
-        { message: 'שאלה 1?', evaluation: { slots: {} } },
-        { message: 'שאלה 2?', evaluation: { slots: {} } },
+        ...Array.from({ length: REGISTRAR_ASK_MAX_STREAK }, (_, i) => ({ message: `שאלה ${i + 1}?`, evaluation: { slots: {} } })),
         { fail: 'http' },
         { message: 'ומה עוד?', evaluation: { slots: {} } },
       ],
     });
     let run = fresh(e);
-    run = await talk(e, run, 'א'); // commanded (1)
-    run = await talk(e, run, 'ב'); // commanded (2) — the cap
+    for (let i = 0; i < REGISTRAR_ASK_MAX_STREAK; i += 1) run = await talk(e, run, `תשובה ${i + 1}`); // commanded, up to the cap
     expect(run.state.meta.registrarAskStreak).toBe(REGISTRAR_ASK_MAX_STREAK);
     run = await talk(e, run, 'ג'); // the interviewer's own turn — lost
     expect(run.lost).toBe(true);
     expect(run.state.meta.registrarAsk).toBeNull();
     expect(run.state.meta.registrarAskStreak).toBe(REGISTRAR_ASK_MAX_STREAK);
     run = await retry(e, run);
-    // Still the interviewer's own turn: no directive, c3 waits for the turn after.
+    // Still the interviewer's own turn: no directive, the next hole waits for the turn after.
     expect(run.state.meta.registrarAsk).toBeNull();
     expect(run.state.meta.registrarAskStreak).toBe(0);
-    expect(systemText(interviewer()[3])).not.toContain('שאלת הרשם');
-    expect(run.state.clarifications.c3.askedTurn).toBeNull();
+    expect(systemText(interviewer()[REGISTRAR_ASK_MAX_STREAK + 1])).not.toContain('שאלת הרשם');
+    expect(run.state.clarifications[NEXT].askedTurn).toBeNull();
   });
 
   it('the same words sent again are not read twice by the registrar: its record already holds them', async () => {

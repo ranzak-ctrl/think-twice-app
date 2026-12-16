@@ -255,8 +255,11 @@ describe('הפער — a gap in the story, and the registrar takes the wheel', (
     // turn — and the registrar's own prompt listed the open question while it was.
     expect(t2).toMatchObject({ directive: false, asked: null, streak: 0, open: [], stage: 1, decision: 'stay' });
     expect(run.state.clarifications.shout_when).toMatchObject({ settled: true, askedTurn: 1, about: 'order' });
-    expect(systemText(registrarCalls(run.seen)[1])).toContain(ORDER.question);
-    expect(systemText(registrarCalls(run.seen)[2])).not.toContain(ORDER.question);
+    expect(systemText(registrarCalls(run.seen)[1])).toMatch(/\nclarifications: .*מתי היא צעקה/);
+    // Once settled it leaves the open list and is shown as settled (16.12.2026), so
+    // the registrar sees the hole is closed instead of raising its twin.
+    expect(systemText(registrarCalls(run.seen)[2])).not.toMatch(/\nclarifications: /);
+    expect(systemText(registrarCalls(run.seen)[2])).toMatch(/\nsettled_clarifications: .*מתי היא צעקה/);
     // The story is now in the order it happened, not the order it was told.
     expect(beatsInOrder(run.engine, run.state)).toEqual(['beat:sit', 'beat:shout']);
     expect(Object.keys(run.state.eventRecord.beats)).toHaveLength(2);
@@ -305,7 +308,7 @@ describe('הפער — a gap in the story, and the registrar takes the wheel', (
     expect(run.state.clarifications.shout_when.askedTurn).toBe(2);
   });
 
-  it('every kind of question the registrar may raise is asked once, two in a row at most, and the interview keeps its own turns', async () => {
+  it('every kind of question the registrar may raise is asked once, REGISTRAR_ASK_MAX_STREAK in a row at most, and the interview keeps its own turns', async () => {
     const kinds = ['order', 'actor', 'promised', 'done', 'said', 'other'];
     const six = kinds.map((about, i) => ({ id: `c${i + 1}`, question: `שאלת רשם ${i + 1}?`, about }));
     const { complete } = scriptedComplete({
@@ -315,13 +318,15 @@ describe('הפער — a gap in the story, and the registrar takes the wheel', (
     const person = Array.from({ length: 8 }, (_, i) => `לא יודע ${i + 1}`);
     const run = await simulate({ complete, person });
 
-    expect(run.trace.map((t) => t.asked)).toEqual(['c1', 'c2', null, 'c3', 'c4', null, 'c5', 'c6']);
-    expect(run.trace.map((t) => t.streak)).toEqual([1, 2, 0, 1, 2, 0, 1, 2]);
-    expect(run.trace.map((t) => t.directive)).toEqual([true, true, false, true, true, false, true, true]);
+    // Four in a row (Ran, 16.12.2026), one of the interviewer's own, the last two,
+    // and then the interviewer's own again: nothing is left to ask.
+    expect(run.trace.map((t) => t.asked)).toEqual(['c1', 'c2', 'c3', 'c4', null, 'c5', 'c6', null]);
+    expect(run.trace.map((t) => t.streak)).toEqual([1, 2, 3, 4, 0, 1, 2, 0]);
+    expect(run.trace.map((t) => t.directive)).toEqual([true, true, true, true, false, true, true, false]);
     expect(Math.max(...run.trace.map((t) => t.streak))).toBe(REGISTRAR_ASK_MAX_STREAK);
-    // Saturation moves only on the interviewer's own turns (turns 3 and 6); the
+    // Saturation moves only on the interviewer's own turns (turns 5 and 8); the
     // question count moves on every turn.
-    expect(run.trace.map((t) => t.saturation)).toEqual([0, 0, 1, 1, 1, 2, 2, 2]);
+    expect(run.trace.map((t) => t.saturation)).toEqual([0, 0, 0, 0, 1, 1, 1, 2]);
     expect(run.trace.at(-1).questions).toBe(8);
     expect(run.trace.every((t) => t.stage === 1)).toBe(true); // `when` is still missing
     // Each question reached the interviewer's prompt exactly once, and keeps its kind.

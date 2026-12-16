@@ -24,7 +24,7 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the prob
   },
   "stage1.rich": {
     "stable": "14524:62d5bb0ff928e744",
-    "volatile": "1944:3e6644fb8fd622e0",
+    "volatile": "1989:92d9183b5557ed01",
   },
   "stage2.fresh": {
     "stable": "14326:8baac6b3f4356647",

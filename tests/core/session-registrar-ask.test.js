@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { createEngine } from '../../src/core/engine.js';
-import { REGISTRAR_ASK_MAX_STREAK } from '../../src/core/session.js';
+import { REGISTRAR_ASK_MAX_STREAK, REGISTRAR_ASKS_PER_KIND } from '../../src/core/session.js';
 import { parseResponse } from '../../src/core/responseParser.js';
 import { buildSystemPrompt, buildSummaryPrompt, buildOpenerPrompt, buildBoardPrompt, buildRegistrarPrompt } from '../../src/core/promptBuilder.js';
 import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
@@ -152,7 +152,7 @@ describe('the registrar hands the interviewer a question, and the code makes it 
     const lax = { ...four, routing: { ...four.routing, softThreshold: 0.5 } };
     const everyTurnAHole = Array.from({ length: 14 }, (_, i) => ({ clarifications: [{ id: `hole${i}`, question: `שאלה ${i}?`, about: 'order' }] }));
     const stuck = [{ message: 'ש', evaluation: { slots: { event: 2, when: 1 } } }, { message: 'ש', evaluation: { slots: {} } }];
-    async function stagesBy(registrar, from = (e) => e.createState()) {
+    async function stagesBy(registrar, from = (e) => e.createState(), turns = 8) {
       const seen = [];
       let r = 0;
       let t = 0;
@@ -168,7 +168,7 @@ describe('the registrar hands the interviewer a question, and the code makes it 
       let run = { state: from(e), history: [] };
       const stages = [];
       const questions = [];
-      for (let n = 1; n <= 8; n += 1) {
+      for (let n = 1; n <= turns; n += 1) {
         run = await talk(e, run, `תשובה ${n}`);
         stages.push(run.state.meta.currentStage);
         questions.push(run.state.meta.questionCount);
@@ -181,15 +181,30 @@ describe('the registrar hands the interviewer a question, and the code makes it 
       expect(stages).toEqual([1, 1, 2, 2, 2, 2, 2, 2]);         // progress, no, no → saturated at turn 3
     });
 
-    it('with a fresh hole every turn, it still saturates — six turns after the last progress, three times the two', async () => {
+    // 16.12.2026: four in a row (Ran), and at most three of one kind per stage.
+    it('with a fresh hole of the same kind every turn, the per-kind bound lets it saturate in five turns', async () => {
       const { stages, questions, state } = await stagesBy(everyTurnAHole);
-      // Turn 1 brings progress (and is the registrar's: streak 1); turns 2 (streak
-      // 2) is frozen; 3 is the interviewer's own → 1; 4 and 5 frozen; 6 the
-      // interviewer's → 2, saturated. Never later than that, never sooner.
-      expect(stages.slice(0, 5)).toEqual([1, 1, 1, 1, 1]);
-      expect(stages[5]).toBe(2);
-      expect(questions).toEqual([1, 2, 3, 4, 5, 0, 1, 2]);       // every question counted, commanded or not; the move resets the stage's count
-      expect(state.meta.saturationCount).toBe(0);                // reset by the move, as always
+      // Turn 1 brings progress (the registrar's, order 1); 2 and 3 are commanded
+      // and frozen (order 2, 3); the bound of three is reached, so 4 is the
+      // interviewer's own → 1, and 5 → 2, saturated.
+      expect(REGISTRAR_ASKS_PER_KIND).toBe(3);
+      expect(stages.slice(0, 4)).toEqual([1, 1, 1, 1]);
+      expect(stages[4]).toBe(2);
+      expect(questions.slice(0, 5)).toEqual([1, 2, 3, 4, 0]);   // every question counted, commanded or not; the move resets the stage's count
+      // The fourth "order" waited out stage 1 and was asked on the first turn of stage 2,
+      // where the count starts over.
+      expect(state.clarifications.hole3).toMatchObject({ askedTurn: 6, askedStage: 2 });
+    });
+
+    it('with a fresh hole of a new kind every turn, the streak bounds it: the stage saturates within (streak + 1) × the two turns', async () => {
+      const kinds = ['order', 'actor', 'promised', 'done', 'said', 'other'];
+      const varied = Array.from({ length: 14 }, (_, i) => ({ clarifications: [{ id: `hole${i}`, question: `שאלה ${i}?`, about: kinds[i % kinds.length] }] }));
+      const { stages } = await stagesBy(varied, undefined, 12);
+      // Turn 1 progress (streak 1); 2–4 commanded and frozen (streak 2–4);
+      // 5 the interviewer's own → 1; 6–9 commanded and frozen; 10 → 2, saturated.
+      const moved = stages.indexOf(2) + 1;
+      expect(REGISTRAR_ASK_MAX_STREAK).toBe(4);
+      expect(moved).toBe(2 * (REGISTRAR_ASK_MAX_STREAK + 1));
     });
 
     it('the load guard forces the move on a commanded turn like any other', async () => {
@@ -228,25 +243,26 @@ describe('the registrar hands the interviewer a question, and the code makes it 
     expect(run2.state.clarifications.shout_when).toMatchObject({ settled: false, askedTurn: 1 });
   });
 
-  it('asks the oldest open one first, and at most two turns in a row are the registrar’s', async () => {
-    const third = { id: 'what_said', question: 'מה בדיוק היא אמרה?', about: 'said' };
+  it('asks the oldest open one first, and at most REGISTRAR_ASK_MAX_STREAK turns in a row are the registrar’s', async () => {
+    const kinds = ['order', 'actor', 'promised', 'done', 'said'];
+    const holes = Array.from({ length: REGISTRAR_ASK_MAX_STREAK + 1 }, (_, i) => ({ id: `h${i + 1}`, question: `שאלה ${i + 1}?`, about: kinds[i % kinds.length] }));
     const { e, interviewer, systemText } = scripted({
-      registrar: [{ clarifications: [ORDER, ACTOR, third] }, {}],
+      registrar: [{ clarifications: holes }, {}],
       turns: [{ message: 'שאלה', evaluation: { slots: { event: 1 } } }],
     });
     let run = fresh(e);
     const asked = [];
-    for (const said of ['א', 'ב', 'ג', 'ד']) {
-      run = await talk(e, run, said);
+    for (let n = 0; n < REGISTRAR_ASK_MAX_STREAK + 2; n += 1) {
+      run = await talk(e, run, `תשובה ${n + 1}`);
       asked.push(run.state.meta.registrarAsk?.id ?? null);
     }
-    expect(REGISTRAR_ASK_MAX_STREAK).toBe(2);
-    // Two of the registrar's, one of the interviewer's own, then the registrar's again.
-    expect(asked).toEqual([ORDER.id, ACTOR.id, null, third.id]);
-    expect(interviewer().map((q) => systemText(q).includes(DIRECTIVE))).toEqual([true, true, false, true]);
-    expect(run.state.clarifications.shout_when.askedTurn).toBe(1);
-    expect(run.state.clarifications.who_left.askedTurn).toBe(2);
-    expect(run.state.clarifications.what_said.askedTurn).toBe(4);
+    // Ran, 16.12.2026: four in a row, so the registrar finishes the hole it is on.
+    expect(REGISTRAR_ASK_MAX_STREAK).toBe(4);
+    // Four of the registrar's, oldest first; one of the interviewer's own; then the registrar's again.
+    expect(asked).toEqual(['h1', 'h2', 'h3', 'h4', null, 'h5']);
+    expect(interviewer().map((q) => systemText(q).includes(DIRECTIVE))).toEqual([true, true, true, true, false, true]);
+    expect(holes.map((h) => run.state.clarifications[h.id].askedTurn)).toEqual([1, 2, 3, 4, 6]);
+    expect(run.state.clarifications.h1.askedStage).toBe(1);
   });
 
   it('a question the person never heard is not spent: a transition took the reply’s place, so it is asked next turn', async () => {

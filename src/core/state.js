@@ -719,6 +719,15 @@ const clarificationText = (v) => {
   return t.length > CLARIFICATION_TEXT_MAX ? t.slice(0, CLARIFICATION_TEXT_MAX).trim() : t;
 };
 
+// The same question under a new id is not a new hole (16.12.2026). On the live run
+// of 8.12.2026 the registrar closed a question and raised it again, word for word
+// or nearly, under a fresh id; each one was "new", so each one was asked. Two
+// questions that are the same words once punctuation and spacing are set aside are
+// one question: the second is dropped, whatever became of the first. Wording that
+// differs is the registrar's text to keep from repeating (registrar.md), and the
+// per-kind bound in the turn loop is the backstop (session.js).
+const sameQuestion = (q) => String(q ?? '').replace(/[\p{P}\p{S}\s]+/gu, ' ').trim();
+
 export function mergeClarifications(state, reported) {
   const byId = { ...(state.clarifications ?? {}) };
   let seq = Math.max(0, ...Object.values(byId).map((c) => c.seq ?? 0));
@@ -732,6 +741,7 @@ export function mergeClarifications(state, reported) {
     // Full: a new clarification is dropped rather than pushing out one still open.
     // A correction to one already here always applies.
     if (!prev && Object.keys(byId).length >= CLARIFICATIONS_MAX) continue;
+    if (!prev && Object.values(byId).some((x) => sameQuestion(x.question) === sameQuestion(question))) continue;
     const about = CLARIFICATION_KINDS.includes(c?.about) ? c.about : (prev?.about ?? 'other');
     byId[id] = {
       id,
@@ -739,6 +749,8 @@ export function mergeClarifications(state, reported) {
       about,
       settled: typeof c?.settled === 'boolean' ? c.settled : (prev?.settled ?? false),
       askedTurn: prev?.askedTurn ?? null,
+      // The stage it was asked in, for the per-kind bound (nextClarification).
+      askedStage: prev?.askedStage ?? null,
       seq: prev?.seq ?? ++seq,
     };
   }
@@ -750,10 +762,17 @@ export function mergeClarifications(state, reported) {
 // the answer arrives, and one it never closes is not asked again, so the person is
 // never asked the same thing twice because the registrar lost track of it. Null
 // when there is nothing to ask.
-export function nextClarification(state) {
+//
+// `stage` and `maxPerKind` bound how many of one kind are asked in one stage
+// (16.12.2026): past the bound, a hole of that kind waits, open, where guide mode
+// and the readable export show it. Without `stage` nothing is bounded.
+export function nextClarification(state, { stage = null, maxPerKind = Infinity } = {}) {
+  const all = Object.values(state?.clarifications ?? {}).filter(Boolean);
+  const askedHere = (about) =>
+    stage == null ? 0 : all.filter((c) => c.askedStage === stage && c.askedTurn != null && c.about === about).length;
   return (
-    Object.values(state?.clarifications ?? {})
-      .filter((c) => c && !c.settled && c.askedTurn == null && c.question)
+    all
+      .filter((c) => !c.settled && c.askedTurn == null && c.question && askedHere(c.about) < maxPerKind)
       .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0] ?? null
   );
 }
