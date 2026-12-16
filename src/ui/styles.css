@@ -2803,6 +2803,14 @@ button {
   font-size: 0.9rem;
   line-height: 1.5;
 }
+/* Shown but not chosen (Ran, 16.12.2026: the parents' interview is not ready). */
+.choice-card.is-disabled,
+.choice-card.is-disabled:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 
 
 /* ------------------------------------------------------------ intake -- */

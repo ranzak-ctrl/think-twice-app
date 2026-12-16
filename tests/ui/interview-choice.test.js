@@ -3,6 +3,9 @@
 // Every link that ever worked must still open the adult interview.
 
 import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import InterviewChoice from '../../src/ui/InterviewChoice.jsx';
 import { interviewIdFrom, addressFor, interview, interviewCopy, interviewChoiceNeeded, choiceHref } from '../../src/ui/interview.js';
 import { thinkTwiceAdult } from '../../src/packs/think-twice-adult/pack.js';
 import { thinkTwiceParents } from '../../src/packs/think-twice-parents/pack.js';
@@ -67,3 +70,38 @@ describe('the QA link offers both interviews', () => {
   });
 });
 
+
+// Ran, 16.12.2026: "ראיון ההורים לא מוכן. שים את הכפתור שלו ב disable". The
+// parents' choice stays on the screen, but it is a link with no address, marked
+// unavailable, so it cannot be clicked or tabbed to. Only the button is closed:
+// `?interview=parents` still opens the interview on the QA link (above).
+describe('the parents’ choice is shown but cannot be chosen', () => {
+  const html = renderToString(createElement(InterviewChoice, { search: '' })).replace(/<!-- -->/g, '');
+  const cards = html.match(/<a [^>]*class="choice-card[^"]*"[^>]*>.*?<\/a>/g) ?? [];
+  const card = (name) => cards.find((c) => c.includes(name)) ?? '';
+
+  it('shows both interviews', () => {
+    expect(cards).toHaveLength(2);
+  });
+
+  it('links the adult interview, as before', () => {
+    expect(card('Think Twice · אישי')).toContain('href="?interview=adult"');
+    expect(card('Think Twice · אישי')).not.toContain('aria-disabled');
+  });
+
+  it('shows the parents’ interview with no address to follow, marked unavailable', () => {
+    const parents = card('Think Twice · הורים');
+    expect(parents).not.toContain('href=');
+    expect(parents).toContain('aria-disabled="true"');
+    expect(parents).toContain('role="link"');
+    expect(parents).toContain('is-disabled');
+    expect(parents).toContain('עוד לא מוכן');
+    expect(html).not.toContain('interview=parents');
+  });
+
+  it('keeps every other parameter on the adult link', () => {
+    const shared = renderToString(createElement(InterviewChoice, { search: '?_vercel_share=abc' }));
+    expect(shared).toContain('href="?_vercel_share=abc&amp;interview=adult"');
+    expect(shared).not.toContain('interview=parents');
+  });
+});
