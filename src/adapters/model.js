@@ -765,11 +765,20 @@ export const countQuestions = (text) => {
 // says about its own output — not "בצורה הנכונה" alone, which a reflection may
 // carry ("לוודא שהבנתי אותך בצורה הנכונה").
 const INSTRUMENT_TALK = () => /(JSON|ג['׳]ייסון|פורמט|אובייקט|הפלט|evaluation|code fence|פרומפט|prompt|ההודעה הקודמת שלי|התשובה הקודמת שלי|לא נשלחה|הודעה טכנית|תקלה טכנית)|(?:^|[^\p{L}])(פלט)(?!\p{L})/giu;
+// "נרשם/נרשמה/נרשמו" as whole words, in a sentence that does not ask: the
+// interviewer saying that what the person added was recorded (production,
+// 16.12.2026, on a continued answer: "הבושה נרשמה לצד העלבון") — the record is the
+// registrar's, never something said to the person. Never in the sentence that
+// carries a question: "מתי היא נרשמה לחוג?" is the story (router-guard, 16.12.2026:
+// cut there, the reply was nothing, and the turn was lost). Not "רושם", which is
+// also an impression.
+const RECORD_TALK = () => /(?:^|[^\p{L}])(נרשם|נרשמה|נרשמו)(?!\p{L})/giu;
 export function withoutInstrumentTalk(text, said = '') {
   const s = String(text ?? '');
   const theirs = String(said ?? '').toLowerCase();
-  const talks = (x) => [...x.matchAll(INSTRUMENT_TALK())].some((m) => !theirs.includes((m[1] ?? m[2]).toLowerCase()));
-  if (!talks(s)) return { text: s, cut: 0 };
+  const hits = (x, re) => [...x.matchAll(re())].some((m) => !theirs.includes((m[1] ?? m[2]).toLowerCase()));
+  const talks = (x) => hits(x, INSTRUMENT_TALK) || (!/[?؟]/.test(x) && hits(x, RECORD_TALK));
+  if (!talks(s) && ![...s.matchAll(RECORD_TALK())].length) return { text: s, cut: 0 };
   const sentences = s.match(/[^.!?؟…\n]+[.!?؟…]*["'”’»]?\s*|\n+/g) ?? [s];
   const kept = sentences.filter((x) => !talks(x));
   return { text: kept.join('').trim(), cut: sentences.length - kept.length };
@@ -857,6 +866,69 @@ const sameQuestion = (reply, asked) => {
   const a = lastQuestionWords(reply);
   return Boolean(a) && a === lastQuestionWords(asked);
 };
+// The person asked something AND the reply's question is one already said: one
+// note for both, so the answer is asked for first (router-guard, 16.12.2026).
+const ANSWER_FIRST_NEW_WORDS_NUDGE =
+  'המרואיין שאל אותך שאלה. כתוב את ה-message כך: קודם משפט אחד שעונה על השאלה שלו, ' +
+  'לפי הסוג שלה כמו ב"כשהמרואיין שואל אותך", ואחריו שאלה אחת — לא במילים של שאלה שכבר שאלת. ' +
+  'אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+// A stage's opener is a framing sentence and ONE question (Ran, 24.10.2026), and
+// the summary before it asks nothing: together they are one turn, and the person
+// reads them as one. Neither went through the turn's shape repair, and a whole
+// live interview on Sonnet 5.5 (16.12.2026) opened one stage with two questions
+// and another with three sentences before its question; its board asked twice.
+// Each is sent back once, in its own form — plain text for the summary and the
+// opener, the board's JSON for the board.
+const PLAIN_NOTE =
+  ' (הודעה טכנית מהמערכת, לא מהמרואיין. הטקסט מוצג למרואיין כפי שהוא: אל תזכיר בו את ההודעה הזו.)';
+const OPENER_SHAPE_NUDGE =
+  'כתוב את הפתיח שוב: לכל היותר משפט מסגור אחד קצר, ואחריו שאלה אחת בלבד — סימן שאלה אחד, ' +
+  'בלי שתי שאלות מחוברות ב-ו. טקסט בלבד, בלי JSON.' + PLAIN_NOTE;
+const SUMMARY_SHAPE_NUDGE =
+  'כתוב את הסיכום שוב בלי שום שאלה: רק מה שהבנת, במשפטים קצרים. טקסט בלבד, בלי JSON.' + PLAIN_NOTE;
+const BOARD_SHAPE_NUDGE =
+  'בהודעה של הלוח יש יותר משאלה אחת. כתוב אותה שוב עם שאלה אחת בלבד, בסוף. אותו לוח, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+
+// A question already asked in this interview, word for word (16.12.2026). A whole
+// live interview (tests/sim/live-full-interview.test.js) asked four questions again
+// in exactly the words of three and four turns before — "כשאתה אומר 'אי אפשר לסמוך
+// עליי', איפה אתה מרגיש את זה עכשיו, בגוף או במחשבה?" twice — each time after the
+// person said again what they had said; the judge scored the listening 2 of 5 for
+// it. So the loop passes every question asked so far (`askedBefore`), and a reply
+// whose question is one of them, word for word, is sent back once: in new words if
+// the answer to it is still missing (a person who slipped past it), else the next
+// thing. The same words after that are returned, with the fact on record.
+const ASKED_BEFORE_NUDGE =
+  'השאלה בתשובה הקודמת זהה מילה במילה לשאלה ששאלת קודם בראיון, והמרואיין כבר שמע אותה. ' +
+  'אל תחזור עליה באותן מילים: אם עוד חסרה לך תשובה עליה, שאל אותה בניסוח חדש; אחרת שאל את הדבר הבא. ' +
+  'שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+
+// A summary or an opener is plain text. A model that answers one in the turn's
+// envelope — {"message": …, "evaluation": …}, fenced or not — has still said it in
+// `message`; the rest is not for the person (16.12.2026: with Sonnet 5.5 as the
+// interviewer, a whole live interview showed the person the envelope, fence and
+// all, on five of its six hand-overs). A fence with no envelope in it is cut off.
+// An envelope with no usable message is nothing to show: '' (the call then fails as
+// an empty reply). A text wrapped whole in a fence loses the fence (router-guard,
+// 16.12.2026).
+export function plainReply(raw) {
+  const t = String(raw ?? '').trim();
+  const obj = t.match(/\{[\s\S]*\}/);
+  if (obj) {
+    let j = null;
+    try {
+      j = JSON.parse(obj[0]);
+    } catch {
+      // not the envelope: what is around it stands
+    }
+    if (j && typeof j === 'object' && !Array.isArray(j)) {
+      return typeof j.message === 'string' ? j.message.trim() : '';
+    }
+  }
+  if (t.startsWith('```')) return t.replace(/^```[^\n]*\n?/, '').replace(/\n?```\s*$/, '').trim();
+  const fence = t.indexOf('```');
+  return fence > 0 ? t.slice(0, fence).trim() : t;
+}
 
 // A long preamble (Ran, 31.10.2026, after a live run on Haiku 5.5 still opened
 // with three lines although super.md says otherwise): the default is the question
@@ -1042,6 +1114,9 @@ async function call(
     // The question a turn returns to after a continued answer (session.js): a
     // reply that asks it again in the same words is sent back once.
     notSameAs = null,
+    // Every question the interviewer already asked (session.js): a reply that asks
+    // one of them again, word for word, is sent back once.
+    askedBefore = null,
     // The person's last message asked something (session.js): a reply with no
     // sentence before its question is sent back once, to answer it first.
     answerFirst = false,
@@ -1083,6 +1158,8 @@ async function call(
   let attemptMessages = messages;
   let lastFailure = null;
   let overflow = null;
+  // The first summary or opener that came back off its shape, while it is repaired.
+  let plainFirst = null;
   // Set when this attempt's message had a sentence about the format cut from it.
   let cutInstrument = false;
   // The person's own words in this request: a word they said is never cut as the
@@ -1093,11 +1170,35 @@ async function call(
   // preamble). If the repair call itself fails — network, HTTP, a refusal, a cut
   // reply — the turn is that kept reply, with the fact on record: a usable reply
   // in hand is never traded for an error message (router-guard, 31.10.2026).
-  const kept = (why, status, at) => ({
-    ...overflow.parsed,
-    usage,
-    failure: { kind: overflow.kind, status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt: at, detail: `${overflow.what}; ${why}` },
-  });
+  // A usable first reply is never traded for an error (31.10.2026): when its repair
+  // call fails, the first is the reply — a turn's, or (since 16.12.2026) a summary's
+  // or an opener's that was off its shape (router-guard: a failed repair of a usable
+  // summary otherwise cost the transition, and of an opener the anchored question).
+  const kept = (why, status, at) =>
+    overflow
+      ? {
+          ...overflow.parsed,
+          usage,
+          failure: { kind: overflow.kind, status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt: at, detail: `${overflow.what}; ${why}` },
+        }
+      : {
+          ok: true,
+          message: plainFirst.message,
+          evaluation: null,
+          usage,
+          failure: { kind: plainFirst.kind, status, requestId: lastRequestId, stage, mode, attempt: at, detail: `the ${mode} was off its shape; ${why}; the first was kept` },
+        };
+  // A repair for the person's question or for the words keeps the first reply's
+  // reading: its note asks for "אותו evaluation", and what the turn learned is the
+  // first reply's reading of the person's words. Only the message, and the slot its
+  // question aims at, are the repair's (router-guard, 16.12.2026: a kept repair with
+  // empty slots lost the turn's progress and moved the saturation count).
+  const SOFT = new Set(['unanswered_question', 'same_question', 'asked_before']);
+  const withFirstReading = (p) => {
+    if (!overflow || !SOFT.has(overflow.kind) || !overflow.parsed.evaluation) return p;
+    const asks = p.evaluation?.asks;
+    return { ...p, evaluation: { ...overflow.parsed.evaluation, ...(asks !== undefined ? { asks } : {}) } };
+  };
   // Kept across retries so a parse failure can still name the request the proxy
   // logged, even though the last attempt returned HTTP 200.
   let lastRequestId = null;
@@ -1159,7 +1260,7 @@ async function call(
       // the network's, and is reported as one.
       if (signal?.aborted) return aborted(attempt, usage);
       console.error('Network error:', err);
-      if (overflow) return kept(`the repair call failed (network: ${String(err?.message ?? err)})`, null, attempt);
+      if (overflow || plainFirst) return kept(`the repair call failed (network: ${String(err?.message ?? err)})`, null, attempt);
       return {
         ok: false,
         error: err.message,
@@ -1195,7 +1296,7 @@ async function call(
         throw readErr;
       }
       console.error('Anthropic API error:', err);
-      if (overflow) return kept(`the repair call failed (http ${res.status}: ${describeUpstream(err)})`, res.status, attempt);
+      if (overflow || plainFirst) return kept(`the repair call failed (http ${res.status}: ${describeUpstream(err)})`, res.status, attempt);
       return {
         ok: false,
         error: err,
@@ -1223,7 +1324,7 @@ async function call(
     // more — so it ends here, under its own name. The category holds no interview
     // content, so the report may carry it.
     if (data.stop_reason === 'refusal') {
-      if (overflow) return kept(`the repair call was declined (${data.stop_details?.category ?? 'no category'})`, res.status, attempt);
+      if (overflow || plainFirst) return kept(`the repair call was declined (${data.stop_details?.category ?? 'no category'})`, res.status, attempt);
       return {
         ok: false,
         error: 'refusal',
@@ -1268,7 +1369,32 @@ async function call(
       return { ok: true, raw, message: null, evaluation: null, usage, requestId: lastRequestId };
     }
     if (mode === 'summary' || mode === 'opener') {
-      const message = raw.trim();
+      const message = plainReply(raw);
+      if (message) {
+        const q = countQuestions(message);
+        const off =
+          mode === 'opener' ? (q !== 1 ? (q === 0 ? 'no_question' : 'two_questions') : preambleSentences(message) > PREAMBLE_MAX ? 'long_preamble' : null) : q > 0 ? 'two_questions' : null;
+        if (off && !plainFirst && attempt < MAX_ATTEMPTS) {
+          plainFirst = { message, kind: off };
+          attemptMessages = [
+            ...attemptMessages,
+            { role: 'assistant', content: raw },
+            { role: 'user', content: mode === 'opener' ? OPENER_SHAPE_NUDGE : SUMMARY_SHAPE_NUDGE },
+          ];
+          continue;
+        }
+        if (off && plainFirst) {
+          // Still off after its one repair: the first is kept, with the fact on record.
+          return {
+            ok: true,
+            message: plainFirst.message,
+            evaluation: null,
+            usage,
+            failure: { kind: plainFirst.kind, status: res.status, requestId: lastRequestId, stage, mode, attempt, detail: `the ${mode} was off its shape after repair; the first was kept` },
+          };
+        }
+      }
+      if (!message && plainFirst) return kept('the repair came back empty', res.status, attempt);
       return message
         ? { ok: true, message, evaluation: null, usage }
         : {
@@ -1286,7 +1412,7 @@ async function call(
     // that is not there. Said under its own name, as for the registrar above.
     if (data.stop_reason === 'max_tokens') {
       trace.replies.push({ attempt, error: 'truncated', raw });
-      if (overflow) return kept('the repair call hit max_tokens', res.status, attempt);
+      if (overflow || plainFirst) return kept('the repair call hit max_tokens', res.status, attempt);
       return {
         ok: false,
         error: 'turn_truncated',
@@ -1331,36 +1457,69 @@ async function call(
       const noQuestion = requireQuestion && questions === 0;
       const longPreamble = preambleSentences(parsed.message) > PREAMBLE_MAX;
       const repeated = typeof notSameAs === 'string' && questions > 0 && sameQuestion(parsed.message, notSameAs);
+      const askedAgain =
+        !repeated && Array.isArray(askedBefore) && questions > 0 && askedBefore.some((q) => sameQuestion(parsed.message, q));
       const unanswered = answerFirst && questions > 0 && preambleSentences(parsed.message) === 0;
-      if (leak || twoQuestions || noQuestion || longPreamble || repeated || unanswered) {
+      // The shape of a turn: what lint fails it on. The rest are repairs of a reply
+      // that already has that shape.
+      const hard = leak || twoQuestions || noQuestion || longPreamble;
+      if (hard || unanswered || repeated || askedAgain) {
         // Two questions in one turn, none at all, or three sentences before the one
         // question: the reply is kept as the fallback, and the model is asked once
         // more — once — to fix the shape. A reply still off after that, or one that
         // arrives with no attempt left, is returned with the fact on record: an
         // interviewer that talks too much, or forgot to ask, is not a reason to
         // lose the turn.
-        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : longPreamble ? 'long_preamble' : repeated ? 'same_question' : 'unanswered_question';
-        const what = leak
-          ? 'turn spoke about the format to the person'
+        // After the shape, the person's question comes first (Ran, 16.12.2026: "אי
+        // אפשר להשאיר את המרואיין בלי מענה"): a reply that leaves it unanswered is
+        // sent back for that, also when its question is one already asked — the
+        // note then asks for both (router-guard, 16.12.2026: with the repeat first,
+        // the answer was never asked for). Then the same words.
+        const kind = leak
+          ? 'instrument_leak'
           : twoQuestions
-            ? 'turn asked more than one question'
+            ? 'two_questions'
             : noQuestion
-              ? 'turn asked no question'
+              ? 'no_question'
               : longPreamble
-                ? 'turn opened with a long preamble'
-                : repeated
-                  ? 'turn asked the question it returned to in the same words'
-                  : 'turn left the person\'s question without an answer';
-        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : longPreamble ? PREAMBLE_NUDGE : repeated ? SAME_QUESTION_NUDGE : ANSWER_FIRST_NUDGE;
-        // The one repair that fires on a reply that already passed every hard
-        // check: if what comes back is worse — two questions, none, a long
-        // preamble, a leak, the same words — the first reply is the turn
-        // (router-guard, 16.12.2026). Only "still unanswered" keeps the new one.
-        if (overflow?.kind === 'unanswered_question' && (leak || twoQuestions || noQuestion || longPreamble || repeated)) {
+                ? 'long_preamble'
+                : unanswered
+                  ? 'unanswered_question'
+                  : repeated
+                    ? 'same_question'
+                    : 'asked_before';
+        const what = {
+          instrument_leak: 'turn spoke about the format to the person',
+          two_questions: 'turn asked more than one question',
+          no_question: 'turn asked no question',
+          long_preamble: 'turn opened with a long preamble',
+          unanswered_question: "turn left the person's question without an answer",
+          same_question: 'turn asked the question it returned to in the same words',
+          asked_before: 'turn asked a question already asked, in the same words',
+        }[kind];
+        const nudge = {
+          instrument_leak: INSTRUMENT_NUDGE,
+          two_questions: ONE_QUESTION_NUDGE,
+          no_question: NO_QUESTION_NUDGE,
+          long_preamble: PREAMBLE_NUDGE,
+          unanswered_question: repeated || askedAgain ? ANSWER_FIRST_NEW_WORDS_NUDGE : ANSWER_FIRST_NUDGE,
+          same_question: SAME_QUESTION_NUDGE,
+          asked_before: ASKED_BEFORE_NUDGE,
+        }[kind];
+        // The repairs that fire on a reply that already has the turn's shape (the
+        // person's question, the same words) never make the turn worse (router-
+        // guard, 16.12.2026): if what comes back breaks the shape — two questions,
+        // none, a long preamble, a leak — or, on a repair for the words, leaves the
+        // person's question it had answered unanswered, the first reply is the
+        // turn, its evaluation with it. A repair that answers the person is better
+        // than the first reply whatever its wording, so the words alone never send
+        // it back.
+        const soft = overflow && ['unanswered_question', 'same_question', 'asked_before'].includes(overflow.kind);
+        if (soft && (hard || (overflow.kind !== 'unanswered_question' && unanswered))) {
           return {
             ...overflow.parsed,
             usage,
-            failure: { kind: 'unanswered_question', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `${overflow.what}; the repair came back worse, the first reply was kept` },
+            failure: { kind: overflow.kind, status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `${overflow.what}; the repair came back worse, the first reply was kept` },
           };
         }
         if (!overflow && attempt < MAX_ATTEMPTS) {
@@ -1373,7 +1532,7 @@ async function call(
           continue;
         }
         return {
-          ...parsed,
+          ...withFirstReading(parsed),
           usage,
           failure: {
             kind,
@@ -1387,17 +1546,35 @@ async function call(
         };
       }
     }
+    // The board asks one question, at its end (above, BOARD_SHAPE_NUDGE): sent back
+    // once; still two after that, it is the board, with the fact on record.
+    if (parsed.ok && mode === 'board' && countQuestions(parsed.message) > 1) {
+      if (!overflow && attempt < MAX_ATTEMPTS) {
+        overflow = { parsed, kind: 'two_questions', what: 'board asked more than one question' };
+        attemptMessages = [
+          ...attemptMessages,
+          { role: 'assistant', content: raw },
+          { role: 'user', content: BOARD_SHAPE_NUDGE },
+        ];
+        continue;
+      }
+      return {
+        ...parsed,
+        usage,
+        failure: { kind: 'two_questions', status: res.status, requestId: lastRequestId, stage, mode, attempt, detail: 'board asked more than one question after repair' },
+      };
+    }
     if (parsed.ok) {
       // A sentence about the format was cut and the rest is a clean turn: shown
       // without it, with the fact on record, so a prompt that keeps doing it is found.
       if (cutInstrument) {
         return {
-          ...parsed,
+          ...withFirstReading(parsed),
           usage,
           failure: { kind: 'instrument_leak', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: 'a sentence about the format was cut from the message' },
         };
       }
-      return { ...parsed, usage };
+      return { ...withFirstReading(parsed), usage };
     }
 
     // Parse failed — feed the broken turn back with a repair nudge and retry.

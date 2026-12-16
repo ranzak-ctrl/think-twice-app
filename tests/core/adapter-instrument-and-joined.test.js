@@ -101,6 +101,28 @@ describe('withoutInstrumentTalk', () => {
     expect(withoutInstrumentTalk('ההודעה לא נשלחה אליו, ומה עשית אז?', 'שלחתי לו הודעה והיא לא נשלחה').cut).toBe(0);
   });
 
+  // Production, 16.12.2026, on a continued answer: the interviewer told the person
+  // that what they added was recorded. The record is the registrar's.
+  it('cuts the sentence that says something was recorded; "נרשם" of the story, and an impression, stay', () => {
+    expect(withoutInstrumentTalk('הבושה נרשמה לצד העלבון. עכשיו, מה קרה בינך לבין אחיך מאז אותו ערב?')).toEqual({
+      text: 'עכשיו, מה קרה בינך לבין אחיך מאז אותו ערב?',
+      cut: 1,
+    });
+    expect(withoutInstrumentTalk('מתי היא נרשמה לחוג?', 'הבת שלי נרשמה לחוג בלי לשאול אותי').cut).toBe(0);
+    expect(withoutInstrumentTalk('איזה רושם זה השאיר עליך?').cut).toBe(0);
+    expect(withoutInstrumentTalk('מתי נרשמת לקורס?').cut).toBe(0);
+  });
+
+  // router-guard, 16.12.2026: the person's words reach the check only from the
+  // interviewer's window, and only as written — "להירשם" is not "נרשמה". A question
+  // is the story's, so the record's words are never cut from the sentence that asks.
+  it('never cuts the record words from the sentence that asks', () => {
+    expect(withoutInstrumentTalk('מתי היא נרשמה לחוג?', 'הבת שלי הלכה להירשם לחוג')).toEqual({ text: 'מתי היא נרשמה לחוג?', cut: 0 });
+    expect(withoutInstrumentTalk('כשזה נרשם בתיק שלך, מה הרגשת?', 'המורה רשם לי הערה בתיק').cut).toBe(0);
+    // A statement before it still goes.
+    expect(withoutInstrumentTalk('זה נרשם. ומה הרגשת אז?')).toEqual({ text: 'ומה הרגשת אז?', cut: 1 });
+  });
+
   it('a word the person said is theirs, not the instrument’s', () => {
     const q = 'כשהמנהל צעק על הפרומפט ששברת, מה הרגשת?';
     expect(withoutInstrumentTalk(q, 'המנהל צעק עליי שהפרומפט שלי שבר את המערכת')).toEqual({ text: q, cut: 0 });

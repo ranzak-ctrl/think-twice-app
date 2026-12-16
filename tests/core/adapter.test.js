@@ -171,8 +171,11 @@ describe('adapter complete() — JSON retry', () => {
 
   // Summary mode is plain text — the model returns prose, which must NOT be forced
   // through JSON parsing (live bug: no_json on every summary). (test-plan §א.5)
+  // The summary asks nothing since Ran's ruling of 24.10.2026 (no confirmation at
+  // the end of a stage); one that does is written once more (adapter-hand-over-
+  // shape.test.js).
   it('summary mode takes the raw text as the message — no JSON, no retry', async () => {
-    const prose = 'בוא נוודא שהבנתי נכון — קרה כך וכך. זה מדויק?';
+    const prose = 'אז הבנתי שקרה כך וכך, ושאחר כך יצאת מהחדר.';
     const fetchStub = makeFetch([prose]);
     vi.stubGlobal('fetch', fetchStub);
 
@@ -776,15 +779,18 @@ describe('adapter complete() — the model per interview, and one question per t
     expect(r.failure).toBeUndefined();
   });
 
-  it('summaries, openers and boards are not turns, and are not counted', async () => {
-    const SUMMARY = 'בוא נוודא שהבנתי נכון? זה מדויק? כן.';
+  // Not turns: no JSON, no evaluation, none of the turn's repairs. Their own shape
+  // is held since 16.12.2026 — a summary asks nothing, an opener asks once, a board
+  // asks once at its end — each in its own form (adapter-hand-over-shape.test.js).
+  it('summaries, openers and boards are not turns: a summary in its shape is one call, with no JSON asked for', async () => {
+    const SUMMARY = 'אז הבנתי שהספק הבטיח, שלא בדקת את האישור, ושזרקת את הארגזים מול כולם.';
     const fetchStub = makeFetch([SUMMARY]);
     vi.stubGlobal('fetch', fetchStub);
 
     const r = await complete({ ...ARGS, mode: 'summary' });
 
     expect(fetchStub).toHaveBeenCalledTimes(1);
-    expect(r.ok).toBe(true);
+    expect(r).toMatchObject({ ok: true, message: SUMMARY, evaluation: null });
     expect(r.failure).toBeUndefined();
   });
 });
@@ -841,6 +847,116 @@ describe('adapter complete() — the question returned to, in new words', () => 
     vi.stubGlobal('fetch', none);
     expect((await complete(ARGS)).failure).toBeUndefined();
     expect(none).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 16.12.2026: a whole live interview asked four questions again in exactly the
+// words of three and four turns before, each after the person repeated an answer.
+// The loop hands the adapter every question asked so far (`askedBefore`); a reply
+// whose question is one of them, word for word, is sent back once.
+describe('adapter complete() — a question already asked, word for word', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const bodyOf = (stub, i) => JSON.parse(stub.mock.calls[i][1].body);
+  const EARLIER = [
+    'אז ספר לי — מה קרה?',
+    'אני שומע שזה כבד מאוד לשמוע על עצמך. כשאתה אומר "אי אפשר לסמוך עליי", איפה אתה מרגיש את זה עכשיו, בגוף או במחשבה?',
+    'כשאתה נזכר באבא שלך ובאותם רגעים, מה הדבר הראשון שעולה לך מאז?',
+  ];
+  const AGAIN = JSON.stringify({ message: 'כשאתה אומר "אי אפשר לסמוך עליי", איפה אתה מרגיש את זה עכשיו, בגוף או במחשבה?', evaluation: { slots: {} } });
+  const NEXT = JSON.stringify({ message: 'ומה עשית מיד אחרי שניתקת?', evaluation: { slots: {} } });
+
+  it('a reply that asks an earlier question in its very words is asked once more — new words, or the next thing', async () => {
+    const fetchStub = makeFetch([AGAIN, NEXT]);
+    vi.stubGlobal('fetch', fetchStub);
+    const r = await complete({ ...ARGS, askedBefore: EARLIER });
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: true, message: 'ומה עשית מיד אחרי שניתקת?' });
+    expect(r.failure).toBeUndefined();
+    const nudge = bodyOf(fetchStub, 1).messages.at(-1);
+    expect(nudge).toEqual({ role: 'user', content: expect.stringContaining('זהה מילה במילה לשאלה ששאלת קודם בראיון') });
+    expect(nudge.content).toContain('בניסוח חדש');
+  });
+
+  it('the same words after the one repair are kept, with the fact on record; a new question goes through untouched', async () => {
+    const twice = makeFetch([AGAIN, AGAIN, AGAIN]);
+    vi.stubGlobal('fetch', twice);
+    const r = await complete({ ...ARGS, askedBefore: EARLIER });
+    expect(twice).toHaveBeenCalledTimes(2);
+    expect(r.failure).toMatchObject({ kind: 'asked_before', mode: 'turn' });
+
+    const fresh = makeFetch([NEXT]);
+    vi.stubGlobal('fetch', fresh);
+    expect((await complete({ ...ARGS, askedBefore: EARLIER })).failure).toBeUndefined();
+    expect(fresh).toHaveBeenCalledTimes(1);
+
+    // Close is not the same: other words around the same question go through.
+    const near = makeFetch([JSON.stringify({ message: 'איפה בגוף אתה מרגיש את זה עכשיו?', evaluation: { slots: {} } })]);
+    vi.stubGlobal('fetch', near);
+    expect((await complete({ ...ARGS, askedBefore: EARLIER })).failure).toBeUndefined();
+    expect(near).toHaveBeenCalledTimes(1);
+  });
+
+  // router-guard, 16.12.2026: the repair for the words never makes the turn worse,
+  // and never stands between the person and an answer to their question.
+  const R1 = JSON.stringify({ message: 'מה עשית אחרי שניתקת?', evaluation: { slots: { trigger: 1 } } });
+  const TWO = JSON.stringify({ message: 'מתי זה היה, ומי היה שם?', evaluation: { slots: { trigger: 2 } } });
+  const NONE = JSON.stringify({ message: 'אני מבין.', evaluation: { slots: { trigger: 2 } } });
+  const ANSWERED_AGAIN = JSON.stringify({ message: 'אנחנו עדיין בשלב של מה שקרה. מה עשית אחרי שניתקת?', evaluation: { slots: {} } });
+  const BARE_NEW = JSON.stringify({ message: 'איך הגבת באותו רגע?', evaluation: { slots: {} } });
+
+  it('a repair for the words that comes back with two questions, or none, leaves the first reply as the turn — its evaluation too', async () => {
+    for (const worse of [TWO, NONE]) {
+      vi.stubGlobal('fetch', makeFetch([R1, worse]));
+      const r = await complete({ ...ARGS, requireQuestion: true, askedBefore: ['מה עשית אחרי שניתקת?'] });
+      expect(r.message).toBe('מה עשית אחרי שניתקת?');
+      expect(r.evaluation.slots).toEqual({ trigger: 1 });
+      expect(r.failure).toMatchObject({ kind: 'asked_before', detail: expect.stringContaining('the first reply was kept') });
+    }
+  });
+
+  it('when the person asked something, a bare repeat is sent back for the answer first — and for new words in the same note', async () => {
+    const f = makeFetch([R1, ANSWERED_AGAIN]);
+    vi.stubGlobal('fetch', f);
+    const r = await complete({ ...ARGS, askedBefore: ['מה עשית אחרי שניתקת?'], answerFirst: true });
+    const nudge = bodyOf(f, 1).messages.at(-1).content;
+    expect(nudge).toContain('קודם משפט אחד שעונה על השאלה שלו');
+    expect(nudge).toContain('לא במילים של שאלה שכבר שאלת');
+    // The repair answered; that it asked in the old words again does not send it back.
+    expect(r.message).toBe('אנחנו עדיין בשלב של מה שקרה. מה עשית אחרי שניתקת?');
+    expect(r.failure).toMatchObject({ kind: 'asked_before' });
+  });
+
+  it('an answer-first repair that answers is the turn, even when its question was asked before', async () => {
+    const f = makeFetch([BARE_NEW, ANSWERED_AGAIN]);
+    vi.stubGlobal('fetch', f);
+    const r = await complete({ ...ARGS, askedBefore: ['מה עשית אחרי שניתקת?'], answerFirst: true });
+    expect(bodyOf(f, 1).messages.at(-1).content).toContain('קודם משפט אחד שעונה על השאלה שלו');
+    expect(r.message).toBe('אנחנו עדיין בשלב של מה שקרה. מה עשית אחרי שניתקת?');
+  });
+
+  // router-guard, 16.12.2026: the kept repair's own slots were empty, so the turn's
+  // progress was lost and the saturation count moved. The reading is the first's.
+  it('a repair for the words, or for the answer, keeps the first reply\'s reading — only the message and its aim are new', async () => {
+    const first = JSON.stringify({ message: 'מה עשית אחרי שניתקת?', evaluation: { slots: { trigger: 1, timeline: 2 }, new_info: true, asks: 'stage1.timeline' } });
+    const repair = JSON.stringify({ message: 'ומה קרה מיד אחרי שהטלפון נסגר?', evaluation: { slots: {}, new_info: false, asks: 'stage1.auto_reaction' } });
+    vi.stubGlobal('fetch', makeFetch([first, repair]));
+    const r = await complete({ ...ARGS, askedBefore: ['מה עשית אחרי שניתקת?'] });
+    expect(r.message).toBe('ומה קרה מיד אחרי שהטלפון נסגר?');
+    expect(r.evaluation.slots).toEqual({ trigger: 1, timeline: 2 });
+    expect(r.evaluation.asks).toBe('stage1.auto_reaction');
+  });
+
+  it('the question returned to keeps its own note: new words for it, not "the next thing"', async () => {
+    const fetchStub = makeFetch([AGAIN, NEXT]);
+    vi.stubGlobal('fetch', fetchStub);
+    await complete({ ...ARGS, notSameAs: EARLIER[1], askedBefore: EARLIER });
+    expect(bodyOf(fetchStub, 1).messages.at(-1).content).toContain('השאלה בתשובה הקודמת זהה מילה במילה לשאלה ששאלת קודם, והמרואיין כבר שמע אותה');
   });
 });
 
