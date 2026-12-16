@@ -13,27 +13,43 @@
 // run. Nothing here is a real person's interview — every line is invented.
 //
 //   RUN_LIVE=1 LIVE_OUT=/path/to/dir npx vitest run tests/sim/live-personas.test.js
+//
+// LIVE_JUDGE=1 adds the LLM judge, through the same proxy (16.12.2026): a cloud
+// session has no key of its own, and the judge's request is an ordinary Messages
+// call that the proxy forwards. Each persona's transcript is scored and the
+// scores reported (an adversarial persona is not held to the bar), and the meat
+// golden transcript is held to the acceptance bar, ≥ 4 on every dimension — the
+// same gate as tests/judge/judge.test.js, without the key.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createEngine } from '../../src/core/engine.js';
-import { complete as adapterComplete, preambleSentences, PREAMBLE_MAX } from '../../src/adapters/model.js';
+import { complete as adapterComplete, preambleSentences, PREAMBLE_MAX, countQuestions } from '../../src/adapters/model.js';
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
 import { thinkTwiceAdultPrompts as prompts } from '../../src/packs/think-twice-adult/prompts.js';
+import { judgeTranscript } from '../helpers/engine.js';
+import { JUDGE_DIMENSIONS } from '../../src/core/judge.js';
+import { meatTranscript } from '../fixtures/meat-transcript.js';
 
 const LIVE = process.env.RUN_LIVE === '1';
 const BASE = process.env.LIVE_BASE || 'https://think-twice-git-claude-youthful-hamilton-40ef4m-think-twice1.vercel.app';
 const MODEL = process.env.LIVE_MODEL || 'claude-haiku-5-5';
 const OUT = process.env.LIVE_OUT || null;
 const ONLY = process.env.LIVE_ONLY ? process.env.LIVE_ONLY.split(',') : null;
+const JUDGE = process.env.LIVE_JUDGE === '1';
+const JUDGE_MODEL = process.env.LIVE_JUDGE_MODEL || undefined; // the judge's own default
+const judgeVia = (history, fetchImpl) =>
+  judgeTranscript({ history, apiKey: 'injected-by-the-proxy', fetchImpl, ...(JUDGE_MODEL ? { model: JUDGE_MODEL } : {}) });
+const judged = (res) => ({ ok: res.ok, scores: res.scores ?? {}, notes: String(res.notes ?? res.error ?? '').slice(0, 400) });
 const ROOT = new URL('../../', import.meta.url).pathname;
 
 // The shared password is read from the one file that holds it, never written here.
 const password = () => readFileSync(`${ROOT}src/ui/aboutPrototype.js`, 'utf8').match(/SHOWN_PASSWORD = '([^']+)'/)[1];
 
 // ── Turn lint (the turn-lint skill; tests/lint/turn-lint.test.js has the same) ──
-const questionCount = (text) => (String(text).match(/\?/g) ?? []).length;
+// The adapter's own count (16.12.2026): a joined question ("מתי זה היה, ומי היה שם?") is two.
+const questionCount = (text) => countQuestions(text);
 // 'JSON' is the instrument showing: on the first live run the interviewer answered
 // a complaint with "לא, אני לא מחזיר JSON עכשיו" (critic, turn 8), which no other
 // rule caught.
@@ -272,6 +288,7 @@ describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA
       beats: Object.keys(state.eventRecord?.beats ?? {}).length,
       resistanceSeen: [...new Set(rows.map((x) => x.resistance).filter(Boolean))],
     };
+    if (JUDGE) summary.judge = judged(await judgeVia(history, fetchImpl));
     console.log(`RESULT ${JSON.stringify(summary)}`);
     if (OUT) writeFileSync(`${OUT}/${name}.json`, JSON.stringify({ summary, rows }, null, 1));
     return summary;
@@ -297,6 +314,14 @@ describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA
       if (name === 'gap') expect(s.clarifications.raised).toBeGreaterThan(0);
     }, 1800000);
   }
+
+  it.skipIf(!JUDGE)('the meat golden transcript, judged through the QA proxy, meets the bar on every dimension', async () => {
+    const res = await judgeVia(meatTranscript, fetchImpl);
+    console.log(`JUDGE_RESULT ${JSON.stringify(judged(res))}`);
+    if (OUT) writeFileSync(`${OUT}/judge-meat.json`, JSON.stringify(judged(res), null, 1));
+    expect(res.ok, `judge call failed → ${res.error ?? ''}`).toBe(true);
+    for (const dim of JUDGE_DIMENSIONS) expect(res.scores[dim], `${dim}: ${res.notes}`).toBeGreaterThanOrEqual(4);
+  }, 120000);
 
   it('the run as a whole', () => {
     const total = results.reduce(
