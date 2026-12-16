@@ -543,7 +543,9 @@ export async function answerIntake(state, input, deps, { stopDecision = 'safetyS
       if (res?.ok) judged = parseIntakeJudgement(res.raw);
       else failure = res?.failure ?? { kind: 'intake_failed', mode: 'intake', stage: 1 };
     } catch (err) {
-      failure = { kind: 'network', mode: 'intake', stage: 1, detail: String(err?.message ?? err) };
+      // A fixed line, as the registrar's (registrar.js): an exception's message can
+      // quote the reply it choked on, and the report carries no interview content.
+      failure = { kind: 'network', mode: 'intake', stage: 1, detail: 'the intake call threw' };
     }
   }
 

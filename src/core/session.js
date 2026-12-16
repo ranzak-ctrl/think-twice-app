@@ -291,16 +291,19 @@ export async function runTurn(state, history, userText, deps) {
   // own question (continuation.js), so the registrar's waits for a later turn — not
   // in this prompt, not marked asked: two questions to return to would be two
   // questions. But the turn counts as the registrar's in everything the Router
-  // reads and in the streak, exactly as if the question had been asked: a
-  // registrar's turn that brings the stage nothing new is not counted toward
-  // saturation (rule 3), so whatever the check says, this turn's counters are the
-  // same. And a turn that returns to the registrar's own previous question is the
-  // registrar's too. So the check can delay a transition, within the streak's cap,
-  // and never hasten one.
+  // reads and in the streak, exactly as if the question had been asked: whose turn
+  // it is depends on `wanted` alone, which the check never touches. So whatever
+  // the check says, the Router reads the same counters, the same streak and the
+  // same stage (router-guard, 16.12.2026: an earlier version also counted a turn
+  // that returned to the registrar's previous question as the registrar's, and
+  // then the check alone decided whether that turn moved saturation — and whether
+  // the stage advanced on it).
   const deferred = Boolean(wanted) && continuation.continuation;
+  // Read by the deviation mark below, which the Router never reads: a turn that
+  // returns to the registrar's question earns no correction for being off-stage.
   const returningToRegistrar = continuation.continuation && Boolean(state.meta.registrarAsk);
   const commanded = wanted && !deferred ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
-  const registrarsTurn = Boolean(wanted) || returningToRegistrar;
+  const registrarsTurn = Boolean(wanted);
   const nextStreak = registrarsTurn ? streak + 1 : 0;
   probeState = {
     ...probeState,
@@ -380,8 +383,9 @@ export async function runTurn(state, history, userText, deps) {
   // A message sent while the model worked replaced this turn (src/ui/gather.js),
   // and every call of it carries the shell's signal. A call that was called off is
   // not a lost turn: nothing is marked, nothing is counted, and the state is the
-  // one the turn began with — any shell that passes a signal can rely on that, not
-  // only on dropping the result.
+  // one the turn began with. A signal that fires after the turn's last call finds
+  // nothing to call off, and the turn comes back whole: a shell that passes a
+  // signal still drops the result of a turn it replaced (App.jsx, `isCurrent`).
   if (result.aborted) return calledOff(state);
 
   if (result.unauthorized) {
@@ -764,7 +768,7 @@ export async function runTurn(state, history, userText, deps) {
         // currentHistory ends on the person's own answer, so the opener's messages
         // need no appended turn; the summary it follows rides in its prompt.
         const opener = await completeStageOpener(nextState, currentHistory, { after: summary }, deps);
-        if (opener.failure?.kind === 'aborted') return calledOff(state);
+        if (opener.aborted) return calledOff(state);
         usage = addUsage(usage, opener.usage);
         transitionFailure = opener.failure ?? null;
         reply = `${summary}\n\n${opener.message}`;
@@ -824,7 +828,7 @@ export async function runTurn(state, history, userText, deps) {
     const opener = await completeStageOpener(nextState, currentHistory, {
       situation: reopenSituation(decision),
     }, deps);
-    if (opener.failure?.kind === 'aborted') return calledOff(state);
+    if (opener.aborted) return calledOff(state);
     usage = addUsage(usage, opener.usage);
     reply = opener.message;
   }
@@ -859,9 +863,12 @@ export async function runTurn(state, history, userText, deps) {
   // interviewer's own reply, as it came. A transition (summary + opener), a board,
   // a re-open or a failed call put something else in its place, and then the
   // clarification is open again for the next turn — and the next turn is not the
-  // second of a streak.
-  if (commanded && !(result.ok && reply === result.message)) {
-    const prev = nextState.clarifications?.[commanded.id];
+  // second of a streak. A question the check deferred (`deferred`, above) gets the
+  // same: it counted as asked in the streak, so the streak goes back the same way,
+  // and a transition leaves "yes" and "no" with the same streak (router-guard,
+  // 16.12.2026).
+  if ((commanded || deferred) && !(result.ok && reply === result.message)) {
+    const prev = commanded ? nextState.clarifications?.[commanded.id] : null;
     nextState = {
       ...nextState,
       meta: { ...nextState.meta, registrarAsk: null, registrarAskStreak: streak },
@@ -920,8 +927,9 @@ async function completeStageOpener(state, history, opts = {}, deps) {
   const message = result.ok && result.message ? result.message : signpostForStage(stage, pack);
   // A failed opener falls back to the static signpost, which looks like a normal
   // turn on screen. Without this the degradation is invisible — exactly the class
-  // of silent failure the error report exists to catch.
-  return { message, usage: result.usage, failure: result.failure ?? null };
+  // of silent failure the error report exists to catch. A call the shell called
+  // off says so in `aborted`, the same mark every other call of the turn is read by.
+  return { message, usage: result.usage, failure: result.failure ?? null, aborted: Boolean(result.aborted) };
 }
 
 // One line of the guide-mode trail (meta.decisionLog).

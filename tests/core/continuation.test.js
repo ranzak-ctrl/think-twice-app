@@ -293,6 +293,61 @@ describe('the check can delay a transition, never hasten one', () => {
     expect(yes).toEqual(no);
     expect(yes.stage).toBe(1);
   });
+
+  // router-guard, 16.12.2026 (the re-review, finding 1): the turn after the
+  // registrar's question, with no new question to ask, counted as the registrar's
+  // on a "yes" only — so the check decided whether stage 1 advanced on it, and the
+  // streak could reach five. Whose turn it is now rests on `wanted` alone.
+  const adultRun = async (continued, { streak, registrar = {}, slots = {} }) => {
+    const { thinkTwiceAdult: adult } = await import('../../src/packs/think-twice-adult/pack.js');
+    const { thinkTwiceAdultPrompts: adultTexts } = await import('../../src/packs/think-twice-adult/prompts.js');
+    const m = model({ continued, registrar });
+    const complete = async (req) => {
+      if (!req.mode) return { ok: true, message: 'ומה עשית אז?', evaluation: { slots, new_info: Object.keys(slots).length > 0 } };
+      return m.complete(req);
+    };
+    const e = createEngine({ pack: adult, prompts: adultTexts, complete });
+    const s0 = e.createState();
+    const first = adult.stages[0];
+    const ids = first.slots.map((sl) => sl.id);
+    const coverage = { ...s0.coverage, [first.key]: Object.fromEntries(ids.map((id, i) => [id, i === ids.length - 1 ? 1 : 2])) };
+    const asked = { id: 'c0', question: 'באיזה סדר זה קרה?', about: 'order', settled: false, askedTurn: 1, askedStage: 1, seq: 1 };
+    const start = {
+      ...s0,
+      intake: null,
+      coverage,
+      clarifications: { c0: asked },
+      meta: { ...s0.meta, saturationCount: 1, questionCount: 6, registrarAsk: { id: 'c0', question: asked.question, about: 'order' }, registrarAskStreak: streak, recordedThroughTurn: 1 },
+    };
+    const out = await e.runTurn(start, [Q1, A1, { role: 'assistant', content: asked.question }], 'וגם התביישתי');
+    return {
+      decision: out.decision,
+      stage: out.nextState.meta.currentStage,
+      questions: out.nextState.meta.questionCount,
+      saturation: out.nextState.meta.saturationCount,
+      streak: out.nextState.meta.registrarAskStreak,
+    };
+  };
+
+  it('on the turn after the registrar\'s question, with none to ask now, the same decision whatever the check says', async () => {
+    for (const streak of [1, 4]) {
+      const no = await adultRun(false, { streak });
+      const yes = await adultRun(true, { streak });
+      expect(yes).toEqual(no);
+      expect(yes.streak).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('a deferred question\'s streak goes back on a transition, as an asked one\'s does', async () => {
+    const opts = { streak: 3, registrar: { clarifications: [{ id: 'c1', question: 'מי עוד היה שם?', about: 'actor', settled: false }] } };
+    const { thinkTwiceAdult: adult } = await import('../../src/packs/think-twice-adult/pack.js');
+    const last = adult.stages[0].slots.at(-1).id;
+    const no = await adultRun(false, { ...opts, slots: { [last]: 2 } });
+    const yes = await adultRun(true, { ...opts, slots: { [last]: 2 } });
+    expect(yes).toEqual(no);
+    expect(yes.stage).toBe(2);
+    expect(yes.streak).toBe(3);
+  });
 });
 
 
@@ -334,5 +389,31 @@ describe('a called-off turn changes nothing, whichever shell passed the signal',
     const start = e.createState();
     const out = await e.runTurn(start, [Q1, A1, Q2], 'כי הוא צעק');
     expect(out).toEqual({ nextState: start, reply: null, aborted: true, decision: null });
+  });
+
+  // router-guard, 16.12.2026 (the re-review, finding 3): the opener's call was read
+  // by its failure's kind, every other call by `aborted`. A call that says
+  // `aborted` and nothing else now ends the turn there too.
+  it('an opener called off ends the turn there, read by the same mark as every other call', async () => {
+    const first = four.stages[0];
+    const complete = async (req) => {
+      if (req.mode === 'opener') return { ok: false, aborted: true, message: null };
+      if (req.mode === 'summary') return { ok: true, message: 'סיכום.', evaluation: null };
+      if (!req.mode) return { ok: true, message: 'ומה עוד?', evaluation: { slots: Object.fromEntries(first.slots.map((sl) => [sl.id, 2])), new_info: true } };
+      return model().complete(req);
+    };
+    const e = createEngine({ pack: four, prompts: texts, complete });
+    const start = e.createState();
+    const out = await e.runTurn(start, [Q1, A1, Q2], 'כי הוא צעק');
+    expect(out).toEqual({ nextState: start, reply: null, aborted: true, decision: null });
+  });
+});
+
+describe('the report carries no words from a failed call', () => {
+  it('a check that threw: a fixed line, not the exception\'s message', async () => {
+    const complete = async () => { throw new SyntaxError('Unexpected token ה in JSON at position 3: "הוא צעק"'); };
+    const out = await checkContinuation({ history: [Q1, A1, Q2, { role: 'user', content: 'ועצב' }], prompts: texts, complete, stage: 1 });
+    expect(out.failure).toMatchObject({ kind: 'exception', mode: 'continuation' });
+    expect(out.failure.detail).not.toMatch(/צעק|JSON|token/);
   });
 });

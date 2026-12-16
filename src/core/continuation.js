@@ -15,7 +15,9 @@
 // interviewer is told, hidden, to take in what was added and return to its own
 // question (prompts.continuationNote, promptBuilder.js). The model proposes; the
 // code decides what the interviewer is told. Nothing here reaches the Router: the
-// turn is an ordinary turn, scored and counted like any other.
+// turn is scored and counted like any other, and a registrar's question the yes
+// defers still counts as asked (session.js), so on that turn the Router reads the
+// same thing either way; the question comes a turn later.
 //
 // Portable like the rest of the core: the call is the injected `complete`.
 
@@ -99,7 +101,9 @@ export async function checkContinuation({ history, prompts, complete, stage }) {
       continuation: false,
       ran: true,
       usage: null,
-      failure: { kind: 'exception', status: null, requestId: null, stage, mode: 'continuation', attempt: 1, detail: String(err?.message ?? err) },
+      // A fixed line, not the exception's own message: a parser's error can quote
+      // the reply it choked on, and the report carries no interview content.
+      failure: { kind: 'exception', status: null, requestId: null, stage, mode: 'continuation', attempt: 1, detail: 'the continuation call threw' },
     };
   }
   if (!out?.ok) {
