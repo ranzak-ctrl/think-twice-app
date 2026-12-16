@@ -33,7 +33,7 @@ describe('the address chooses the interview', () => {
 
   it('runs the adult interview, with its own words, when no address asks otherwise', () => {
     expect(interview.pack).toBe(thinkTwiceAdult);
-    expect(interviewCopy.opening).toBe('אז ספר לי — מה קרה?');
+    expect(interviewCopy.opening).toEqual({ male: 'אז ספר לי — מה קרה?', female: 'אז ספרי לי — מה קרה?', neutral: 'אז ספר/י לי — מה קרה?' });
     expect(interviewCopy.badge).toBeUndefined();
   });
 });

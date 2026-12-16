@@ -35,7 +35,9 @@ import { thinkTwiceParentsMigrations } from '../packs/think-twice-parents/migrat
 const COPY = {
   [thinkTwiceAdult.id]: {
     // Ran's wording, revised 15.8.2026 (see App.jsx on why the frame left the turn).
-    opening: 'אז ספר לי — מה קרה?',
+    // One per form of address since the intake (Ran, 16.12.2026): it is the first
+    // thing said after the person chose how to be addressed.
+    opening: { male: 'אז ספר לי — מה קרה?', female: 'אז ספרי לי — מה קרה?', neutral: 'אז ספר/י לי — מה קרה?' },
     preamble:
       'אם קרה משהו שהסעיר אותך והוא עדיין רץ לך בראש — כאן המקום לעבור עליו לאט. ' +
       'נתחיל ממה שקרה בפועל, נמשיך להבין למה זה תפס אותך ככה, ונתקדם יחד אל ' +

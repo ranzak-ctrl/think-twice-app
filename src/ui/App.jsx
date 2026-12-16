@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import Chat from './Chat.jsx';
+import Intake from './Intake.jsx';
 import { reportFailure } from '../adapters/errorReport.js';
 import GuidePanel from './GuidePanel.jsx';
 import StageRail from './StageRail.jsx';
@@ -27,6 +28,7 @@ import { APP_VERSION } from '../adapters/appVersion.js';
 import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
 import { withoutTrailingNotice, retryTarget } from './lostTurn.js';
+import { textFor } from '../core/intake.js';
 
 // Why an export was not loaded — said plainly to whoever chose the file.
 const IMPORT_REFUSAL = {
@@ -74,11 +76,18 @@ const OPENING_QUESTION = interviewCopy.opening;
 // Messages carry a timestamp so the chat can show one; `at` is additive and
 // ignored by the core (formatHistory maps role/content only), so older exports
 // import cleanly without it.
-const openingMessage = () => ({
+//
+// In the person's form of address once the intake has set it (Ran, 16.12.2026):
+// the opening may be one string or one per form (interview.js).
+const openingMessage = (address = 'neutral') => ({
   role: 'assistant',
-  content: OPENING_QUESTION,
+  content: textFor(OPENING_QUESTION, address),
   at: Date.now(),
 });
+
+// The transcript an interview starts with: nothing while its intake is still
+// asking (the intake is not a chat), the opening question otherwise.
+const startingHistory = (state) => (interview.intakeQuestion(state) ? [] : [openingMessage(interview.addressOf(state))]);
 
 // The drawing beside the chat is closed when the app comes up (Ran, 8.12.2026).
 const MAP_OPEN_AT_START = false;
@@ -92,7 +101,9 @@ const CHAT_MIN = 360;
 
 export default function App({ onUnauthorized }) {
   const [state, setState] = useState(() => interview.createState());
-  const [history, setHistory] = useState(() => [openingMessage()]);
+  const [history, setHistory] = useState(() => startingHistory(interview.createState()));
+  // The intake agent's redirect line, shown above the next intake question.
+  const [intakeRedirect, setIntakeRedirect] = useState(null);
   const [guideOpen, setGuideOpen] = useState(false);
   // Whether the case map is on screen. THE APP COMES UP WITH IT CLOSED (Ran,
   // 8.12.2026: the drawing looks bad and does not tell the story right). The
@@ -167,6 +178,8 @@ export default function App({ onUnauthorized }) {
   // Built once and used twice: the drawing itself, and the header toggle, which
   // only appears once there is something on the map to hide.
   const map = useMemo(() => interview.buildMap(state), [state]);
+  // The intake's question, while it is still asking (never over a file opened to read).
+  const intakeQuestion = viewing ? null : interview.intakeQuestion(state);
 
   // Nothing is persisted anywhere (no server, no storage — see CLAUDE.md), so
   // anything past the opening message is lost for good unless it is saved to a
@@ -327,6 +340,40 @@ export default function App({ onUnauthorized }) {
       }
     },
     [state, onUnauthorized, recordFailure]
+  );
+
+  // One intake answer (Intake.jsx; src/core/intake.js). The engine checks it for
+  // acute distress before anything else reads it; on a stop the transcript holds
+  // the stop message alone, exactly as after a chat turn. When the last answer is
+  // in, the chat opens on the opening question in the person's form of address,
+  // and the drawing opens in the middle of the screen with the intake's answers
+  // already on it (Ran, 16.12.2026: "בסוף ה intake הממשק של השיחה עובר ימינה
+  // והמסך המרכזי מתפנה לטובת הייצוג הויזואלי של הסיפור").
+  const handleIntakeAnswer = useCallback(
+    async (input) => {
+      if (loading) return;
+      setLoading(true);
+      try {
+        const out = await interview.answerIntake(state, input);
+        if (out.decision) {
+          setState(out.nextState);
+          setIntakeRedirect(null);
+          setHistory([{ role: 'assistant', content: out.reply, at: Date.now() }]);
+          return;
+        }
+        if (out.invalid || out.ignored) return;
+        if (out.failure) recordFailure(out.failure, out.nextState);
+        setState(out.nextState);
+        setIntakeRedirect(out.redirect ?? null);
+        if (out.nextState.intake?.done) {
+          setHistory([openingMessage(interview.addressOf(out.nextState))]);
+          setMapOpen(true);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [state, loading, recordFailure]
   );
 
   const handleUserMessage = useCallback(
@@ -532,7 +579,8 @@ export default function App({ onUnauthorized }) {
     setRegistrarNotices([]);
     setServedModels([]);
     setRevisions(Array.isArray(session.revisions) ? session.revisions : []);
-    setHistory(Array.isArray(session.history) && session.history.length ? session.history : [openingMessage()]);
+    setHistory(Array.isArray(session.history) && session.history.length ? session.history : startingHistory(importState(JSON.stringify(session))));
+    setIntakeRedirect(null);
     // A person's file of an unfinished interview opens straight into it, the
     // composer open: opening it is wanting to go on (Ran, 14.10.2026 — "הצ'אט
     // פשוט צריך להיות פתוח. זו לחיצה מיותרת"). One that ended opens for reading,
@@ -677,7 +725,7 @@ export default function App({ onUnauthorized }) {
             {/* Only once the map holds something. A toggle for an empty panel is a
                 control that appears to do nothing, and this one sits next to the
                 first answer of the interview, where confusion is expensive. */}
-            {!map.isEmpty && (
+            {(!map.isEmpty || map.background) && !intakeQuestion && (
               <button
                 className={`btn btn-map${mapOpen ? ' is-on' : ''}`}
                 onClick={() => setMapOpen((open) => !open)}
@@ -708,6 +756,15 @@ export default function App({ onUnauthorized }) {
             the whole of the first answer and only widens once the map has
             something true on it — see src/core/storyMap.js. */}
         <div className="main-body">
+          {intakeQuestion ? (
+            <Intake
+              question={intakeQuestion}
+              preamble={interviewCopy.preamble}
+              redirect={intakeRedirect}
+              busy={loading}
+              onAnswer={handleIntakeAnswer}
+            />
+          ) : (
           <Chat
             history={history}
             loading={loading}
@@ -719,9 +776,12 @@ export default function App({ onUnauthorized }) {
             onSend={handleUserMessage}
             onRetry={handleRetry}
             viewing={viewing}
-            preamble={interviewCopy.preamble}
+            // An interview with an intake showed its preamble above the first
+            // intake question; it is not shown a second time over the chat.
+            preamble={state.intake ? '' : interviewCopy.preamble}
           />
-          {mapOpen && <StoryMap map={map} stale={guideOpen ? (lastRegistrar?.behind ?? 0) : 0} />}
+          )}
+          {mapOpen && !intakeQuestion && <StoryMap map={map} stale={guideOpen ? (lastRegistrar?.behind ?? 0) : 0} />}
           <StageRail
             stage={state.meta.currentStage}
             sessionComplete={state.meta.sessionComplete}

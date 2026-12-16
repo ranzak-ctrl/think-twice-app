@@ -305,6 +305,21 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
         )}
       </Section>
 
+      {/* The intake (Ran, 16.12.2026): what the person answered before the story,
+          the form of address it set, and where the intake agent read the start
+          of the story. A tester's view of what every prompt now carries. */}
+      {state.intake && Object.keys(state.intake.answers ?? {}).length > 0 && (
+        <Section title={state.intake.done ? 'רקע מהפתיחה' : `רקע מהפתיחה (${state.intake.step}/${pack.intake?.questions?.length ?? '?'})`}>
+          {(pack.intake?.questions ?? [])
+            .filter((q) => state.intake.answers?.[q.id])
+            .map((q) => {
+              const a = state.intake.answers[q.id];
+              const shown = a.point && a.point !== a.text ? `${a.point} · (נקודה מתוך: ${a.text})` : a.text;
+              return <Row key={q.id} label={a.details ? `${q.label} ✱` : q.label} value={shown} />;
+            })}
+        </Section>
+      )}
+
       {/* Tester feedback collected on individual interviewer questions. Rides in
           the export; never sent to the model. */}
       <Section title={`הערות בודק (${notes.length})`}>

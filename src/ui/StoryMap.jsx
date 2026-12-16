@@ -599,8 +599,34 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
 // registrar has not recorded, so the drawing is behind the conversation. The app
 // passes it in guide mode only (fix plan ב3, 8.12.2026 — an hour and a half ran
 // with a frozen drawing and nothing on it said so).
+//
+// The intake's answers head the drawing from the moment the intake ends (Ran,
+// 16.12.2026: "פרטי ה intake כבר מופיעים באיור"): the event as its title, the
+// facts under it, the person's name and age beside them. They are the person's
+// own words, so nothing here is provisional; the drawing below it grows as the
+// registrar records the story.
+export function Background({ background }) {
+  if (!background) return null;
+  const { title, facts = [], self = [] } = background;
+  return (
+    <header className="story-head">
+      {self.length > 0 && <p className="story-self">{self.join(' · ')}</p>}
+      {title && <h2 className="story-title">{title}</h2>}
+      {facts.length > 0 && (
+        <ul className="story-facts">
+          {facts.map((f) => (
+            <li key={f.label}>
+              <span className="story-fact-label">{f.label}</span> {f.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </header>
+  );
+}
+
 export default function StoryMap({ map, stale = 0 }) {
-  if (!map || map.isEmpty) return null;
+  if (!map || (map.isEmpty && !map.background)) return null;
   return (
     <aside className="story" aria-label="מפת הסיפור">
       {stale > 0 && (
@@ -608,7 +634,8 @@ export default function StoryMap({ map, stale = 0 }) {
           {stale === 1 ? 'האיור לא מעודכן: התור האחרון לא נרשם' : `האיור לא מעודכן: ${stale} תורות לא נרשמו`}
         </p>
       )}
-      <Board {...map} />
+      <Background background={map.background} />
+      {!map.isEmpty && <Board {...map} />}
       <p className="story-foot">אם משהו כאן לא מדויק — כתוב לי בהודעה הבאה ואתקן.</p>
     </aside>
   );

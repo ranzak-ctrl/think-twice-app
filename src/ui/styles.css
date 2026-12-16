@@ -2804,3 +2804,176 @@ button {
   line-height: 1.5;
 }
 
+
+/* ------------------------------------------------------------ intake -- */
+/* The intake (Ran, 16.12.2026; Intake.jsx): one question in the grey box, the
+   answer right under it, and nothing else on the page. The box is the preamble's
+   own — grey fill, orange edge, 17px — so the first screen reads exactly as it
+   did, with the question now inside it; it sits in the middle of the free space
+   rather than under the header, because there is no conversation to make room
+   for. No chat, no transcript: each question replaces the last. */
+.intake {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px max(16px, env(safe-area-inset-left, 0px)) 24px max(16px, env(safe-area-inset-right, 0px));
+}
+
+.intake-card {
+  width: 100%;
+  max-width: var(--column-content);
+  margin-inline: auto;
+  padding: 18px 22px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+  background: #eceded;
+  font-size: 17px;
+  line-height: 1.8;
+  color: var(--text);
+  text-wrap: pretty;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intake-card p {
+  margin: 0;
+}
+
+.intake-preamble {
+  color: var(--text);
+}
+
+/* The redirect line is said before the question, in the interviewer's voice:
+   quieter than the question it introduces. */
+.intake-redirect {
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.intake-ask {
+  font-weight: 600;
+}
+
+.intake-preamble + .intake-ask,
+.intake-redirect + .intake-ask {
+  padding-top: 10px;
+  border-top: 1px solid var(--accent-line);
+}
+
+/* The answer: the composer's own pill for a typed answer, a row of options for a
+   single choice. */
+.intake-field {
+  width: 100%;
+}
+
+.intake-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.55;
+  padding-block: 5px;
+  padding-inline: 16px 10px;
+  min-height: var(--send-size);
+  direction: rtl;
+}
+
+.intake-field input::placeholder {
+  color: var(--text-faint);
+}
+
+.intake-answer {
+  width: 100%;
+  max-width: var(--column-content);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intake-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.intake-option {
+  font: inherit;
+  font-size: 15px;
+  padding: 9px 18px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.intake-option:hover:not(:disabled),
+.intake-option.is-on {
+  border-color: var(--accent);
+  background: var(--surface-accent);
+}
+
+.intake-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.intake-busy {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
+/* ------------------------------------- the intake's answers on the drawing -- */
+/* Ran, 16.12.2026: "פרטי ה intake כבר מופיעים באיור". The heading of the drawing
+   from the moment the intake ends: the event, the facts, the person. Ink on
+   paper like the drawing under it — no fills, no colour that means anything. */
+.story-head {
+  margin: 0 0 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+}
+
+.story-self {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.story-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  text-wrap: balance;
+}
+
+.story-facts {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.story-fact-label {
+  color: var(--text-faint);
+  margin-inline-end: 4px;
+}

@@ -1,0 +1,68 @@
+// The intake screen (Ran, 16.12.2026; src/ui/Intake.jsx): one question in the grey
+// box, the answer under it, no chat. Rendered to a string — the behaviour behind
+// the buttons is the engine's, tested in tests/core/intake.test.js.
+
+import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import Intake from '../../src/ui/Intake.jsx';
+import StoryMap, { Background } from '../../src/ui/StoryMap.jsx';
+import { interview, interviewCopy } from '../../src/ui/interview.js';
+
+const draw = (props) => renderToString(createElement(Intake, { onAnswer: () => {}, ...props })).replace(/<!-- -->/g, '');
+
+describe('the intake screen', () => {
+  const first = interview.intakeQuestion(interview.createState());
+
+  it('the adult interview opens on its first intake question, with the preamble above it in the same box', () => {
+    expect(first).toMatchObject({ id: 'name', kind: 'text', ask: 'איך קוראים לך?', index: 0 });
+    const html = draw({ question: first, preamble: interviewCopy.preamble });
+    expect(html).toContain('class="intake-card"');
+    expect(html).toContain('class="intake-preamble"');
+    expect(html).toContain('איך קוראים לך?');
+    expect(html).toContain('<input');
+    // No chat: no transcript, no message bubbles.
+    expect(html).not.toMatch(/class="(msg|bubble|column)/);
+  });
+
+  it('the preamble is shown with the first question only', () => {
+    const later = { ...first, index: 2 };
+    expect(draw({ question: later, preamble: interviewCopy.preamble })).not.toContain('intake-preamble');
+  });
+
+  it('a choice is a row of options, and the redirect line sits above the question', () => {
+    const choice = {
+      id: 'reacted', kind: 'choice', ask: 'האם כבר הגבת?', index: 5, count: 6,
+      options: [{ id: 'yes', text: 'כן', other: false }, { id: 'no', text: 'לא', other: false }],
+    };
+    const html = draw({ question: choice, redirect: 'אני רוצה לשמוע הכל, אבל לפני שנתחיל אני רוצה קצת רקע.' });
+    expect(html).toContain('role="radiogroup"');
+    expect(html.match(/class="intake-option[ "]/g)).toHaveLength(2);
+    expect(html.indexOf('intake-redirect')).toBeLessThan(html.indexOf('intake-ask'));
+    expect(html).not.toContain('<input');
+  });
+
+  it('nothing at all when there is no question', () => {
+    expect(draw({ question: null })).toBe('');
+  });
+});
+
+describe('the drawing’s heading from the intake', () => {
+  const background = { title: 'ריב עם הבת בארוחת החג', facts: [{ label: 'מתי', text: 'אתמול בערב' }], self: ['דנה', '34'] };
+
+  it('shows the event, the facts and the person', () => {
+    const html = renderToString(createElement(Background, { background })).replace(/<!-- -->/g, '');
+    expect(html).toContain('ריב עם הבת בארוחת החג');
+    expect(html).toContain('אתמול בערב');
+    expect(html).toContain('דנה · 34');
+  });
+
+  it('the drawing appears with the heading alone, before the registrar has recorded anything', () => {
+    const map = { isEmpty: true, background, cast: [], stations: [], ground: [] };
+    const html = renderToString(createElement(StoryMap, { map })).replace(/<!-- -->/g, '');
+    expect(html).toContain('class="story"');
+    expect(html).toContain('story-head');
+    expect(html).not.toContain('<svg');
+    expect(renderToString(createElement(StoryMap, { map: { ...map, background: null } }))).toBe('');
+  });
+});
