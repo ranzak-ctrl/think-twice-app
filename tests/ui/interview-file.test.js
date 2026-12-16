@@ -533,3 +533,32 @@ describe('a version-8 file with a finished intake (router-guard, 16.12.2026)', (
     expect(interview.buildMap(state).background).toMatchObject({ title: 'ריב עם אחי בארוחת שישי', titleProvisional: true, self: ['יעל', '29'] });
   });
 });
+
+// Version 9 (16.12.2026): an answer may come in more than one message. Only texts
+// changed — the check for a continued answer, the instruction after a yes, the
+// checklist — so the step is the identity, and the v9 file is what the v9 engine
+// wrote for an interview whose first answer came in two messages and whose third
+// message continued it after the question.
+describe('adult step 8 → 9: a version-8 file is a version-9 file', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+
+  it('changes nothing', () => {
+    for (const name of ['think-twice-adult.v8.format1.json', 'think-twice-adult.v8.format1.intake.json']) {
+      const v8 = read(name);
+      expect(interviewMigrations[8](v8)).toEqual(v8);
+    }
+  });
+
+  it('a version-9 file opens on the chat, with the run of messages as it was saved', () => {
+    const saved = read('think-twice-adult.v9.format1.json');
+    expect(saved.interview.version).toBe(9);
+    const out = upgradeSession(saved, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    const state = importState(JSON.stringify(out.session));
+    expect(state.intake.done).toBe(true);
+    expect(interview.intakeQuestion(state)).toBeNull();
+    expect(interview.addressOf(state)).toBe('female');
+    expect(out.session.history.map((m) => m.role)).toEqual(['assistant', 'user', 'user', 'assistant', 'user', 'assistant']);
+    expect(state.meta.currentStage).toBe(1);
+  });
+});

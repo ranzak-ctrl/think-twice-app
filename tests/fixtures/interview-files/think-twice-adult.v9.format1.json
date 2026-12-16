@@ -1,0 +1,235 @@
+{
+  "interview": {
+    "id": "think-twice-adult",
+    "name": "Think Twice · אישי",
+    "version": 9
+  },
+  "app": {
+    "version": "0.0.0-fixture",
+    "bundle": null
+  },
+  "format": 1,
+  "exportedAt": "2026-12-16T20:00:00.000Z",
+  "history": [
+    {
+      "role": "assistant",
+      "content": "אז ספרי לי — מה קרה?",
+      "at": 1797454800000
+    },
+    {
+      "role": "user",
+      "content": "אחי אמר ליד כולם שאני תמיד מאחרת",
+      "at": 1797454860000
+    },
+    {
+      "role": "user",
+      "content": "ואני צעקתי עליו ויצאתי מהחדר",
+      "at": 1797454861000
+    },
+    {
+      "role": "assistant",
+      "content": "ומה עשית ברגע שהוא אמר את זה?",
+      "at": 1797454870000
+    },
+    {
+      "role": "user",
+      "content": "וגם הרגשתי עלבון",
+      "at": 1797454894000
+    },
+    {
+      "role": "assistant",
+      "content": "ומה עשית ברגע שהוא אמר את זה?",
+      "at": 1797454900000
+    }
+  ],
+  "state": {
+    "eventRecord": {
+      "setting": {
+        "place": "",
+        "time": "",
+        "precedent": "",
+        "conditions": []
+      },
+      "beats": {
+        "b1": {
+          "slot": "stage1.trigger",
+          "actor": "brother",
+          "text": "אחי אמר ליד כולם שאני תמיד מאחרת",
+          "camera": true,
+          "scale": "episode",
+          "phase": "during",
+          "toward": "",
+          "label": "",
+          "id": "b1",
+          "seq": 1,
+          "told": 1
+        }
+      },
+      "stances": {},
+      "emotions": {
+        "e1": {
+          "slot": "stage1.auto_reaction",
+          "actor": "self",
+          "name": "עלבון",
+          "granular": false,
+          "intensity": 7,
+          "pace": "situational",
+          "source": "unknown",
+          "context": "",
+          "label": "",
+          "id": "e1",
+          "seq": 1,
+          "told": 2
+        }
+      }
+    },
+    "basket": [],
+    "board": [],
+    "decision": {},
+    "gaps": {
+      "byTarget": {},
+      "log": []
+    },
+    "coverage": {
+      "stage1": {
+        "trigger": 2,
+        "timeline": 0,
+        "actors": 2,
+        "status": 0,
+        "auto_reaction": 0
+      },
+      "stage2": {
+        "causal": 0,
+        "meaning": 0,
+        "wound": 0,
+        "adhd_pattern": 0
+      },
+      "stage3": {
+        "emotion": 0,
+        "intensity": 0,
+        "past_echo": 0
+      },
+      "stage4": {
+        "auto_reaction": 0,
+        "planned_reaction": 0
+      },
+      "stage5": {
+        "perspective": 0,
+        "intention": 0,
+        "alt_formulation": 0,
+        "re_emotion": 0
+      },
+      "stage6": {
+        "alternatives": 0,
+        "zero_action": 0,
+        "alt_from_transform": 0
+      },
+      "stage7": {
+        "goal": 0,
+        "board_presented": 0,
+        "sharp_decision": 0,
+        "package_test": 0
+      }
+    },
+    "findings": {},
+    "actorMap": {
+      "brother": {
+        "label": "אחי",
+        "role": "",
+        "relation": "אח",
+        "clear": true,
+        "actions": []
+      }
+    },
+    "openForks": {},
+    "mapLabels": {},
+    "edges": {},
+    "nodes": {},
+    "groups": {},
+    "clarifications": {},
+    "intake": {
+      "step": 6,
+      "answers": {
+        "name": {
+          "value": "מיכל",
+          "text": "מיכל"
+        },
+        "gender": {
+          "value": "female",
+          "text": "נקבה"
+        },
+        "age": {
+          "value": "34",
+          "text": "34"
+        },
+        "event": {
+          "value": "ויכוח עם אחי בארוחת שישי",
+          "text": "ויכוח עם אחי בארוחת שישי",
+          "point": "ויכוח עם אחי בארוחת שישי"
+        },
+        "when": {
+          "value": "בשישי האחרון",
+          "text": "בשישי האחרון",
+          "point": "בשישי האחרון"
+        },
+        "reacted": {
+          "value": "no",
+          "text": "לא"
+        }
+      },
+      "done": true
+    },
+    "meta": {
+      "currentStage": 1,
+      "questionCount": 2,
+      "saturationCount": 1,
+      "questionAperture": "open",
+      "resistanceFlag": null,
+      "signals": {
+        "overflow": false,
+        "avoidance": false,
+        "flight": false,
+        "cynicism": false,
+        "contradiction": false
+      },
+      "savedThreads": [],
+      "decisionLog": [
+        {
+          "decision": "stay",
+          "reason": "",
+          "stage": 1
+        },
+        {
+          "decision": "stay",
+          "reason": "",
+          "stage": 1
+        }
+      ],
+      "mergeAttempt": null,
+      "offStage": null,
+      "recordedThroughTurn": 3,
+      "lostTurn": null,
+      "registrarAsk": null,
+      "registrarAskStreak": 0,
+      "safetyFlag": false,
+      "sessionComplete": false,
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheWriteTokens": 0,
+        "cacheReadTokens": 0,
+        "calls": 0
+      },
+      "kpi": {
+        "emotionIntensityStage3": null,
+        "emotionIntensityStage5": null,
+        "decisionType": null,
+        "differsFromAutomatic": null,
+        "selfRefs": 2,
+        "otherRefs": 1,
+        "questionsPerStage": {}
+      }
+    }
+  },
+  "revisions": []
+}

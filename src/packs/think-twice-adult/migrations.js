@@ -102,4 +102,10 @@ export const thinkTwiceAdultMigrations = {
   // keeps the masculine it always used (the guidelines' `@address`), and the
   // drawing keeps "אתה". The Router never reads it; no slot, score or stage moves.
   7: (session) => ({ ...session, state: { ...session.state, intake: session.state?.intake ?? null } }),
+  // 8 → 9 (16.12.2026): an answer may come in more than one message — the check
+  // for a continued answer and the instruction that follows a yes are new texts,
+  // and the checklist gives the returned question priority. Nothing in a saved
+  // interview changed shape: a run of the person's messages was already saved as
+  // the messages it is. A version-8 file is a version-9 file.
+  8: (session) => session,
 };

@@ -68,8 +68,14 @@ export const thinkTwiceAdult = {
   // stage, slot, threshold or dependency moved. 8 (16.12.2026, Ran): the intake —
   // six background questions before the story, below; the saved state gains
   // `intake` (migrations.js, step 7: a file from before it goes straight to the
-  // chat). No stage, slot, threshold or dependency moved.
-  version: 8,
+  // chat). No stage, slot, threshold or dependency moved. 9 (16.12.2026, Natali's
+  // 23.11 ruling, Ran's three layers): an answer may come in more than one message
+  // — a small check (its text, `continuation`) asks whether a message after the
+  // question continues the answer before it, and on a yes the interviewer is told
+  // to take it in and return to its question (`continuationNote`; the checklist,
+  // v9, gives that question priority). The saved state did not change shape
+  // (migrations.js, step 8). No stage, slot, threshold or dependency moved.
+  version: 9,
 
   // ── THE INTAKE (Ran, 16.12.2026; src/core/intake.js) ──
   // Asked before stage 1, one question at a time, each alone in the grey box with
