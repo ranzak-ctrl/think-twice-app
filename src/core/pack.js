@@ -180,7 +180,10 @@ const isGuard = (v) => isPosInt(v) && v <= LOAD_GUARD_MAX;
 // `require` drops a dependency (router-guard F2, 10.10.2026). A new field is an
 // engine change, so it is added here on purpose.
 const FIELDS = {
-  pack: ['id', 'name', 'version', 'routing', 'stages', 'map'],
+  pack: ['id', 'name', 'version', 'routing', 'stages', 'map', 'intake'],
+  intake: ['questions', 'redirect'],
+  intakeQuestion: ['id', 'kind', 'label', 'ask', 'options', 'probe', 'address', 'numeric', 'map', 'mapLabel'],
+  intakeOption: ['id', 'text', 'address', 'other'],
   routing: ['softThreshold', 'saturationLimit', 'loadGuard'],
   stage: ['key', 'name', 'label', 'signpost', 'slots', 'requires', 'loadGuard', 'components'],
   slot: ['id', ...SLOT_FLAGS],
@@ -189,6 +192,58 @@ const FIELDS = {
 };
 const COMPONENT_FIELDS = { castClarity: ['type', 'slot'], closing: ['type'], collector: ['type'], decision: ['type'], intensity: ['type'] };
 const unknownFields = (obj, allowed) => Object.keys(obj).filter((k) => !allowed.includes(k));
+
+// The intake (src/core/intake.js): fixed questions asked before stage 1. A text
+// is a string, or one per form of address ({ male, female, neutral }). At most
+// one question sets the form of address, and its options say which.
+const isText = (v) =>
+  (typeof v === 'string' && v.trim() !== '') ||
+  (isObj(v) && typeof v.neutral === 'string' && v.neutral.trim() !== '' &&
+    Object.entries(v).every(([k, t]) => ['male', 'female', 'neutral'].includes(k) && typeof t === 'string' && t.trim() !== ''));
+function validateIntake(intake, err) {
+  if (!isObj(intake)) return err('intake must be an object');
+  for (const k of unknownFields(intake, FIELDS.intake)) err(`intake: unknown field "${k}"`);
+  if (!Array.isArray(intake.questions) || !intake.questions.length) return err('intake.questions must list at least one question');
+  if (intake.redirect !== undefined && !isText(intake.redirect)) err('intake.redirect must be a text');
+  const ids = new Set();
+  let addressing = 0;
+  intake.questions.forEach((q, i) => {
+    const at = `intake.questions[${i}]`;
+    if (!isObj(q)) return err(`${at} must be an object`);
+    for (const k of unknownFields(q, FIELDS.intakeQuestion)) err(`${at}: unknown field "${k}"`);
+    if (typeof q.id !== 'string' || !q.id.trim()) err(`${at}.id is required`);
+    else if (ids.has(q.id)) err(`${at}.id "${q.id}" is used twice`);
+    else ids.add(q.id);
+    if (!['text', 'choice'].includes(q.kind)) err(`${at}.kind must be text or choice`);
+    if (typeof q.label !== 'string' || !q.label.trim()) err(`${at}.label is required`);
+    if (!isText(q.ask)) err(`${at}.ask must be a text`);
+    for (const flag of ['probe', 'address', 'numeric']) {
+      if (q[flag] !== undefined && typeof q[flag] !== 'boolean') err(`${at}.${flag} must be true or false`);
+    }
+    if (q.kind === 'choice') {
+      if (!Array.isArray(q.options) || q.options.length < 2) return err(`${at}.options must list at least two options`);
+      const optionIds = new Set();
+      q.options.forEach((o, j) => {
+        const ot = `${at}.options[${j}]`;
+        if (!isObj(o)) return err(`${ot} must be an object`);
+        for (const k of unknownFields(o, FIELDS.intakeOption)) err(`${ot}: unknown field "${k}"`);
+        if (typeof o.id !== 'string' || !o.id.trim() || optionIds.has(o.id)) err(`${ot}.id must be unique and non-empty`);
+        optionIds.add(o.id);
+        if (!isText(o.text)) err(`${ot}.text must be a text`);
+        if (o.address !== undefined && !['male', 'female', 'neutral'].includes(o.address)) err(`${ot}.address must be male, female or neutral`);
+        if (o.other !== undefined && typeof o.other !== 'boolean') err(`${ot}.other must be true or false`);
+      });
+    } else if (q.options !== undefined) err(`${at}.options belong to a choice question`);
+    if (q.address) {
+      addressing += 1;
+      if (q.kind !== 'choice') err(`${at}: the question that sets the form of address must be a choice`);
+    }
+    if (q.probe && q.kind !== 'text') err(`${at}: only a text answer can be probed`);
+    if (q.map !== undefined && !['title', 'fact', 'self'].includes(q.map)) err(`${at}.map must be title, fact or self`);
+    if (q.mapLabel !== undefined && (typeof q.mapLabel !== 'string' || !q.mapLabel.trim())) err(`${at}.mapLabel must be a non-empty string`);
+  });
+  if (addressing > 1) err('intake: at most one question sets the form of address');
+}
 
 export function validatePack(pack) {
   const errors = [];
@@ -225,6 +280,8 @@ export function validatePack(pack) {
   }
   if (!isPosInt(r.saturationLimit)) err('routing.saturationLimit must be a positive integer');
   if (!isGuard(r.loadGuard)) err(`routing.loadGuard must be a whole number from 1 to ${LOAD_GUARD_MAX}`);
+
+  if (pack.intake !== undefined) validateIntake(pack.intake, err);
 
   if (!Array.isArray(pack.stages) || !pack.stages.length) {
     err('pack.stages must list at least one stage');
@@ -454,6 +511,14 @@ export function validatePrompts(pack, prompts) {
   // nobody to ask, and needs none.
   if (prompts.registrar !== null && (typeof prompts.registrarAsk !== 'string' || !prompts.registrarAsk.trim())) {
     errors.push('prompts.registrarAsk is missing — the registrar hands its questions to the interviewer through it');
+  }
+  // An intake that reads an answer for "did the person start telling the story"
+  // needs the intake agent's text (src/core/intake.js). One with no probed
+  // question asks its questions and never calls the model.
+  if (isObj(pack?.intake) && Array.isArray(pack.intake.questions) && pack.intake.questions.some((q) => q?.probe)) {
+    if (typeof prompts.intake !== 'string' || !prompts.intake.trim()) {
+      errors.push('prompts.intake is missing — the intake reads its probed answers through it');
+    }
   }
   // At least one real line: every prompt prints this list under its own heading.
   if (

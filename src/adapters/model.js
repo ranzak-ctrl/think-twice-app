@@ -611,6 +611,13 @@ function mockComplete({ stage, mode }) {
     return { ok: true, raw: JSON.stringify(delta), message: null, evaluation: null };
   }
 
+  // Intake mode — the intake agent reads one background answer (src/core/intake.js).
+  // The mock reads every answer as background, never as the story: the intake goes
+  // on without the redirect line, as it does when the call fails.
+  if (mode === 'intake') {
+    return { ok: true, raw: JSON.stringify({ details: false, point: '' }), message: null, evaluation: null };
+  }
+
   // Board mode — Router returned SHOW_BOARD; return the synthesised board.
   if (mode === 'board') {
     const raw = JSON.stringify({
@@ -1029,7 +1036,8 @@ async function call(
           // repairs were cut at the same ceiling. The cap only bounds a runaway;
           // the model stops when the envelope is closed, so a larger one costs
           // nothing on an ordinary turn.
-          max_tokens: mode === 'registrar' ? 8192 : 4096,
+          // The intake agent answers two fields (src/core/intake.js).
+          max_tokens: mode === 'registrar' ? 8192 : mode === 'intake' ? 512 : 4096,
           ...thinkingField(model),
           system: systemField(systemPrompt),
           messages: attemptMessages,
@@ -1093,7 +1101,7 @@ async function call(
       return {
         ok: false,
         error: 'refusal',
-        message: mode === 'registrar' ? null : 'שגיאה בעיבוד התשובה. נסה שוב.',
+        message: mode === 'registrar' || mode === 'intake' ? null : 'שגיאה בעיבוד התשובה. נסה שוב.',
         evaluation: null,
         usage,
         failure: { kind: 'refusal', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `model declined (${data.stop_details?.category ?? 'no category'})` },
@@ -1111,6 +1119,8 @@ async function call(
     // retry it twice more behind REPAIR_NUDGE: three serial API calls per turn, in
     // front of a waiting person, for nothing. Hand the text back unparsed and let
     // parseRegistrarResponse read it.
+    // The intake agent's reply is read the same way: raw, by its own reader.
+    if (mode === 'intake') return { ok: true, raw, message: null, evaluation: null, usage, requestId: lastRequestId };
     if (mode === 'registrar') {
       // A truncated reply is not a malformed one, and calling it invalid_json
       // sends the reader hunting for a prompt bug that is not there. The API says

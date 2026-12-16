@@ -84,6 +84,7 @@
 // than because it is good.
 
 import { buildCast, SELF_ADDRESS } from './story.js';
+import { intakeBackground, selfLabelFor } from './intake.js';
 import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
@@ -280,7 +281,10 @@ function nodesOf(state, pack) {
 // interesting part: "she has been trying to talk to me for a long time" is why she
 // answered the way she did in that minute.
 export function buildMap(state, pack = DEFAULT_PACK) {
-  const cast = buildCast(state?.actorMap).map((a) => ({ ...a, label: shorten(a.label) }));
+  // The person, named the way they chose to be addressed (intake.js; "אתה" for
+  // an interview with no intake, as before).
+  const SELF = selfLabelFor(state, pack, SELF_ADDRESS);
+  const cast = buildCast(state?.actorMap).map((a) => ({ ...a, label: a.label === SELF_ADDRESS ? SELF : shorten(a.label) }));
 
   // ── WHO DID WHAT, AND TO WHOM ──
   // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
@@ -291,7 +295,7 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // with what a confirmed edge happens to touch. A character the registrar named
   // on a beat but never registered keeps its id as its name: a Latin id in the
   // drawing is a thing to clear up, not a thing to hide (eventView.js does the same).
-  const isCastSelf = (a) => isSelf(a.id) || a.label === SELF_ADDRESS;
+  const isCastSelf = (a) => isSelf(a.id) || a.label === SELF;
   const member = (id) => {
     if (typeof id !== 'string' || !id.trim()) return null;
     return (isSelf(id) ? cast.find(isCastSelf) : cast.find((a) => a.id === id)) ?? null;
@@ -300,7 +304,7 @@ export function buildMap(state, pack = DEFAULT_PACK) {
     if (typeof id !== 'string' || !id.trim()) return '';
     const a = member(id);
     if (a) return a.label;
-    return isSelf(id) ? SELF_ADDRESS : shorten(id);
+    return isSelf(id) ? SELF : shorten(id);
   };
   const whoOf = (n) => {
     const a = nameFor(n.actor);
@@ -520,5 +524,8 @@ export function buildMap(state, pack = DEFAULT_PACK) {
     arcs,
     forks,
     isEmpty: cast.length === 0 && stations.length === 0 && ground.length === 0,
+    // The intake's answers, drawn from the moment the intake ends — before the
+    // registrar has recorded a thing (intake.js). Null without an intake.
+    background: intakeBackground(state, pack),
   };
 }

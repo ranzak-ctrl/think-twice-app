@@ -6,6 +6,7 @@ export const SLOT_UNKNOWN = 'U';
 // The registrar's ledger. This import used to be circular (eventRecord.js read the
 // barred slots from here); both now read them from the pack, so it is not.
 import { createEventRecord } from './eventRecord.js';
+import { createIntake } from './intake.js';
 // The graph's vocabulary lives in one module now — see vocabulary.js for why.
 // Re-exported here because story.js and the tests already import these names
 // from state.js, and moving a definition should not move an import path.
@@ -116,6 +117,12 @@ export function createState(pack = DEFAULT_PACK) {
     // is asked, when (session.js), and owns `askedTurn`. The Router never reads
     // them. See mergeClarifications and nextClarification.
     clarifications: {},
+
+    // The intake (Ran, 16.12.2026): the background asked before the story, one
+    // question at a time — { step, answers, done }, or null for an interview whose
+    // pack has none (and for every file saved before it existed). See intake.js.
+    // The Router never reads it.
+    intake: createIntake(pack),
 
     meta: {
       currentStage: 1,
@@ -927,6 +934,8 @@ export function importState(json) {
     actorMap: state.actorMap ?? {},
     openForks: state.openForks ?? {},
     clarifications: state.clarifications ?? {},
+    // A file from before the intake goes straight to the chat.
+    intake: state.intake ?? null,
     mapLabels: state.mapLabels ?? {},
     nodes: state.nodes ?? {},
     edges: state.edges ?? {},

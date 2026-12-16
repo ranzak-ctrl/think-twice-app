@@ -1,0 +1,299 @@
+// The intake (Ran, 16.12.2026; src/core/intake.js): background questions asked
+// before the story, one at a time, no chat. On a pack that is not Think Twice, so
+// what is pinned is the engine's behaviour, not one interview's wording.
+
+import { describe, it, expect } from 'vitest';
+import { createEngine } from '../../src/core/engine.js';
+import { createState, importState } from '../../src/core/state.js';
+import { validatePack, validatePrompts } from '../../src/core/pack.js';
+import { route, Decision } from '../../src/core/router.js';
+import {
+  pendingIntake,
+  addressOf,
+  readAnswer,
+  renderIntake,
+  intakeBackground,
+  parseIntakeJudgement,
+  selfLabelFor,
+} from '../../src/core/intake.js';
+import { buildSystemPromptParts, buildSummaryPrompt, buildRegistrarPrompt } from '../../src/core/promptBuilder.js';
+import { buildMap } from '../../src/core/storyMap.js';
+import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
+
+const intake = {
+  questions: [
+    { id: 'name', kind: 'text', label: 'שם', ask: 'איך קוראים לך?', map: 'self' },
+    {
+      id: 'gender',
+      kind: 'choice',
+      label: 'מגדר',
+      ask: 'מה המין שלך?',
+      address: true,
+      options: [
+        { id: 'male', text: 'זכר', address: 'male' },
+        { id: 'female', text: 'נקבה', address: 'female' },
+        { id: 'other', text: 'אחר', address: 'neutral', other: true },
+        { id: 'undisclosed', text: 'לא מעוניין/ת לענות', address: 'neutral' },
+      ],
+    },
+    { id: 'age', kind: 'text', label: 'גיל', ask: { male: 'בן כמה אתה?', female: 'בת כמה את?', neutral: 'מה הגיל שלך?' }, numeric: true, map: 'self' },
+    { id: 'event', kind: 'text', label: 'האירוע', ask: 'על איזה אירוע אנחנו מדברים? (בשורה אחת)', probe: true, map: 'title' },
+    { id: 'when', kind: 'text', label: 'מתי', ask: 'מתי הוא התרחש?', probe: true, map: 'fact', mapLabel: 'מתי' },
+    {
+      id: 'reacted',
+      kind: 'choice',
+      label: 'האם כבר הגיב',
+      ask: 'האם כבר הגבת?',
+      map: 'fact',
+      mapLabel: 'כבר הגבת?',
+      options: [
+        { id: 'yes', text: 'כן' },
+        { id: 'no', text: 'לא' },
+        { id: 'followup', text: 'כן, אבל נדרשת תגובת המשך' },
+      ],
+    },
+  ],
+  redirect: 'אני רוצה לשמוע הכל, אבל לפני שנתחיל אני רוצה קצת רקע.',
+};
+const withIntake = { ...four, map: { ...four.map, source: 'record' }, intake };
+const texts = { ...fourPrompts, intake: '[intake agent]' };
+
+// A model that answers the intake agent from a script, and records every call.
+function scripted(judgements = []) {
+  const calls = [];
+  let i = 0;
+  const complete = async (req) => {
+    calls.push(req);
+    if (req.mode === 'intake') {
+      const j = judgements[Math.min(i++, judgements.length - 1)] ?? { details: false, point: '' };
+      if (j.fail) return { ok: false, failure: { kind: 'network', mode: 'intake' }, usage: null };
+      return { ok: true, raw: JSON.stringify(j), usage: { input_tokens: 10, output_tokens: 3 } };
+    }
+    return { ok: true, raw: '{}', message: 'ש?', evaluation: null };
+  };
+  return { complete, calls };
+}
+
+async function answerAll(e, state, answers) {
+  let s = state;
+  const outs = [];
+  for (const a of answers) {
+    const out = await e.answerIntake(s, a);
+    outs.push(out);
+    s = out.nextState;
+  }
+  return { state: s, outs };
+}
+
+const DANA = [{ value: 'דנה' }, { value: 'female' }, { value: '34' }, { value: 'ריב עם הבת בארוחת החג' }, { value: 'אתמול בערב' }, { value: 'followup' }];
+
+describe('the intake, one question at a time', () => {
+  it('asks Ran’s questions in order, and is over after the last', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    let s = e.createState();
+    const asked = [];
+    for (const a of DANA) {
+      asked.push(e.intakeQuestion(s).id);
+      s = (await e.answerIntake(s, a)).nextState;
+    }
+    expect(asked).toEqual(['name', 'gender', 'age', 'event', 'when', 'reacted']);
+    expect(e.intakeQuestion(s)).toBeNull();
+    expect(s.intake.done).toBe(true);
+  });
+
+  it('the gender answer sets the form of address, and what is asked after it follows', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const first2 = async (gender) => (await answerAll(e, e.createState(), [{ value: 'נ' }, gender])).state;
+    expect(e.intakeQuestion(await first2({ value: 'female' })).ask).toBe('בת כמה את?');
+    expect(e.intakeQuestion(await first2({ value: 'male' })).ask).toBe('בן כמה אתה?');
+    expect(e.intakeQuestion(await first2({ value: 'undisclosed' })).ask).toBe('מה הגיל שלך?');
+    const other = await first2({ value: 'other', other: 'א-בינארי' });
+    expect(addressOf(other, withIntake)).toBe('neutral');
+    expect(other.intake.answers.gender).toEqual({ value: 'other', text: 'א-בינארי', other: 'א-בינארי' });
+    // Before the question, neutral.
+    expect(e.addressOf(e.createState())).toBe('neutral');
+  });
+
+  it('an empty text, an unknown option or no intake at all are not answers', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const s = e.createState();
+    expect((await e.answerIntake(s, { value: '   ' })).invalid).toBe(true);
+    const s1 = (await e.answerIntake(s, { value: 'דנה' })).nextState;
+    expect((await e.answerIntake(s1, { value: 'dragon' })).invalid).toBe(true);
+    expect(readAnswer(null, { value: 'x' })).toBeNull();
+    const plain = createEngine({ pack: four, prompts: fourPrompts, complete: scripted().complete });
+    expect(plain.createState().intake).toBeNull();
+    expect(plain.intakeQuestion(plain.createState())).toBeNull();
+  });
+
+  it('moves nothing the Router reads: not a stage, a count, a slot', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const s0 = e.createState();
+    const { state } = await answerAll(e, s0, DANA);
+    expect(state.coverage).toEqual(s0.coverage);
+    expect(state.meta.currentStage).toBe(1);
+    expect(state.meta.questionCount).toBe(0);
+    expect(state.meta.saturationCount).toBe(0);
+    expect(route(state, withIntake)).toEqual(route(s0, withIntake));
+  });
+});
+
+describe('every typed answer passes the safety check first', () => {
+  it('acute distress in a free answer stops the interview, before the intake agent is called', async () => {
+    const { complete, calls } = scripted();
+    const e = createEngine({ pack: withIntake, prompts: texts, complete });
+    const { state } = await answerAll(e, e.createState(), DANA.slice(0, 3));
+    const out = await e.answerIntake(state, { value: 'אני רוצה למות' });
+    expect(out.decision).toBe(Decision.SAFETY_STOP);
+    expect(out.reply).toMatch(/ער"ן/);
+    expect(out.nextState.meta.safetyFlag).toBe(true);
+    expect(out.nextState.meta.decisionLog.at(-1)).toMatchObject({ decision: Decision.SAFETY_STOP, reason: 'acute_distress' });
+    expect(calls.filter((c) => c.mode === 'intake')).toHaveLength(0);
+    // Nothing of the words is kept as an answer.
+    expect(out.nextState.intake.answers.event).toBeUndefined();
+  });
+
+  it('so do the words typed for "אחר"', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const s = (await e.answerIntake(e.createState(), { value: 'נ' })).nextState;
+    const out = await e.answerIntake(s, { value: 'other', other: 'לא רוצה לחיות' });
+    expect(out.decision).toBe(Decision.SAFETY_STOP);
+  });
+});
+
+describe('the intake agent', () => {
+  it('is called for the probed questions only, and is handed the question and the answer as a document', async () => {
+    const { complete, calls } = scripted();
+    const e = createEngine({ pack: withIntake, prompts: texts, complete });
+    await answerAll(e, e.createState(), DANA);
+    const agent = calls.filter((c) => c.mode === 'intake');
+    expect(agent).toHaveLength(2);
+    expect(agent[0].systemPrompt).toBe('[intake agent]');
+    expect(agent[0].messages).toHaveLength(1);
+    expect(agent[0].messages[0].content).toContain('<question>על איזה אירוע אנחנו מדברים? (בשורה אחת)</question>');
+    expect(agent[0].messages[0].content).toContain('<answer>ריב עם הבת בארוחת החג</answer>');
+    expect(agent[0].messages[0].content).toContain('<background>');
+  });
+
+  it('when the person started telling the story, the redirect line comes before the next question, and the point is kept with the whole answer', async () => {
+    const long = 'בארוחת החג הבת צעקה עליי ואז אמרתי לה לשבת בשקט וכולם הסתכלו';
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ details: true, point: 'ריב עם הבת בארוחת החג' }]).complete });
+    const { state } = await answerAll(e, e.createState(), DANA.slice(0, 3));
+    const out = await e.answerIntake(state, { value: long });
+    expect(out.redirect).toBe(intake.redirect);
+    expect(out.nextState.intake.answers.event).toEqual({ value: long, text: long, details: true, point: 'ריב עם הבת בארוחת החג' });
+    // The next one, read as background, brings no line.
+    const next = await createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ details: false, point: 'אתמול' }]).complete }).answerIntake(out.nextState, { value: 'אתמול' });
+    expect(next.redirect).toBeNull();
+  });
+
+  it('a failed call never stops the intake: the answer stands as typed, the failure is handed back', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ fail: true }]).complete });
+    const { state } = await answerAll(e, e.createState(), DANA.slice(0, 3));
+    const out = await e.answerIntake(state, { value: 'ריב בארוחה' });
+    expect(out.redirect).toBeNull();
+    expect(out.failure).toMatchObject({ kind: 'network' });
+    expect(out.nextState.intake.answers.event).toEqual({ value: 'ריב בארוחה', text: 'ריב בארוחה' });
+    expect(out.nextState.intake.step).toBe(4);
+  });
+
+  it('its call is on the cost meter', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const { state } = await answerAll(e, e.createState(), DANA);
+    expect(state.meta.usage.calls).toBe(2);
+    expect(state.meta.usage.inputTokens).toBe(20);
+  });
+
+  it('reads only { details, point } from what the model said', () => {
+    expect(parseIntakeJudgement('{"details": true, "point": "ריב"}')).toEqual({ details: true, point: 'ריב' });
+    expect(parseIntakeJudgement('```json\n{"details":"yes"}\n```')).toEqual({ details: false, point: '' });
+    expect(parseIntakeJudgement('לא JSON')).toEqual({ details: false, point: '' });
+  });
+});
+
+describe('what the prompts read of it', () => {
+  async function done(judgements = [{ details: true, point: 'ריב עם הבת בארוחת החג' }, { details: false, point: 'אתמול בערב' }]) {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted(judgements).complete });
+    const long = 'בארוחת החג הבת צעקה עליי ואז אמרתי לה לשבת בשקט';
+    return (await answerAll(e, e.createState(), [...DANA.slice(0, 3), { value: long }, ...DANA.slice(4)])).state;
+  }
+
+  it('a background block, first, with the form of address, in every prompt that writes to the person', async () => {
+    const s = await done();
+    const probe = buildSystemPromptParts({ stage: 1, state: s, prompts: texts, pack: withIntake }).volatile;
+    expect(probe.startsWith('## רקע מהפתיחה (hidden from user)\naddress: female\n- שם: דנה\n- מגדר: נקבה\n- גיל: 34\n- האירוע: ריב עם הבת בארוחת החג')).toBe(true);
+    expect(probe).toContain('- האם כבר הגיב: כן, אבל נדרשת תגובת המשך');
+    const summary = buildSummaryPrompt({ state: s, prompts: texts, pack: withIntake });
+    expect(summary).toContain('address: female');
+  });
+
+  it('what an answer already told in full reaches the interviewer and the registrar, not the summary', async () => {
+    const s = await done();
+    const full = '(מה שכבר סופר כאן, במלואו: בארוחת החג הבת צעקה עליי ואז אמרתי לה לשבת בשקט)';
+    expect(buildSystemPromptParts({ stage: 1, state: s, prompts: texts, pack: withIntake }).volatile).toContain(full);
+    expect(buildRegistrarPrompt({ state: s, prompts: texts, pack: withIntake }).volatile).toContain(full);
+    expect(buildSummaryPrompt({ state: s, prompts: texts, pack: withIntake })).not.toContain(full);
+  });
+
+  it('nothing before the first answer, and nothing for an interview without an intake', () => {
+    expect(renderIntake(createState(withIntake), withIntake)).toBe('');
+    expect(renderIntake(createState(four), four)).toBe('');
+  });
+});
+
+describe('the drawing, from the end of the intake (Ran: "פרטי ה intake כבר מופיעים באיור")', () => {
+  it('heads the drawing with the event, the facts and the person, before the registrar has recorded a thing', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ details: false, point: 'ריב עם הבת' }, { details: false, point: 'אתמול בערב' }]).complete });
+    const { state } = await answerAll(e, e.createState(), DANA);
+    const map = buildMap(state, withIntake);
+    expect(map.isEmpty).toBe(true);
+    expect(map.background).toEqual({
+      title: 'ריב עם הבת',
+      facts: [
+        { label: 'מתי', text: 'אתמול בערב' },
+        { label: 'כבר הגבת?', text: 'כן, אבל נדרשת תגובת המשך' },
+      ],
+      self: ['דנה', '34'],
+    });
+    expect(intakeBackground(createState(withIntake), withIntake)).toBeNull();
+    expect(buildMap(createState(four), four).background).toBeNull();
+  });
+
+  it('the person is named as they chose to be addressed; an interview without an intake keeps "אתה"', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const as = async (g) => (await answerAll(e, e.createState(), [{ value: 'נ' }, { value: g }])).state;
+    expect(selfLabelFor(await as('female'), withIntake)).toBe('את');
+    expect(selfLabelFor(await as('male'), withIntake)).toBe('אתה');
+    expect(selfLabelFor(await as('undisclosed'), withIntake)).toBe('את/ה');
+    expect(selfLabelFor(createState(four), four)).toBe('אתה');
+    // Before the gender question is answered, the long-standing label.
+    expect(selfLabelFor(e.createState(), withIntake)).toBe('אתה');
+    expect(selfLabelFor((await answerAll(e, e.createState(), [{ value: 'נ' }])).state, withIntake)).toBe('אתה');
+  });
+});
+
+describe('the pack and its texts', () => {
+  it('a pack with this intake is valid, and one that misspells a field is not', () => {
+    expect(validatePack(withIntake).ok).toBe(true);
+    const bad = { ...withIntake, intake: { ...intake, questions: [{ ...intake.questions[0], prob: true }, ...intake.questions.slice(1)] } };
+    expect(validatePack(bad).errors.join()).toMatch(/unknown field "prob"/);
+    const twoAddressing = { ...withIntake, intake: { ...intake, questions: [...intake.questions, { ...intake.questions[1], id: 'g2' }] } };
+    expect(validatePack(twoAddressing).errors.join()).toMatch(/at most one question sets the form of address/);
+    const probedChoice = { ...withIntake, intake: { ...intake, questions: [{ ...intake.questions[5], probe: true }] } };
+    expect(validatePack(probedChoice).errors.join()).toMatch(/only a text answer can be probed/);
+  });
+
+  it('a probed question needs the intake agent’s text; createEngine refuses without it', () => {
+    expect(validatePrompts(withIntake, fourPrompts).errors.join()).toMatch(/prompts.intake is missing/);
+    expect(() => createEngine({ pack: withIntake, prompts: fourPrompts, complete: scripted().complete })).toThrow(/prompts.intake/);
+    expect(validatePrompts(withIntake, texts).ok).toBe(true);
+  });
+
+  it('a file from before the intake imports with none, and goes straight to the chat', () => {
+    const s = createState(withIntake);
+    const { intake: _gone, ...older } = s;
+    const back = importState(JSON.stringify(older));
+    expect(back.intake).toBeNull();
+    expect(pendingIntake(back, withIntake)).toBeNull();
+  });
+});

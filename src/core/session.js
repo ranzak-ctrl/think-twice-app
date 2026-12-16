@@ -99,7 +99,7 @@ function slotLevel(v) {
 // rather than folded into the input total.
 // `calls` is how many API calls the tally covers — one, except for the registrar,
 // which may have asked twice (registrar.js).
-function addUsage(acc, u, calls = 1) {
+export function addUsage(acc, u, calls = 1) {
   if (!u) return acc;
   return {
     inputTokens: acc.inputTokens + (u.input_tokens ?? 0),

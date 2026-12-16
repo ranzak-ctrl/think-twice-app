@@ -1,6 +1,7 @@
 import { renderEvent } from './eventView.js';
 import { DEFAULT_PACK, stageKey, barredSlots, mapSource, stageAt, slotIds, hasComponent } from './pack.js';
 import { composeGuidelines, composeGuidelinesTail } from './guidelines.js';
+import { renderIntake } from './intake.js';
 
 // ── THE CORE IMPORTS NO PROMPT ──
 // Every text the model reads belongs to the interview pack and arrives here as
@@ -610,7 +611,14 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   const untouched = correction ? untouchedSlots(state, pack) : [];
   const untouchedLine = untouched.length ? `\nuntouched_this_stage: ${untouched.join(' · ')}` : '';
 
-  return `${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
+  // The intake's background (intake.js; Ran, 16.12.2026), first: who the person
+  // is to the conversation — the form of address every reply to them takes — and
+  // the few points the story starts from. Every prompt that writes to the person
+  // reads it; the interviewer's turn and the registrar also get what an answer
+  // already told in full.
+  const background = renderIntake(state, pack, { full: full || registrar });
+
+  return `${background ? `${background}\n\n` : ''}${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
 stage: ${meta.currentStage}
 questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}

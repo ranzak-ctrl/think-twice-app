@@ -20,9 +20,10 @@
 import { validatePack, validatePrompts, mapSource } from './pack.js';
 import { REGISTRAR_ENABLED } from './promptBuilder.js';
 import { checkGuidelines } from './guidelines.js';
-import { createState } from './state.js';
-import { route } from './router.js';
-import { runTurn, generateStageOpener } from './session.js';
+import { createState, appendDecisionLog } from './state.js';
+import { route, Decision } from './router.js';
+import { pendingIntake, answerIntake, addressOf } from './intake.js';
+import { runTurn, generateStageOpener, addUsage } from './session.js';
 import { buildMap } from './storyMap.js';
 import { renderEvent } from './eventView.js';
 
@@ -79,6 +80,17 @@ export function createEngine({ pack, prompts, complete } = {}) {
     route: (state) => route(state, pack),
     runTurn: (state, history, userText) => runTurn(state, history, userText, deps),
     generateStageOpener: (state, history, opts) => generateStageOpener(state, history, opts, deps),
+    // The intake (Ran, 16.12.2026; intake.js): the question to ask now, or null;
+    // one answer, safety-checked and recorded; and the person's form of address.
+    intakeQuestion: (state) => pendingIntake(state, pack),
+    answerIntake: async (state, input) => {
+      const out = await answerIntake(state, input, deps, { stopDecision: Decision.SAFETY_STOP, appendLog: appendDecisionLog });
+      // The intake agent's call goes on the same cost meter as every other.
+      if (!out.usage || !out.nextState?.meta) return out;
+      const meta = out.nextState.meta;
+      return { ...out, nextState: { ...out.nextState, meta: { ...meta, usage: addUsage(meta.usage ?? { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, calls: 0 }, out.usage) } } };
+    },
+    addressOf: (state) => addressOf(state, pack),
     // The two projections a shell shows, bound to this interview's pack: what the
     // map may draw and the account may recite depends on which slots the pack bars,
     // so a shell that drew through these cannot apply another interview's rules.
