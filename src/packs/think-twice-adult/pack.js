@@ -75,7 +75,11 @@ export const thinkTwiceAdult = {
   // to take it in and return to its question (`continuationNote`; the checklist,
   // v9, gives that question priority). The saved state did not change shape
   // (migrations.js, step 8). No stage, slot, threshold or dependency moved.
-  version: 9,
+  // 10 (16.12.2026, the same day, after a live probe): the interviewer returned to
+  // its question on 4 of 9 continued answers, so the question itself is written
+  // under the instruction (continuation-note v2; promptBuilder renderContinuation).
+  // Nothing saved changed shape (migrations.js, step 9).
+  version: 10,
 
   // ── THE INTAKE (Ran, 16.12.2026; src/core/intake.js) ──
   // Asked before stage 1, one question at a time, each alone in the grey box with

@@ -108,4 +108,8 @@ export const thinkTwiceAdultMigrations = {
   // interview changed shape: a run of the person's messages was already saved as
   // the messages it is. A version-8 file is a version-9 file.
   8: (session) => session,
+  // 9 → 10 (16.12.2026): the question the interviewer returns to after a continued
+  // answer is written under its instruction — a text and the line that carries
+  // it. Nothing in a saved interview changed shape.
+  9: (session) => session,
 };

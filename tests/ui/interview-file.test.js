@@ -562,3 +562,21 @@ describe('adult step 8 → 9: a version-8 file is a version-9 file', () => {
     expect(state.meta.currentStage).toBe(1);
   });
 });
+
+// Version 10 (16.12.2026): the question the interviewer returns to is written under
+// its instruction. A text change only: the step is the identity.
+describe('adult step 9 → 10: a version-9 file is a version-10 file', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+
+  it('changes nothing, and a version-10 file opens on the chat', () => {
+    const v9 = read('think-twice-adult.v9.format1.json');
+    expect(interviewMigrations[9](v9)).toEqual(v9);
+    const saved = read('think-twice-adult.v10.format1.json');
+    expect(saved.interview.version).toBe(10);
+    const out = upgradeSession(saved, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    const state = importState(JSON.stringify(out.session));
+    expect(state.intake.done).toBe(true);
+    expect(out.session.history.map((m) => m.role)).toEqual(['assistant', 'user', 'user', 'assistant', 'user', 'assistant']);
+  });
+});
