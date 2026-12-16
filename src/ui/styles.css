@@ -494,6 +494,14 @@ button {
   direction: rtl;
 }
 
+/* Square, and whole on the screen with the story's header above it: no wider
+   than the height there is to show it in (Ran, 16.12.2026: the drawing's place
+   in the app is a square). */
+.story .mp.sp {
+  max-width: max(360px, calc(100vh - 250px));
+  margin-inline: auto;
+}
+
 .sp {
   --sp-ink: #2f2e29;
   --sp-paper: #f5f3ef;
