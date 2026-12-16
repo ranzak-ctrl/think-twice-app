@@ -3,20 +3,20 @@
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the background block from the intake, each form of address, full and points only 1`] = `
 {
   "probe.female": {
-    "stable": "16956:f4dd6ebc7b67eca5",
+    "stable": "17019:e328f723111c3fa8",
     "volatile": "2553:4a8206644b78b1fd",
   },
   "probe.male": {
-    "stable": "16956:f4dd6ebc7b67eca5",
+    "stable": "17019:e328f723111c3fa8",
     "volatile": "2550:dc0d12f4bd9982aa",
   },
   "probe.undisclosed": {
-    "stable": "16956:f4dd6ebc7b67eca5",
+    "stable": "17019:e328f723111c3fa8",
     "volatile": "2568:fc1739b6cfc1b732",
   },
-  "summary.female": "7552:2ac5f19a06574bcd",
-  "summary.male": "7549:4cc7a81d65784550",
-  "summary.undisclosed": "7567:985b21be60f9b445",
+  "summary.female": "7615:66829082963a36bc",
+  "summary.male": "7612:43f0657bfd1d1e9b",
+  "summary.undisclosed": "7630:71a22fac6a1c9879",
 }
 `;
 
@@ -40,59 +40,59 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the fixe
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the probe prompt, every stage, empty and rich 1`] = `
 {
   "stage1.fresh": {
-    "stable": "16956:f4dd6ebc7b67eca5",
+    "stable": "17019:e328f723111c3fa8",
     "volatile": "2313:bd8cdd465e504d8a",
   },
   "stage1.rich": {
-    "stable": "16956:f4dd6ebc7b67eca5",
+    "stable": "17019:e328f723111c3fa8",
     "volatile": "3330:1593507695825414",
   },
   "stage2.fresh": {
-    "stable": "18215:e455668f53743247",
+    "stable": "18278:f605e0178fef10db",
     "volatile": "2313:9f488ff82fb655e6",
   },
   "stage2.rich": {
-    "stable": "18215:e455668f53743247",
+    "stable": "18278:f605e0178fef10db",
     "volatile": "3285:0748328dab09a4d3",
   },
   "stage3.fresh": {
-    "stable": "15983:2ff0ddcdd3cef913",
+    "stable": "16046:aaf6b8ecc1b92db6",
     "volatile": "2313:e07c15e4b71a87a5",
   },
   "stage3.rich": {
-    "stable": "15983:2ff0ddcdd3cef913",
+    "stable": "16046:aaf6b8ecc1b92db6",
     "volatile": "3285:9b958e612b798eca",
   },
   "stage4.fresh": {
-    "stable": "15987:d10b8a5a4d1a1ef5",
+    "stable": "16050:125b94bc14f3822a",
     "volatile": "2313:3e8ea196ca4867de",
   },
   "stage4.rich": {
-    "stable": "15987:d10b8a5a4d1a1ef5",
+    "stable": "16050:125b94bc14f3822a",
     "volatile": "3285:2f37cb240000a05a",
   },
   "stage5.fresh": {
-    "stable": "16468:a6b968281470919a",
+    "stable": "16531:4d38e3cc811a9552",
     "volatile": "2313:9e1b5fd417a17205",
   },
   "stage5.rich": {
-    "stable": "16468:a6b968281470919a",
+    "stable": "16531:4d38e3cc811a9552",
     "volatile": "3285:1fc9530f5d6c6957",
   },
   "stage6.fresh": {
-    "stable": "16349:1cfc54db4673970c",
+    "stable": "16412:933018de4cf96afa",
     "volatile": "2313:8a1095358eef6a91",
   },
   "stage6.rich": {
-    "stable": "16349:1cfc54db4673970c",
+    "stable": "16412:933018de4cf96afa",
     "volatile": "3285:010ecb106fc63b73",
   },
   "stage7.fresh": {
-    "stable": "16723:436fd48870f13773",
+    "stable": "16786:f27db90b3b5016ea",
     "volatile": "2313:40c6ccb48f774ec0",
   },
   "stage7.rich": {
-    "stable": "16723:436fd48870f13773",
+    "stable": "16786:f27db90b3b5016ea",
     "volatile": "3285:dc39c00b653f5110",
   },
 }
@@ -100,26 +100,26 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the prob
 
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the registrar, summary, opener and board prompts 1`] = `
 {
-  "board": "8231:da7b71e95cd66e96",
-  "opener.stage1": "10674:712285bdb80dd993",
-  "opener.stage1.reopen": "10704:76e047d9242d6a92",
-  "opener.stage2": "11933:615f633a67c38867",
-  "opener.stage2.reopen": "11963:1ba8c12047d21312",
-  "opener.stage3": "9701:93f4f52c61151dee",
-  "opener.stage3.reopen": "9731:61a126877a7cb3fb",
-  "opener.stage4": "9705:b0164c0fd8aa0c1c",
-  "opener.stage4.reopen": "9735:706b6af78e3d959c",
-  "opener.stage5": "10186:07bdd6573700e3a6",
-  "opener.stage5.reopen": "10216:10ae32c9913ccfd9",
-  "opener.stage6": "10067:d491581cf24df437",
-  "opener.stage6.reopen": "10097:2a4dae302fc6eed3",
-  "opener.stage7": "10441:21586926d452bb71",
-  "opener.stage7.reopen": "10471:35b0cb28dac1c6e7",
+  "board": "8294:13a7f493f8d63244",
+  "opener.stage1": "10737:ffd4ade0397a95b2",
+  "opener.stage1.reopen": "10767:5d327e33fc4d7d0a",
+  "opener.stage2": "11996:5236f9d1c4e71668",
+  "opener.stage2.reopen": "12026:cce2f65124dc0132",
+  "opener.stage3": "9764:4aa995a9fdb417db",
+  "opener.stage3.reopen": "9794:92bcc4413e080ad8",
+  "opener.stage4": "9768:dea076671fb6831d",
+  "opener.stage4.reopen": "9798:570ba2495e03cb51",
+  "opener.stage5": "10249:099fc61b58500bca",
+  "opener.stage5.reopen": "10279:3b4c730816279203",
+  "opener.stage6": "10130:fd06eeaa25a1d013",
+  "opener.stage6.reopen": "10160:df400bc79cd5ac2d",
+  "opener.stage7": "10504:0c29e290f79d702a",
+  "opener.stage7.reopen": "10534:c02f492cc6cbb869",
   "registrar": {
     "stable": "39400:908ffd47975bfea9",
     "volatile": "1599:1957f57d6f6f8333",
   },
-  "summary": "8332:e4a6a35a29399034",
+  "summary": "8395:790a056002ce274d",
 }
 `;
 
