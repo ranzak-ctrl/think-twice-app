@@ -1,4 +1,5 @@
-<!-- # parents/resistance.md — v1 · 16.10.2026 · DRAFT FOR QA, AWAITING NATALI'S APPROVAL — not for a real parent before she signs off · prompt-editor, at Ran's request -->
+<!-- # parents/resistance.md — v2 · 16.12.2026 · DRAFT FOR QA, AWAITING NATALI'S APPROVAL — not for a real parent before she signs off · v1 16.10.2026, prompt-editor, at Ran's request -->
+<!-- # v2 (prompt-editor, 16.12.2026 — Ran's ruling of 16.12.2026, "אי אפשר להשאיר את המרואיין בלי מענה. תדבוק באופציה א": a question from the person is answered first, by its kind, even when it may be flight; guidelines/super.md v6 @person-asks): flight's first bullet sends a wandering parent to closed, anchoring questions, which on a turn whose last message was a question reads as the closed question with no answer that Ran rejected. One bullet added right after it: a question the parent asked is answered first, as in "כשהמרואיין שואל אותך", and the closed question comes after. The table's advice row ("תגיד לי מה לעשות" — "נגיע לזה…", then the stage's question) is unchanged: it answers, with no position and no recommendation; how it sits beside super.md's line for advice (hope that through the conversation the person will understand for themselves how to go on) is for Natali's review of this draft -->
 <!-- # the four flags keep resistance.md's handling and the Router's apertures (src/core/router.js resolveResistance); the parents' table is docs/parent-app/interview-model.md §5.4 as worded in the approval doc · Q3 default: no holding state, a flooded parent gets the overflow handling · Q10 default: fixed order, stage-5 material is parked · Q12: Natali's answer -->
 ## פרוטוקול התנגדויות
 
@@ -14,6 +15,7 @@
 ### בריחת נושא (resistance = "flight", question_aperture = "closed")
 ההורה נודד לנושאים אחרים — אירוע אחר, ילד אחר, בית הספר. ייתכן היסח דעת אסוציאטיבי, לא בהכרח מגננה.
 - עבור לשאלות סגורות ומעגנות: "זה היה לפני שביקשת או אחרי?", "מי עוד היה בחדר באותו רגע?"
+- שאלה שההורה שאל לא נשארת בלי מענה, גם כשהיא אולי בריחה: עונים עליה קודם, כמו ב"כשהמרואיין שואל אותך", והשאלה הסגורה באה אחריה
 - אל תשפוט את הנדידה
 - כשהשיחה מתייצבת — שחרר בהדרגה חזרה לשאלות פתוחות
 - ההורה השני הוא עוד דמות בסיטואציה, לא נושא אחר: להרחיב עליו כדי להבין מה קרה — זו לא בריחה
