@@ -208,7 +208,10 @@ describe('the turn loop hands the registrar the document, and the interviewer th
   it('in the same turn, the two calls read differently', async () => {
     const { interview, requests } = scripted([REPORT]);
     await interview.runTurn(interview.createState(), STORY.slice(0, 5), 'לא הבנתי את השאלה שלך');
-    const [toRegistrar, toInterviewer] = requests;
+    // By mode, not by order: the check for a continued answer (continuation.js,
+    // 16.12.2026) starts before the registrar.
+    const toRegistrar = requests.find((r) => r.mode === 'registrar');
+    const toInterviewer = requests.find((r) => r.mode === undefined);
 
     expect(toRegistrar.mode).toBe('registrar');
     expect(toRegistrar.messages).toHaveLength(1);

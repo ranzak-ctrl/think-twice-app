@@ -98,7 +98,7 @@ const SEP = '\n\n---\n\n';
 // The split is described in plain data — `stable` and `volatile` — and NOT in the
 // API's cache_control vocabulary. Which of the two is cacheable is a fact about the
 // content; how a provider expresses caching belongs to the adapter (principle 4).
-export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK, history = null }) {
+export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK, history = null, continuation = false }) {
   const stagePrompt = stagePromptFor(prompts, stage);
   // The ONLY caller that gets the unredacted account — its output is a question
   // to the person, never a text spoken verbatim, and stage 2 must see the מוגלה to
@@ -106,7 +106,16 @@ export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_P
   // that gets the course correction after a stray question (`correction`): it is
   // an instruction to the one who writes the next question, and nobody else —
   // and the questions it asked before what it can see (`earlier`, below).
-  const stateSummary = summarizeState(state, { full: true, correction: true, pack, prompts, earlier: earlierQuestions(history) });
+  // On a message that continues the answer before the last question
+  // (continuation.js), the instruction to take it in and return to that question.
+  const stateSummary = summarizeState(state, {
+    full: true,
+    correction: true,
+    pack,
+    prompts,
+    earlier: earlierQuestions(history),
+    continuation,
+  });
 
   return {
     // The stage prompt sits inside the cached half deliberately. It changes seven
@@ -280,20 +289,28 @@ export function buildBoardPrompt({ state, prompts, pack = DEFAULT_PACK }) {
 // unanswered answer and what they wrote next, or the same words sent again. Two
 // turns of one speaker in a row are joined into one, so the request is the shape
 // the conversation would have had, and the model reads both as one answer.
-export function formatHistory(history) {
-  const said = (history ?? []).filter(
-    (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
-  );
-  const recent = said.slice(-LAST_K_TURNS);
-  const firstUserIdx = recent.findIndex((m) => m.role === 'user');
-  if (firstUserIdx === -1) return [];
+// The conversation as turns: what was said, a shell's notices left out, and a run
+// of one speaker's messages joined into one — a batch the shell gathered, or the
+// words before and after a lost turn. The window counts these turns, not
+// messages, so a person who answers in five messages does not push the
+// interviewer's own last question out of view (router-guard, 16.12.2026).
+function spokenTurns(history) {
   const out = [];
-  for (const m of recent.slice(firstUserIdx)) {
+  for (const m of history ?? []) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') continue;
     const last = out[out.length - 1];
     if (last && last.role === m.role) last.content = `${last.content}\n\n${m.content}`;
     else out.push({ role: m.role, content: m.content });
   }
   return out;
+}
+
+export function formatHistory(history) {
+  const turns = spokenTurns(history);
+  const recent = turns.slice(-LAST_K_TURNS);
+  const firstUserIdx = recent.findIndex((m) => m.role === 'user');
+  if (firstUserIdx === -1) return [];
+  return recent.slice(firstUserIdx);
 }
 
 // ── WHAT THE INTERVIEWER ASKED BEFORE WHAT IT CAN SEE (16.12.2026) ──
@@ -323,9 +340,7 @@ export function questionSentence(text) {
 }
 
 export function earlierQuestions(history) {
-  const said = (history ?? []).filter(
-    (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
-  );
+  const said = spokenTurns(history);
   // The same boundary as formatHistory: its window starts at the first of the
   // person's turns among the last LAST_K_TURNS, so an interviewer line before
   // that turn is out of view and belongs here (router-guard, 16.12.2026).
@@ -444,7 +459,19 @@ export function buildRegistrarMessages(history, recordedThrough) {
     '</transcript>',
   ].join('\n');
 
-  return { messages: [{ role: 'user', content: document }], turn, behind, skipped };
+  // For guide mode, how many of the person's TURNS those are: a batch of messages
+  // the shell gathered is one turn (router-guard, 16.12.2026). The bookkeeping
+  // above counts messages, as it always has.
+  const runsIn = (list) => list.reduce((n, m, i) => n + (m.role === 'user' && (i === 0 || list[i - 1].role !== 'user') ? 1 : 0), 0);
+  const recordedCut = recorded === 0 ? 0 : answers[recorded - 1] + 1;
+  return {
+    messages: [{ role: 'user', content: document }],
+    turn,
+    behind,
+    skipped,
+    runsBehind: runsIn(said.slice(recordedCut)),
+    runsHanded: runsIn(said.slice(cut)),
+  };
 }
 
 // `full` reaches renderEvent: the probe needs the whole account (stage 2 cannot
@@ -515,6 +542,18 @@ function renderRegistrarAsk(state, prompts) {
   ].join('\n');
 }
 
+// A message that continues the answer before the interviewer's last question
+// (continuation.js; Natali, 23.11.2026: "לפעמים מרואיין יענה על אותה שאלה בשני
+// פרומפטים שונים … אתה חייב לזהות את זה"). The words of the instruction are the
+// pack's (`prompts.continuationNote`, prompt-editor); hidden from the person,
+// like every block here. The interviewer takes in what was added and returns to
+// its own question. Nothing of it reaches the Router.
+function renderContinuation(prompts) {
+  const note = text(prompts, 'continuationNote').trim();
+  if (!note) return '';
+  return ['## ההודעה האחרונה ממשיכה את התשובה הקודמת (hidden from user)', note].join('\n');
+}
+
 // The registrar's own open clarifications, by id, so it can close one when the
 // transcript answers it — or correct its wording. Only in its own prompt: the
 // interviewer is handed one at a time, as an instruction (renderRegistrarAsk), and a
@@ -540,7 +579,7 @@ function renderOpenClarifications(state) {
   return `${open.length ? `\nclarifications: ${JSON.stringify(open)}` : ''}${settled.length ? `\nsettled_clarifications: ${JSON.stringify(settled)}` : ''}`;
 }
 
-function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts, earlier = null } = {}) {
+function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts, earlier = null, continuation = false } = {}) {
   const { coverage, meta } = state;
   const threads = (meta.savedThreads ?? []).length
     ? `\nsaved_threads: ${JSON.stringify(meta.savedThreads)}`
@@ -605,6 +644,10 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   // like the correction, and after the bookkeeping: the last thing before the
   // guidelines' checklist, where a small model reads it last.
   const registrarAsk = correction ? renderRegistrarAsk(state, prompts) : '';
+  // A message that continues the answer before the last question: in the same
+  // place, and for the same one reader. The registrar's question waits on such a
+  // turn (session.js), so the two never stand together.
+  const continued = correction && continuation ? renderContinuation(prompts) : '';
   const clarifications = registrar ? renderOpenClarifications(state) : '';
   // The interviewer's own: its earlier questions, and the slots still untouched.
   const asked = correction ? renderEarlierQuestions(earlier) : '';
@@ -624,5 +667,5 @@ questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}
 question_aperture: ${meta.questionAperture}
 resistance: ${meta.resistanceFlag || 'none'}${threads}${actorMap}${openForks}${nodes}${edges}${groups}${clarifications}
-coverage: ${JSON.stringify(coverage)}${untouchedLine}${registrarAsk ? `\n\n${registrarAsk}` : ''}`;
+coverage: ${JSON.stringify(coverage)}${untouchedLine}${registrarAsk ? `\n\n${registrarAsk}` : ''}${continued ? `\n\n${continued}` : ''}`;
 }

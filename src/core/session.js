@@ -38,6 +38,7 @@ import {
   nextClarification,
 } from './state.js';
 import { preCheck } from '../safety/index.js';
+import { checkContinuation } from './continuation.js';
 
 const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
 
@@ -136,9 +137,34 @@ function requireDeps(deps, who) {
 // state and the reply: the text of model replies that could not be used, for the
 // readable export of guide mode and nothing else (registrar.js, model.js).
 // `deps` is { pack, prompts, complete }; a shell gets it bound by createEngine.
+// What a called-off turn returns: the state it began with, and nothing else.
+const calledOff = (state) => ({ nextState: state, reply: null, aborted: true, decision: null });
+
+// The person's messages this turn answers: those after the interviewer's last
+// message — a batch the shell gathered, or the words before and after a lost turn
+// (a notice is the shell's and is passed over) — and the one the turn was called
+// with.
+function personRun(history, userText) {
+  const out = [];
+  for (let i = (history ?? []).length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (!m) continue;
+    if (m.role === 'assistant') break;
+    if (m.role === 'user' && typeof m.content === 'string') out.unshift(m.content);
+  }
+  out.push(String(userText ?? ''));
+  return out;
+}
+
 export async function runTurn(state, history, userText, deps) {
   // Safety pre-check — an acute-distress mention stops the interview safely.
-  const check = preCheck(userText);
+  // Every message of the person's that this turn answers is read, not only the
+  // last: the shell gathers messages sent close together into one turn
+  // (src/ui/gather.js, 16.12.2026), and a crisis phrase in the first of them must
+  // stop the interview as surely as one in the last. Read one by one and as one
+  // text, so a phrase split across two messages is caught too.
+  const said = personRun(history, userText);
+  const check = [said.join('\n'), ...said].map(preCheck).find((c) => !c.safe) ?? { safe: true };
   if (!check.safe) {
     return {
       nextState: {
@@ -197,6 +223,11 @@ export async function runTurn(state, history, userText, deps) {
   // any turn that goes through; new words typed after a lost turn are the next
   // turn, and are read as usual. Only while the record holds this turn: a
   // registrar that failed on the lost turn reads it now.
+  // ── A MESSAGE THAT CONTINUES THE ANSWER BEFORE THE LAST QUESTION ──
+  // (continuation.js; Natali, 23.11.2026; Ran, 16.12.2026.) Started before the
+  // registrar and read after it: the two do not depend on each other, and the
+  // check is the smaller call, so it costs the turn no time.
+  const continuing = checkContinuation({ history: currentHistory, prompts, complete, stage });
   const configured = Boolean(registrarPrompt) && reading.messages.length > 0;
   const held = configured && state.meta.lostTurn === turn && (state.meta.recordedThroughTurn ?? -1) >= turn;
   const registrar = held
@@ -211,6 +242,8 @@ export async function runTurn(state, history, userText, deps) {
         pack,
       });
   usage = addUsage(usage, registrar.usage, registrar.calls);
+  const continuation = await continuing;
+  if (continuation.ran) usage = addUsage(usage, continuation.usage);
   const registrarRan = registrar.error !== 'not_configured';
   // ── How many of the person's turns the record holds, after this pass ──
   // Bookkeeping for the registrar's next reading only — the Router never reads it.
@@ -249,13 +282,29 @@ export async function runTurn(state, history, userText, deps) {
   // of every stage is the interviewer's. Think Twice's guards (15, 20) leave four.
   const guard = stageAt(pack, stage)?.loadGuard ?? pack.routing.loadGuard;
   const maxStreak = Math.max(1, Math.min(REGISTRAR_ASK_MAX_STREAK, guard - 2));
+  // The registrar's question is chosen without the check for a continued answer,
+  // so the check never moves what the Router reads (router-guard, 16.12.2026).
   const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < maxStreak
     ? nextClarification(probeState, { stage, maxPerKind: REGISTRAR_ASKS_PER_KIND })
     : null;
-  const commanded = wanted ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
+  // A message that continues the previous answer sends the interviewer back to its
+  // own question (continuation.js), so the registrar's waits for a later turn — not
+  // in this prompt, not marked asked: two questions to return to would be two
+  // questions. But the turn counts as the registrar's in everything the Router
+  // reads and in the streak, exactly as if the question had been asked: a
+  // registrar's turn that brings the stage nothing new is not counted toward
+  // saturation (rule 3), so whatever the check says, this turn's counters are the
+  // same. And a turn that returns to the registrar's own previous question is the
+  // registrar's too. So the check can delay a transition, within the streak's cap,
+  // and never hasten one.
+  const deferred = Boolean(wanted) && continuation.continuation;
+  const returningToRegistrar = continuation.continuation && Boolean(state.meta.registrarAsk);
+  const commanded = wanted && !deferred ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
+  const registrarsTurn = Boolean(wanted) || returningToRegistrar;
+  const nextStreak = registrarsTurn ? streak + 1 : 0;
   probeState = {
     ...probeState,
-    meta: { ...probeState.meta, registrarAsk: commanded, registrarAskStreak: commanded ? streak + 1 : 0 },
+    meta: { ...probeState.meta, registrarAsk: commanded, registrarAskStreak: nextStreak },
     ...(commanded
       ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, askedTurn: turn, askedStage: stage } } }
       : {}),
@@ -273,11 +322,11 @@ export async function runTurn(state, history, userText, deps) {
     // How many of the person's turns this pass left out of the record: none
     // after a pass that succeeded, and after one that failed, every turn since
     // the last that did.
-    behind: registrarRan && registrar.error ? reading.behind : 0,
+    behind: registrarRan && registrar.error ? reading.runsBehind ?? reading.behind : 0,
     // How many of those will NOT be handed over again (a reply cut at its ceiling).
     dropped,
     // Earlier turns this pass recorded along with its own, after a failure.
-    caughtUp: registrarRan && !registrar.error ? Math.max(0, handed - 1) : 0,
+    caughtUp: registrarRan && !registrar.error ? Math.max(0, (reading.runsHanded ?? handed) - 1) : 0,
     // Turns too far back to hand over (REGISTRAR_CATCH_UP_TURNS). Said, not hidden.
     skipped: registrarRan ? reading.skipped : 0,
     // 2 when the first reply was not a report and it was asked for once more.
@@ -300,7 +349,16 @@ export async function runTurn(state, history, userText, deps) {
     // still returns the joined text for anything that wants one string.
     // The history too: the interviewer is shown the questions it asked before the
     // messages it reads (promptBuilder.js, earlierQuestions).
-    systemPrompt: buildSystemPromptParts({ stage, state: probeState, prompts, pack, history: currentHistory }),
+    // And, on a message that continues the answer before the last question, the
+    // instruction to take it in and return to that question (continuation.js).
+    systemPrompt: buildSystemPromptParts({
+      stage,
+      state: probeState,
+      prompts,
+      pack,
+      history: currentHistory,
+      continuation: continuation.continuation,
+    }),
     messages,
     // Every turn ends in one question (turn-lint), and the adapter sends a reply
     // without one back once — except in the stage that decides, where the
@@ -318,6 +376,14 @@ export async function runTurn(state, history, userText, deps) {
   // happened, so nothing in the StateDocument moves — no counters, no saturation,
   // no question count. The turn is handed back for the UI to ask for the password
   // and retry, and the person's own message is not consumed by a locked door.
+  // ── A TURN THE SHELL CALLED OFF ──
+  // A message sent while the model worked replaced this turn (src/ui/gather.js),
+  // and every call of it carries the shell's signal. A call that was called off is
+  // not a lost turn: nothing is marked, nothing is counted, and the state is the
+  // one the turn began with — any shell that passes a signal can rely on that, not
+  // only on dropping the result.
+  if (result.aborted) return calledOff(state);
+
   if (result.unauthorized) {
     return {
       nextState: { ...state, meta: { ...state.meta, usage: usage ?? state.meta.usage } },
@@ -364,6 +430,8 @@ export async function runTurn(state, history, userText, deps) {
       failure: result.failure ?? null,
       registrar: registrarRun,
       registrarFailure: registrar.failure ?? null,
+      continuation: continuation.continuation,
+      continuationFailure: continuation.failure ?? null,
       failedReplies,
       model: result.model ?? null,
     };
@@ -418,10 +486,13 @@ export async function runTurn(state, history, userText, deps) {
   // from the person), and the guide panel can show it to a tester. Not a failure:
   // the interview can always be brought back on track, and never stops for this.
   // A question the registrar ordered is outside the stage's goal BY DESIGN (Ran,
-  // 8.12.2026), so it is not a deviation and earns no correction.
+  // 8.12.2026), so it is not a deviation and earns no correction — nor is a turn
+  // whose message continued the answer before the registrar's question
+  // (continuation.js), on which the interviewer was told to return to that
+  // question: whatever it asks there earns no correction for the next turn.
   {
     const asks = typeof ev.asks === 'string' ? parseSlotRef(pack, ev.asks) : null;
-    const strayed = !commanded && asks && asks.key !== currentKey ? { asked: ev.asks, stage: currentKey } : null;
+    const strayed = !commanded && !returningToRegistrar && asks && asks.key !== currentKey ? { asked: ev.asks, stage: currentKey } : null;
     nextState = { ...nextState, meta: { ...nextState.meta, offStage: strayed } };
   }
 
@@ -535,7 +606,6 @@ export async function runTurn(state, history, userText, deps) {
   const beforeCov = state.coverage[currentKey] ?? {};
   const afterCov = nextState.coverage[currentKey] ?? {};
   const newInfo = currentSlots.some((k) => slotLevel(afterCov[k]) > slotLevel(beforeCov[k]));
-  const registrarsTurn = !!commanded;
   const scored = !result.salvaged;
   nextState = {
     ...nextState,
@@ -560,8 +630,10 @@ export async function runTurn(state, history, userText, deps) {
     nextState = recordGapObservation(nextState, obs, turn);
   }
 
-  // Self/other reference ratio KPI — accumulate over the user's words this turn.
-  const refs = countSelfOther(userText);
+  // Self/other reference ratio KPI — accumulate over the user's words this turn:
+  // every message of the run (a batch the shell gathered, or the words before and
+  // after a lost turn, which counted nothing then).
+  const refs = countSelfOther(said.join('\n'));
   nextState = {
     ...nextState,
     meta: {
@@ -675,6 +747,7 @@ export async function runTurn(state, history, userText, deps) {
       messages: buildSummaryMessages(messages, result.message, prompts),
       mode: 'summary',
     });
+    if (summaryResult.aborted) return calledOff(state);
     usage = addUsage(usage, summaryResult.usage);
     const summarized = Boolean(summaryResult.ok && summaryResult.message);
     // The trail reads cause, then effect: the Router's decision goes in here, before
@@ -691,6 +764,7 @@ export async function runTurn(state, history, userText, deps) {
         // currentHistory ends on the person's own answer, so the opener's messages
         // need no appended turn; the summary it follows rides in its prompt.
         const opener = await completeStageOpener(nextState, currentHistory, { after: summary }, deps);
+        if (opener.failure?.kind === 'aborted') return calledOff(state);
         usage = addUsage(usage, opener.usage);
         transitionFailure = opener.failure ?? null;
         reply = `${summary}\n\n${opener.message}`;
@@ -713,6 +787,7 @@ export async function runTurn(state, history, userText, deps) {
       messages,
       mode: 'board',
     });
+    if (boardResult.aborted) return calledOff(state);
     nextState = {
       ...nextState,
       board: boardResult.evaluation?.board ?? [],
@@ -749,6 +824,7 @@ export async function runTurn(state, history, userText, deps) {
     const opener = await completeStageOpener(nextState, currentHistory, {
       situation: reopenSituation(decision),
     }, deps);
+    if (opener.failure?.kind === 'aborted') return calledOff(state);
     usage = addUsage(usage, opener.usage);
     reply = opener.message;
   }
@@ -805,6 +881,11 @@ export async function runTurn(state, history, userText, deps) {
     failure: result.failure ?? transitionFailure ?? null,
     registrar: registrarRun,
     registrarFailure: registrar.failure ?? null,
+    // Whether the person's message continued the answer before the last question
+    // (continuation.js), for guide mode; and the check's failure, for the error
+    // report. Never read by the Router.
+    continuation: continuation.continuation,
+    continuationFailure: continuation.failure ?? null,
     failedReplies,
     // The model id the API says answered this turn's question; null on the mock.
     model: result.model ?? null,

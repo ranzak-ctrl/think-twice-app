@@ -577,6 +577,26 @@ export { SCENARIOS };
 
 const turnCounters = {};
 
+// A development build that answers slowly (VITE_MOCK_DELAY_MS, mock mode only):
+// true when the shell called the call off while it waited. No delay is the
+// default, and the tests never set one.
+const MOCK_DELAY_MS = Math.max(0, Number(import.meta.env?.VITE_MOCK_DELAY_MS) || 0);
+function mockWait(signal) {
+  if (signal?.aborted) return Promise.resolve(true);
+  if (!MOCK_DELAY_MS) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', done);
+      resolve(false);
+    }, MOCK_DELAY_MS);
+    signal?.addEventListener?.('abort', done, { once: true });
+  });
+}
+
 function mockComplete({ stage, mode }) {
   const sc = SCENARIOS[activeScenario] ?? SCENARIOS.meat;
 
@@ -609,6 +629,12 @@ function mockComplete({ stage, mode }) {
   if (mode === 'registrar') {
     const delta = sc.registrar?.[`${stage}:${turnCounters[stage] ?? 0}`] ?? {};
     return { ok: true, raw: JSON.stringify(delta), message: null, evaluation: null };
+  }
+
+  // The check for a continued answer (src/core/continuation.js). The mock reads
+  // every message as an answer, as the app did before the check existed.
+  if (mode === 'continuation') {
+    return { ok: true, raw: JSON.stringify({ continuation: false }), message: null, evaluation: null };
   }
 
   // Intake mode — the intake agent reads one background answer (src/core/intake.js).
@@ -955,6 +981,11 @@ async function call(
     // A turn that must end in one question (session.js says which stages). Off by
     // default: a reply without a question is then kept as it is.
     requireQuestion = false,
+    // An AbortSignal: the shell called the turn off (a message sent while the model
+    // was working replaces it — src/ui/gather.js). An aborted call answers
+    // `aborted: true` and nothing else: it is not a failure of the model, it goes
+    // to no log, and the shell drops the turn it belonged to.
+    signal = null,
     fetchImpl = fetch,
     apiUrl = '/api/anthropic/v1/messages',
   },
@@ -967,7 +998,20 @@ async function call(
   const live = import.meta.env.VITE_USE_MOCK !== 'true';
 
   const hasSystem = typeof systemPrompt === 'string' ? Boolean(systemPrompt) : Boolean(systemPrompt?.stable || systemPrompt?.volatile);
+  const aborted = (attempt, spent = null) => ({
+    ok: false,
+    aborted: true,
+    error: 'aborted',
+    message: null,
+    evaluation: null,
+    usage: spent,
+    failure: { kind: 'aborted', status: null, requestId: null, stage, mode: mode ?? 'turn', attempt, detail: 'called off by the shell' },
+  });
+
   if (!live || !hasSystem || !messages?.length) {
+    // A development build can be told to answer slowly (VITE_MOCK_DELAY_MS), so a
+    // message sent while "the model" works can be tried in a browser.
+    if (await mockWait(signal)) return aborted(1);
     return mockComplete({ stage, mode });
   }
 
@@ -995,6 +1039,7 @@ async function call(
   let lastRequestId = null;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (signal?.aborted) return aborted(attempt, usage);
     let res;
     try {
       // The client sends NO key, in any environment — the serverless proxy
@@ -1009,6 +1054,7 @@ async function call(
       res = await fetchImpl(apiUrl, {
         method: 'POST',
         headers,
+        ...(signal ? { signal } : {}),
         body: JSON.stringify({
           model,
           // An interviewer turn is a question with a sentence or two before it; 1024 is ample.
@@ -1037,13 +1083,17 @@ async function call(
           // the model stops when the envelope is closed, so a larger one costs
           // nothing on an ordinary turn.
           // The intake agent answers two fields (src/core/intake.js).
-          max_tokens: mode === 'registrar' ? 8192 : mode === 'intake' ? 512 : 4096,
+          // The check for a continued answer (src/core/continuation.js) answers one field.
+          max_tokens: mode === 'registrar' ? 8192 : mode === 'intake' ? 512 : mode === 'continuation' ? 256 : 4096,
           ...thinkingField(model),
           system: systemField(systemPrompt),
           messages: attemptMessages,
         }),
       });
     } catch (err) {
+      // Only the shell's own signal makes a call "called off": any other abort is
+      // the network's, and is reported as one.
+      if (signal?.aborted) return aborted(attempt, usage);
       console.error('Network error:', err);
       if (overflow) return kept(`the repair call failed (network: ${String(err?.message ?? err)})`, null, attempt);
       return {
@@ -1073,7 +1123,13 @@ async function call(
     }
 
     if (!res.ok) {
-      const err = await res.text();
+      let err;
+      try {
+        err = await res.text();
+      } catch (readErr) {
+        if (signal?.aborted) return aborted(attempt, usage);
+        throw readErr;
+      }
       console.error('Anthropic API error:', err);
       if (overflow) return kept(`the repair call failed (http ${res.status}: ${describeUpstream(err)})`, res.status, attempt);
       return {
@@ -1088,7 +1144,13 @@ async function call(
 
     lastRequestId = res.headers?.get?.('x-request-id') ?? lastRequestId;
 
-    const data = await res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch (err) {
+      if (signal?.aborted) return aborted(attempt, usage);
+      throw err;
+    }
     usage = mergeUsage(usage, data.usage);
     if (typeof data.model === 'string' && data.model) trace.model = data.model;
     // A model with safety classifiers (Sonnet 5.5) can decline a turn: HTTP 200,
@@ -1101,7 +1163,7 @@ async function call(
       return {
         ok: false,
         error: 'refusal',
-        message: mode === 'registrar' || mode === 'intake' ? null : 'שגיאה בעיבוד התשובה. נסה שוב.',
+        message: mode === 'registrar' || mode === 'intake' || mode === 'continuation' ? null : 'שגיאה בעיבוד התשובה. נסה שוב.',
         evaluation: null,
         usage,
         failure: { kind: 'refusal', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `model declined (${data.stop_details?.category ?? 'no category'})` },
@@ -1120,7 +1182,8 @@ async function call(
     // front of a waiting person, for nothing. Hand the text back unparsed and let
     // parseRegistrarResponse read it.
     // The intake agent's reply is read the same way: raw, by its own reader.
-    if (mode === 'intake') return { ok: true, raw, message: null, evaluation: null, usage, requestId: lastRequestId };
+    // And the check for a continued answer, the same way (continuation.js).
+    if (mode === 'intake' || mode === 'continuation') return { ok: true, raw, message: null, evaluation: null, usage, requestId: lastRequestId };
     if (mode === 'registrar') {
       // A truncated reply is not a malformed one, and calling it invalid_json
       // sends the reader hunting for a prompt bug that is not there. The API says

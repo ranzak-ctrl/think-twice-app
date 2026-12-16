@@ -25,6 +25,7 @@ import { route, Decision } from './router.js';
 import { pendingIntake, answerIntake, addressOf, withoutPrivateAnswers, withoutPrivateWords, exportWords } from './intake.js';
 import { runTurn, generateStageOpener, addUsage } from './session.js';
 import { buildMap } from './storyMap.js';
+import { preCheck } from '../safety/index.js';
 import { renderEvent } from './eventView.js';
 
 export function createEngine({ pack, prompts, complete } = {}) {
@@ -86,7 +87,17 @@ export function createEngine({ pack, prompts, complete } = {}) {
     prompts,
     createState: () => createState(pack),
     route: (state) => route(state, pack),
-    runTurn: (state, history, userText) => runTurn(state, history, userText, deps),
+    // `signal` (an AbortSignal) rides on every model call of the turn — the
+    // registrar's, the interviewer's, the check for a continued answer, a summary
+    // and an opener — so a shell can call the whole turn off: a message sent while
+    // the model is working replaces the turn (src/ui/gather.js, 16.12.2026). The
+    // shell then drops whatever the turn returns; nothing it wrote is kept.
+    runTurn: (state, history, userText, { signal } = {}) =>
+      runTurn(state, history, userText, signal ? { ...deps, complete: (req) => complete({ ...req, signal }) } : deps),
+    // The safety layer's own check, for a shell that holds a message back before
+    // the turn (gather.js): a message in acute distress is not held, it goes now.
+    // The turn checks every message again, whatever the shell does.
+    acuteDistress: (text) => !preCheck(String(text ?? '')).safe,
     generateStageOpener: (state, history, opts) => generateStageOpener(state, history, opts, deps),
     // The intake (Ran, 16.12.2026; intake.js): the question to ask now, or null;
     // one answer, safety-checked and recorded; and the person's form of address.

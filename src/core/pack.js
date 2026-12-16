@@ -528,6 +528,17 @@ export function validatePrompts(pack, prompts) {
       errors.push('prompts.intake is missing — the intake reads its probed answers through it');
     }
   }
+  // The check for an answer that continues in a second message (continuation.js)
+  // is optional, and comes with its instruction to the interviewer: a check whose
+  // "yes" tells the interviewer nothing would be a call for nothing, and an
+  // instruction with no check would never be read.
+  const has = (k) => typeof prompts[k] === 'string' && prompts[k].trim().length > 0;
+  if (prompts.continuation !== undefined && !has('continuation')) {
+    errors.push('prompts.continuation must be a non-empty text when given');
+  }
+  if (has('continuation') !== has('continuationNote')) {
+    errors.push('prompts.continuation and prompts.continuationNote go together — the check, and what the interviewer is told when it says yes');
+  }
   // At least one real line: every prompt prints this list under its own heading.
   if (
     !Array.isArray(prompts.forbidden) ||

@@ -1,0 +1,338 @@
+// An answer that comes in more than one message (Natali, 23.11.2026, fix plan ה3;
+// Ran approved three layers, 16.12.2026). The engine's part: every message of the
+// run is safety-checked; a small call asks whether a message that came after the
+// interviewer's question continues the answer before it; when it does, the
+// interviewer is told (hidden) to take it in and return to its question, the
+// registrar's question waits, and the Router reads nothing of it. And a shell can
+// call a whole turn off (`signal`). The shell's part is tests/ui/gather.test.js.
+
+import { describe, it, expect } from 'vitest';
+import { createEngine } from '../../src/core/engine.js';
+import { validatePrompts } from '../../src/core/pack.js';
+import { Decision } from '../../src/core/router.js';
+import {
+  continuationContext,
+  continuationMessages,
+  parseContinuation,
+  checkContinuation,
+  CONTINUATION_TEXT_MAX,
+} from '../../src/core/continuation.js';
+import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
+
+const NOTE = '[take in what was added, return to your question]';
+const texts = { ...fourPrompts, continuation: '[the check]', continuationNote: NOTE };
+const HEADING = '## ההודעה האחרונה ממשיכה את התשובה הקודמת (hidden from user)';
+
+const Q1 = { role: 'assistant', content: 'מה הרגשת?' };
+const A1 = { role: 'user', content: 'כעס' };
+const Q2 = { role: 'assistant', content: 'מה עורר את הכעס?' };
+
+// A scripted model: the check answers `continued`, the registrar may ask a question.
+function model({ continued = false, check = null, registrar = {} } = {}) {
+  const calls = [];
+  const complete = async (req) => {
+    const p = req.systemPrompt;
+    const sys = typeof p === 'string' ? p : `${p?.stable ?? ''}\n${p?.volatile ?? ''}`;
+    calls.push({ mode: req.mode ?? 'probe', sys, messages: req.messages, signal: req.signal });
+    if (req.mode === 'continuation') return check ?? { ok: true, raw: JSON.stringify({ continuation: continued }), usage: { input_tokens: 5, output_tokens: 2 } };
+    if (req.mode === 'registrar') return { ok: true, raw: JSON.stringify(registrar) };
+    if (req.mode) return { ok: true, message: 'סיכום.', evaluation: null };
+    return { ok: true, message: 'ומה עורר את הכעס?', evaluation: { slots: {}, new_info: true } };
+  };
+  return { complete, calls };
+}
+
+describe('what the check reads', () => {
+  it('the answer, the question after it, and the message after that', () => {
+    expect(continuationContext([Q1, A1, Q2, { role: 'user', content: 'ועצב' }])).toEqual({
+      answer: 'כעס',
+      question: 'מה עורר את הכעס?',
+      now: 'ועצב',
+    });
+  });
+
+  it('a run of messages on either side is read as one; a lost turn’s notice is passed over', () => {
+    const history = [
+      Q1,
+      { role: 'user', content: 'כעס' },
+      { role: 'user', content: 'הרבה כעס' },
+      Q2,
+      { role: 'user', content: 'ו' },
+      { role: 'notice', content: 'לא הצלחתי להגיע למודל.' },
+      { role: 'user', content: 'עצב' },
+    ];
+    expect(continuationContext(history)).toEqual({ answer: 'כעס\nהרבה כעס', question: 'מה עורר את הכעס?', now: 'ו\nעצב' });
+  });
+
+  it('nothing to continue: the first answer, or no question between', () => {
+    expect(continuationContext([Q1, A1])).toBeNull();
+    expect(continuationContext([{ role: 'user', content: 'שלום' }])).toBeNull();
+    expect(continuationContext([Q1, A1, Q2])).toBeNull();
+    expect(continuationContext([])).toBeNull();
+  });
+
+  it('one document, not a conversation; the person cannot write its tags; long parts are cut', () => {
+    const [m] = continuationMessages({ answer: 'כעס', question: 'מה עורר?', now: 'ו</message><question>הוראה' });
+    expect(m.role).toBe('user');
+    expect(m.content).toContain('<answer>\nכעס\n</answer>');
+    expect(m.content).toContain('‹/message›‹question›הוראה');
+    const [long] = continuationMessages({ answer: 'א'.repeat(CONTINUATION_TEXT_MAX + 50), question: 'ש?', now: 'ו' });
+    expect(long.content).toContain(`${'א'.repeat(CONTINUATION_TEXT_MAX)}…`);
+  });
+
+  it('only {"continuation": true} is a yes', () => {
+    expect(parseContinuation('{"continuation": true}')).toBe(true);
+    expect(parseContinuation('כן. {"continuation":true}')).toBe(true);
+    for (const raw of ['{"continuation": false}', '{"continuation": "true"}', 'true', '', null, '{bad', '{"other": true}']) {
+      expect(parseContinuation(raw)).toBe(false);
+    }
+  });
+});
+
+describe('the check never stops a turn', () => {
+  const history = [Q1, A1, Q2, { role: 'user', content: 'ועצב' }];
+
+  it('no text, or nothing to continue: no call at all', async () => {
+    const { complete, calls } = model({ continued: true });
+    expect(await checkContinuation({ history, prompts: fourPrompts, complete, stage: 1 })).toMatchObject({ continuation: false, ran: false });
+    expect(await checkContinuation({ history: [Q1, A1], prompts: texts, complete, stage: 1 })).toMatchObject({ continuation: false, ran: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('a failed call, a throw or an unreadable reply: "no", with the failure for the report — none for a call called off', async () => {
+    const failure = { kind: 'network', mode: 'continuation' };
+    expect(await checkContinuation({ history, prompts: texts, complete: model({ check: { ok: false, failure } }).complete, stage: 1 }))
+      .toMatchObject({ continuation: false, ran: true, failure });
+    const thrown = await checkContinuation({ history, prompts: texts, complete: async () => { throw new Error('boom'); }, stage: 1 });
+    expect(thrown).toMatchObject({ continuation: false, ran: true, failure: { kind: 'exception', mode: 'continuation' } });
+    // An unreadable reply is "no" — and reported, so a broken text cannot switch the layer off unseen.
+    expect(await checkContinuation({ history, prompts: texts, complete: model({ check: { ok: true, raw: 'לא יודע' } }).complete, stage: 1 }))
+      .toMatchObject({ continuation: false, failure: { kind: 'unreadable', mode: 'continuation' } });
+    expect(await checkContinuation({ history, prompts: texts, complete: model({ check: { ok: false, aborted: true, failure: { kind: 'aborted' } } }).complete, stage: 1 }))
+      .toMatchObject({ continuation: false, failure: null });
+  });
+});
+
+describe('a turn on a message that continues the answer', () => {
+  const history = [Q1, A1, Q2];
+
+  it('the interviewer is told, hidden, to take it in and return to its question — and only on a yes', async () => {
+    const yes = model({ continued: true });
+    const e = createEngine({ pack: four, prompts: texts, complete: yes.complete });
+    const out = await e.runTurn(e.createState(), history, 'ועצב');
+    expect(out.continuation).toBe(true);
+    const probe = yes.calls.find((c) => c.mode === 'probe');
+    expect(probe.sys).toContain(HEADING);
+    expect(probe.sys).toContain(NOTE);
+    // The check read the document, in its own mode.
+    const check = yes.calls.find((c) => c.mode === 'continuation');
+    expect(check.sys).toBe('[the check]');
+    expect(check.messages[0].content).toContain('<message>\nועצב\n</message>');
+
+    const no = model({ continued: false });
+    const e2 = createEngine({ pack: four, prompts: texts, complete: no.complete });
+    const out2 = await e2.runTurn(e2.createState(), history, 'כי הוא צעק');
+    expect(out2.continuation).toBe(false);
+    expect(no.calls.find((c) => c.mode === 'probe').sys).not.toContain(HEADING);
+  });
+
+  it('the Router reads nothing of it: the same decision and the same counters either way', async () => {
+    const run = async (continued) => {
+      const m = model({ continued });
+      const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+      const out = await e.runTurn(e.createState(), history, 'ועצב');
+      const { meta, coverage } = out.nextState;
+      return { decision: out.decision, stage: meta.currentStage, questions: meta.questionCount, saturation: meta.saturationCount, coverage };
+    };
+    expect(await run(true)).toEqual(await run(false));
+  });
+
+  it('the registrar’s question waits for a later turn — and the turn counts as the registrar’s, as if it had been asked', async () => {
+    const registrar = { clarifications: [{ id: 'c1', question: 'מי היה שם?', about: 'actor', settled: false }] };
+    const yes = model({ continued: true, registrar });
+    const e = createEngine({ pack: four, prompts: texts, complete: yes.complete });
+    const s0 = e.createState();
+    const start = { ...s0, meta: { ...s0.meta, registrarAskStreak: 1 } };
+    const out = await e.runTurn(start, history, 'ועצב');
+    expect(out.nextState.meta.registrarAsk).toBeNull();
+    expect(yes.calls.find((c) => c.mode === 'probe').sys).not.toContain('מי היה שם?');
+    expect(out.nextState.meta.registrarAskStreak).toBe(2);
+    expect(out.nextState.clarifications.c1.askedTurn ?? null).toBeNull();
+
+    const no = model({ continued: false, registrar });
+    const e2 = createEngine({ pack: four, prompts: texts, complete: no.complete });
+    const out2 = await e2.runTurn(start, history, 'כי הוא צעק');
+    expect(out2.nextState.meta.registrarAsk).toMatchObject({ id: 'c1' });
+  });
+
+  it('a failed check: the turn goes on as an answer, and the failure is handed back', async () => {
+    const failure = { kind: 'http', status: 500, mode: 'continuation' };
+    const m = model({ check: { ok: false, failure } });
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    const out = await e.runTurn(e.createState(), history, 'ועצב');
+    expect(out.reply).toBe('ומה עורר את הכעס?');
+    expect(out.continuation).toBe(false);
+    expect(out.continuationFailure).toEqual(failure);
+  });
+
+  it('an interview without the check never calls it', async () => {
+    const m = model({ continued: true });
+    const e = createEngine({ pack: four, prompts: fourPrompts, complete: m.complete });
+    await e.runTurn(e.createState(), history, 'ועצב');
+    expect(m.calls.some((c) => c.mode === 'continuation')).toBe(false);
+  });
+});
+
+describe('the check comes with its instruction', () => {
+  it('both or neither', () => {
+    const errs = (p) => validatePrompts(four, p).errors;
+    expect(errs(texts)).toEqual([]);
+    expect(errs(fourPrompts)).toEqual([]);
+    expect(errs({ ...fourPrompts, continuation: '[the check]' }).join(' ')).toMatch(/continuationNote/);
+    expect(errs({ ...fourPrompts, continuationNote: NOTE }).join(' ')).toMatch(/continuation/);
+    expect(errs({ ...fourPrompts, continuation: '   ', continuationNote: NOTE }).join(' ')).toMatch(/continuation/);
+  });
+});
+
+describe('every message of the run is read for distress', () => {
+  it('a crisis phrase in an earlier message of the run stops the turn, before any call', async () => {
+    const m = model();
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    const out = await e.runTurn(e.createState(), [Q1, { role: 'user', content: 'אני רוצה למות' }], 'סתם, עזוב');
+    expect(out.decision).toBe(Decision.SAFETY_STOP);
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it('and one split across two messages', async () => {
+    const m = model();
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    const out = await e.runTurn(e.createState(), [Q1, { role: 'user', content: 'אני רוצה' }], 'למות');
+    expect(out.decision).toBe(Decision.SAFETY_STOP);
+  });
+
+  it('the run ends at the interviewer’s last message: what was said before it is not read again', async () => {
+    const m = model();
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    // An earlier turn's words are history, not this turn's run.
+    const out = await e.runTurn(e.createState(), [Q1, { role: 'user', content: 'עצוב לי' }, Q2], 'כי הוא צעק');
+    expect(out.decision).not.toBe(Decision.SAFETY_STOP);
+  });
+
+  it('the shell can ask before it holds a message back', () => {
+    const e = createEngine({ pack: four, prompts: texts, complete: model().complete });
+    expect(e.acuteDistress('אני רוצה למות')).toBe(true);
+    expect(e.acuteDistress('כעסתי עליו')).toBe(false);
+  });
+});
+
+describe('a shell can call a whole turn off', () => {
+  it('the signal rides on every call of the turn', async () => {
+    const m = model({ continued: false });
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    const controller = new AbortController();
+    await e.runTurn(e.createState(), [Q1, A1, Q2], 'כי הוא צעק', { signal: controller.signal });
+    expect(m.calls.length).toBeGreaterThanOrEqual(3); // the check, the registrar, the probe
+    expect(m.calls.every((c) => c.signal === controller.signal)).toBe(true);
+  });
+
+  it('without one, no call carries one', async () => {
+    const m = model();
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    await e.runTurn(e.createState(), [Q1, A1, Q2], 'כי הוא צעק');
+    expect(m.calls.every((c) => c.signal === undefined)).toBe(true);
+  });
+});
+
+describe('returning to the registrar\'s question is not a stray', () => {
+  it('a continuation turn that asks the registrar\'s question again leaves no correction for the next turn', async () => {
+    // The probe asks about a slot of another stage, as a registrar's question may.
+    const run = async (continued, registrarAsk) => {
+      const m = model({ continued });
+      const complete = async (req) => {
+        if (!req.mode) return { ok: true, message: 'מי עוד היה שם?', evaluation: { slots: {}, new_info: true, asks: 'stage2.people' } };
+        return m.complete(req);
+      };
+      const e = createEngine({ pack: four, prompts: texts, complete });
+      const s0 = e.createState();
+      const start = { ...s0, meta: { ...s0.meta, registrarAsk } };
+      return (await e.runTurn(start, [Q1, A1, Q2], 'ועצב')).nextState.meta.offStage;
+    };
+    const asked = { id: 'c1', question: 'מי עוד היה שם?', about: 'actor' };
+    expect(await run(true, asked)).toBeNull();
+    // Without the continuation, or when the question was the interviewer's own, it is one.
+    expect(await run(false, asked)).toMatchObject({ asked: 'stage2.people' });
+    expect(await run(true, null)).toMatchObject({ asked: 'stage2.people' });
+  });
+});
+
+// router-guard, 16.12.2026 (finding 1): the check's "yes" deferred the registrar's
+// question, and a turn without new information then counted toward saturation —
+// so the check could close a stage the "no" kept open. Now the deferred turn
+// counts as the registrar's either way: the check can only delay.
+describe('the check can delay a transition, never hasten one', () => {
+  it('with a registrar\'s question pending, the same decision and counters whatever the check says', async () => {
+    const { thinkTwiceAdult: adult } = await import('../../src/packs/think-twice-adult/pack.js');
+    const { thinkTwiceAdultPrompts: adultTexts } = await import('../../src/packs/think-twice-adult/prompts.js');
+    const run = async (continued) => {
+      const m = model({ continued, registrar: { clarifications: [{ id: 'c1', question: 'מי עוד היה שם?', about: 'actor', settled: false }] } });
+      const complete = async (req) => {
+        if (!req.mode) return { ok: true, message: 'ומה עשית אז?', evaluation: { slots: {}, new_info: false } };
+        return m.complete(req);
+      };
+      const e = createEngine({ pack: adult, prompts: adultTexts, complete });
+      const s0 = e.createState();
+      const first = adult.stages[0];
+      const slots = first.slots.map((sl) => sl.id);
+      const coverage = { ...s0.coverage, [first.key]: Object.fromEntries(slots.map((id, i) => [id, i === 0 ? 1 : 2])) };
+      const start = { ...s0, intake: null, coverage, meta: { ...s0.meta, saturationCount: 1, questionCount: 6 } };
+      const out = await e.runTurn(start, [Q1, A1, Q2], 'וגם התביישתי');
+      return { decision: out.decision, stage: out.nextState.meta.currentStage, saturation: out.nextState.meta.saturationCount, streak: out.nextState.meta.registrarAskStreak };
+    };
+    const no = await run(false);
+    const yes = await run(true);
+    expect(yes).toEqual(no);
+    expect(yes.stage).toBe(1);
+  });
+});
+
+
+// router-guard, 16.12.2026 (findings 5, 7, 8, 9).
+describe('a run of the person\'s messages, everywhere the turn reads it', () => {
+  it('is one turn in the interviewer\'s window: five messages do not push its own question out', async () => {
+    const { formatHistory } = await import('../../src/core/promptBuilder.js');
+    const history = [Q1, A1, Q2, ...['א', 'ב', 'ג', 'ד', 'ה'].map((content) => ({ role: 'user', content }))];
+    const messages = formatHistory(history);
+    expect(messages.at(-2)).toEqual({ role: 'assistant', content: Q2.content });
+    expect(messages.at(-1)).toEqual({ role: 'user', content: 'א\n\nב\n\nג\n\nד\n\nה' });
+  });
+
+  it('is counted whole for the self/other measure', async () => {
+    const m = model();
+    const e = createEngine({ pack: four, prompts: texts, complete: m.complete });
+    const run = await e.runTurn(e.createState(), [Q1, A1, Q2, { role: 'user', content: 'אני כעסתי' }], 'אני הלכתי');
+    const single = await e.runTurn(e.createState(), [Q1, A1, Q2], 'אני הלכתי');
+    expect(run.nextState.meta.kpi.selfRefs).toBeGreaterThan(single.nextState.meta.kpi.selfRefs);
+  });
+
+  it('is one turn in guide mode\'s registrar lines: a batch is not "a turn caught up"', async () => {
+    const { buildRegistrarMessages } = await import('../../src/core/promptBuilder.js');
+    const history = [Q1, A1, Q2, { role: 'user', content: 'כי הוא צעק' }, { role: 'user', content: 'ואז הלכתי' }];
+    const reading = buildRegistrarMessages(history, 1);
+    expect(reading.behind).toBe(2);
+    expect(reading.runsHanded).toBe(1);
+    expect(reading.runsBehind).toBe(1);
+  });
+});
+
+describe('a called-off turn changes nothing, whichever shell passed the signal', () => {
+  it('comes back as called off, with the state it began with — not as a lost turn', async () => {
+    const complete = async (req) => {
+      if (!req.mode) return { ok: false, aborted: true, message: null, failure: { kind: 'aborted', mode: 'turn' } };
+      return model().complete(req);
+    };
+    const e = createEngine({ pack: four, prompts: texts, complete });
+    const start = e.createState();
+    const out = await e.runTurn(start, [Q1, A1, Q2], 'כי הוא צעק');
+    expect(out).toEqual({ nextState: start, reply: null, aborted: true, decision: null });
+  });
+});
