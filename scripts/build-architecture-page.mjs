@@ -12,7 +12,10 @@
 // (version headers stripped), and the packs' routing data — and rewrites ONE block
 // in the page, between the markers below, as a JSON script the page's own code
 // renders into expandable panels. The page stays hand-written; only this block is
-// generated, so a prompt or pack change is: rerun, republish.
+// generated, so a prompt or pack change is: rerun, republish. The same block feeds
+// the "שלבים ומעברים" tab (Ran, 16.12.2026): each stage's slots, load guard and
+// `requires`, the routing numbers, the intake's questions, and session.js's limits
+// on the registrar's questions.
 //
 // Which text belongs to which interview is read from each pack's prompts.js (the
 // `?raw` imports), never guessed from file names — the mapping is prompt-editor's
@@ -22,6 +25,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { checkGuidelines } from '../src/core/guidelines.js';
+import { REGISTRAR_ASK_MAX_STREAK, REGISTRAR_ASKS_PER_KIND } from '../src/core/session.js';
 import { text } from '../src/packs/text.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -103,6 +107,22 @@ async function pack(dir) {
       requires: st.requires ?? [],
       components: (st.components ?? []).map((c) => c.type),
     })),
+    // The questions asked before stage 1 (the stages tab, Ran 16.12.2026): what the
+    // person is asked, in the masculine form where the wording follows the address.
+    intake: p.intake
+      ? {
+          questions: p.intake.questions.map((q) => ({
+            id: q.id,
+            label: q.label,
+            kind: q.kind,
+            ask: typeof q.ask === 'string' ? q.ask : q.ask.male ?? Object.values(q.ask)[0],
+            options: (q.options ?? []).map((o) => (typeof o.text === 'string' ? o.text : o.text.male ?? Object.values(o.text)[0])),
+            probe: !!q.probe,
+            private: !!q.private,
+          })),
+          redirect: p.intake.redirect ?? null,
+        }
+      : null,
     guidelines: { super: files.guidelinesSuper, specific: files.guidelinesSpecific, head: g.text, tail: g.tail },
     agents,
     registrar,
@@ -114,6 +134,8 @@ const page = process.argv[2] ?? 'docs/architecture-v3.html';
 const data = {
   builtFrom: 'the branch this script ran on',
   packs: { adult: await pack('think-twice-adult'), parents: await pack('think-twice-parents') },
+  // The session loop's own limits on the registrar's questions — code, not pack data.
+  rules: { registrarAskStreak: REGISTRAR_ASK_MAX_STREAK, registrarAsksPerKind: REGISTRAR_ASKS_PER_KIND },
 };
 const blob = `${BEGIN}\n<script id="arch-texts" type="application/json">${JSON.stringify(data).replace(/<\//g, '<\\/')}</script>\n${END}`;
 let html = read(page);
