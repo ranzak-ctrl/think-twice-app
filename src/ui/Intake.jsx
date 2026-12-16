@@ -64,7 +64,8 @@ export default function Intake({ question, preamble = '', redirect = null, busy 
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         inputMode={question.numeric ? 'numeric' : undefined}
-        placeholder="כתוב כאן…"
+        autoComplete="off"
+        placeholder="התשובה שלך…"
         aria-label={question.ask}
         disabled={busy}
       />

@@ -16,3 +16,9 @@ and fails if any stops loading. A person's file must open in every later version
   written by the app at the new version.
 - **Synthetic only.** Made from the adapter's mock replies and invented answers.
   A real person's interview never enters the repo (CLAUDE.md, "אסור").
+
+A version may have a second file when its common shape is not the plain one:
+`think-twice-adult.v8.format1.intake.json` is a version-8 file with a finished
+intake (Ran, 16.12.2026) — the shape every new v8 file has — written by the v8
+engine with a scripted intake agent and invented answers
+(router-guard, 16.12.2026). The plain v8 file is a v7 file brought forward.

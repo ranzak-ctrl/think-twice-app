@@ -84,7 +84,9 @@ export const thinkTwiceAdult = {
   // on Natali's review (questions-for-natali).
   intake: {
     questions: [
-      { id: 'name', kind: 'text', label: 'שם', ask: 'איך קוראים לך?', map: 'self' },
+      // Like a nickname: in the tab and the person's encrypted file only, deleted
+      // at the end, withheld from every other file (Ran, 16.12.2026).
+      { id: 'name', kind: 'text', label: 'שם', ask: 'איך קוראים לך?', map: 'self', private: true },
       {
         id: 'gender',
         kind: 'choice',

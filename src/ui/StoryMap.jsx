@@ -603,19 +603,21 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
 // The intake's answers head the drawing from the moment the intake ends (Ran,
 // 16.12.2026: "פרטי ה intake כבר מופיעים באיור"): the event as its title, the
 // facts under it, the person's name and age beside them. They are the person's
-// own words, so nothing here is provisional; the drawing below it grows as the
-// registrar records the story.
+// own words — except where an answer went into the story and the intake agent
+// shortened it to a line: that line is the model's wording, and it is drawn the
+// way the drawing draws what is not confirmed (`is-provisional`). The drawing
+// below grows as the registrar records the story.
 export function Background({ background }) {
   if (!background) return null;
-  const { title, facts = [], self = [] } = background;
+  const { title, titleProvisional = false, facts = [], self = [] } = background;
   return (
     <header className="story-head">
       {self.length > 0 && <p className="story-self">{self.join(' · ')}</p>}
-      {title && <h2 className="story-title">{title}</h2>}
+      {title && <h2 className={`story-title${titleProvisional ? ' is-provisional' : ''}`}>{title}</h2>}
       {facts.length > 0 && (
         <ul className="story-facts">
           {facts.map((f) => (
-            <li key={f.label}>
+            <li key={f.label} className={f.provisional ? 'is-provisional' : undefined}>
               <span className="story-fact-label">{f.label}</span> {f.text}
             </li>
           ))}
@@ -636,7 +638,7 @@ export default function StoryMap({ map, stale = 0 }) {
       )}
       <Background background={map.background} />
       {!map.isEmpty && <Board {...map} />}
-      <p className="story-foot">אם משהו כאן לא מדויק — כתוב לי בהודעה הבאה ואתקן.</p>
+      <p className="story-foot">אם משהו כאן לא מדויק — אפשר לכתוב לי בהודעה הבאה, ואתקן.</p>
     </aside>
   );
 }

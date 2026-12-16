@@ -22,7 +22,7 @@ import { REGISTRAR_ENABLED } from './promptBuilder.js';
 import { checkGuidelines } from './guidelines.js';
 import { createState, appendDecisionLog } from './state.js';
 import { route, Decision } from './router.js';
-import { pendingIntake, answerIntake, addressOf } from './intake.js';
+import { pendingIntake, answerIntake, addressOf, withoutPrivateAnswers } from './intake.js';
 import { runTurn, generateStageOpener, addUsage } from './session.js';
 import { buildMap } from './storyMap.js';
 import { renderEvent } from './eventView.js';
@@ -91,6 +91,9 @@ export function createEngine({ pack, prompts, complete } = {}) {
       return { ...out, nextState: { ...out.nextState, meta: { ...meta, usage: addUsage(meta.usage ?? { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, calls: 0 }, out.usage) } } };
     },
     addressOf: (state) => addressOf(state, pack),
+    // The state with the intake's private answers (the name) withheld, for every
+    // file but the person's own (Ran, 16.12.2026).
+    withoutPrivate: (state) => withoutPrivateAnswers(state, pack),
     // The two projections a shell shows, bound to this interview's pack: what the
     // map may draw and the account may recite depends on which slots the pack bars,
     // so a shell that drew through these cannot apply another interview's rules.

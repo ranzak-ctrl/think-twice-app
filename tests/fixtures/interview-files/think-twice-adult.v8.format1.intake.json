@@ -1,0 +1,164 @@
+{
+  "interview": {
+    "id": "think-twice-adult",
+    "name": "Think Twice · אישי",
+    "version": 8
+  },
+  "app": {
+    "version": "0.0.0-fixture",
+    "bundle": null
+  },
+  "format": 1,
+  "exportedAt": "2026-12-16T19:00:00.000Z",
+  "history": [
+    {
+      "role": "assistant",
+      "content": "אז ספר/י לי — מה קרה?",
+      "at": 1797454800000
+    }
+  ],
+  "state": {
+    "eventRecord": {
+      "setting": {
+        "place": "",
+        "time": "",
+        "precedent": "",
+        "conditions": []
+      },
+      "beats": {},
+      "stances": {},
+      "emotions": {}
+    },
+    "basket": [],
+    "board": [],
+    "decision": {},
+    "gaps": {
+      "byTarget": {},
+      "log": []
+    },
+    "coverage": {
+      "stage1": {
+        "trigger": 0,
+        "timeline": 0,
+        "actors": 0,
+        "status": 0,
+        "auto_reaction": 0
+      },
+      "stage2": {
+        "causal": 0,
+        "meaning": 0,
+        "wound": 0,
+        "adhd_pattern": 0
+      },
+      "stage3": {
+        "emotion": 0,
+        "intensity": 0,
+        "past_echo": 0
+      },
+      "stage4": {
+        "auto_reaction": 0,
+        "planned_reaction": 0
+      },
+      "stage5": {
+        "perspective": 0,
+        "intention": 0,
+        "alt_formulation": 0,
+        "re_emotion": 0
+      },
+      "stage6": {
+        "alternatives": 0,
+        "zero_action": 0,
+        "alt_from_transform": 0
+      },
+      "stage7": {
+        "goal": 0,
+        "board_presented": 0,
+        "sharp_decision": 0,
+        "package_test": 0
+      }
+    },
+    "findings": {},
+    "actorMap": {},
+    "openForks": {},
+    "mapLabels": {},
+    "edges": {},
+    "nodes": {},
+    "groups": {},
+    "clarifications": {},
+    "intake": {
+      "step": 6,
+      "answers": {
+        "name": {
+          "value": "יעל",
+          "text": "יעל"
+        },
+        "gender": {
+          "value": "other",
+          "text": "א-בינארי",
+          "other": "א-בינארי"
+        },
+        "age": {
+          "value": "29",
+          "text": "29"
+        },
+        "event": {
+          "value": "בארוחת שישי אחי אמר שאני תמיד מאחרת, אני עניתי לו בצעקה וכולם השתתקו",
+          "text": "בארוחת שישי אחי אמר שאני תמיד מאחרת, אני עניתי לו בצעקה וכולם השתתקו",
+          "details": true,
+          "point": "ריב עם אחי בארוחת שישי"
+        },
+        "when": {
+          "value": "בשישי האחרון",
+          "text": "בשישי האחרון",
+          "point": "בשישי האחרון"
+        },
+        "reacted": {
+          "value": "followup",
+          "text": "כן, אבל נדרשת תגובת המשך"
+        }
+      },
+      "done": true
+    },
+    "meta": {
+      "currentStage": 1,
+      "questionCount": 0,
+      "saturationCount": 0,
+      "questionAperture": "open",
+      "resistanceFlag": null,
+      "signals": {
+        "overflow": false,
+        "avoidance": false,
+        "flight": false,
+        "cynicism": false,
+        "contradiction": false
+      },
+      "savedThreads": [],
+      "decisionLog": [],
+      "mergeAttempt": null,
+      "offStage": null,
+      "recordedThroughTurn": 0,
+      "lostTurn": null,
+      "registrarAsk": null,
+      "registrarAskStreak": 0,
+      "safetyFlag": false,
+      "sessionComplete": false,
+      "usage": {
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheWriteTokens": 0,
+        "cacheReadTokens": 0,
+        "calls": 0
+      },
+      "kpi": {
+        "emotionIntensityStage3": null,
+        "emotionIntensityStage5": null,
+        "decisionType": null,
+        "differsFromAutomatic": null,
+        "selfRefs": 0,
+        "otherRefs": 0,
+        "questionsPerStage": {}
+      }
+    }
+  },
+  "revisions": []
+}

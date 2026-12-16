@@ -98,8 +98,8 @@ export const thinkTwiceAdultMigrations = {
   // 7 → 8 (16.12.2026, Ran): the intake — background questions asked before the
   // story (pack.js, intake.js). A version-7 file was saved by an app that never
   // asked them, and it may be in the middle of its story: `intake: null`, so it
-  // opens straight into the chat, as it was. The form of address stays neutral,
-  // since nothing was asked. The Router never reads it; no slot, score or stage
-  // moves.
+  // opens straight into the chat, as it was. With no background block the model
+  // keeps the masculine it always used (the guidelines' `@address`), and the
+  // drawing keeps "אתה". The Router never reads it; no slot, score or stage moves.
   7: (session) => ({ ...session, state: { ...session.state, intake: session.state?.intake ?? null } }),
 };

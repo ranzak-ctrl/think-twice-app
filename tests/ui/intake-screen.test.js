@@ -66,3 +66,34 @@ describe('the drawing’s heading from the intake', () => {
     expect(renderToString(createElement(StoryMap, { map: { ...map, background: null } }))).toBe('');
   });
 });
+
+// App.jsx cannot be mounted here; its wiring for the intake is held in its source
+// (router-guard, 16.12.2026).
+import { readFileSync } from 'node:fs';
+const app = readFileSync(new URL('../../src/ui/App.jsx', import.meta.url), 'utf8');
+
+describe('the shell around the intake', () => {
+  it('a safety stop during the intake shows the question, the words and the stop message in the chat', () => {
+    expect(app).toMatch(/if \(out\.decision\) \{[\s\S]{0,900}setHistory\(\[[\s\S]{0,200}asked\.ask[\s\S]{0,200}typed[\s\S]{0,120}out\.reply/);
+  });
+
+  it('the intake and a stop count as unsaved work, so "סיום" and the leave prompt are there', () => {
+    expect(app).toMatch(/history\.length > 1 \|\| Boolean\(state\.meta\.safetyFlag\) \|\| Object\.keys\(state\.intake\?\.answers \?\? \{\}\)\.length > 0/);
+  });
+
+  it('no file can be opened while a call is out', () => {
+    expect(app).toMatch(/title="פתיחת קובץ ראיון" disabled=\{loading\}/);
+  });
+
+  it('a locked door during the intake asks for the password and records no failure', () => {
+    expect(app).toMatch(/if \(out\.unauthorized\) \{\s*onUnauthorized\?\.\(\);\s*return;\s*\}\s*if \(out\.invalid \|\| out\.ignored\) return;/);
+  });
+});
+
+describe('the readable export withholds the name (Ran, 16.12.2026)', () => {
+  it('carries the state, and the map built from it, through withoutPrivate', () => {
+    expect(app).toContain('const shared = interview.withoutPrivate(state);');
+    expect(app).toContain('state: shared,');
+    expect(app).toContain('map: shared === state ? map : interview.buildMap(shared),');
+  });
+});

@@ -198,7 +198,7 @@ export default function Chat({
               // Editable while the model works, so the next answer can be typed
               // ahead; only sending is gated. (The confirmation gate went on
               // 24.10.2026 — a stage closes on its summary and moves on.)
-              placeholder="כתוב כאן…"
+              placeholder="התשובה שלך…"
               aria-label="הודעה"
             />
             <button

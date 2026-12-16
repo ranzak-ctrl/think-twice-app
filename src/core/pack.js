@@ -182,7 +182,7 @@ const isGuard = (v) => isPosInt(v) && v <= LOAD_GUARD_MAX;
 const FIELDS = {
   pack: ['id', 'name', 'version', 'routing', 'stages', 'map', 'intake'],
   intake: ['questions', 'redirect'],
-  intakeQuestion: ['id', 'kind', 'label', 'ask', 'options', 'probe', 'address', 'numeric', 'map', 'mapLabel'],
+  intakeQuestion: ['id', 'kind', 'label', 'ask', 'options', 'probe', 'address', 'numeric', 'map', 'mapLabel', 'private'],
   intakeOption: ['id', 'text', 'address', 'other'],
   routing: ['softThreshold', 'saturationLimit', 'loadGuard'],
   stage: ['key', 'name', 'label', 'signpost', 'slots', 'requires', 'loadGuard', 'components'],
@@ -217,7 +217,7 @@ function validateIntake(intake, err) {
     if (!['text', 'choice'].includes(q.kind)) err(`${at}.kind must be text or choice`);
     if (typeof q.label !== 'string' || !q.label.trim()) err(`${at}.label is required`);
     if (!isText(q.ask)) err(`${at}.ask must be a text`);
-    for (const flag of ['probe', 'address', 'numeric']) {
+    for (const flag of ['probe', 'address', 'numeric', 'private']) {
       if (q[flag] !== undefined && typeof q[flag] !== 'boolean') err(`${at}.${flag} must be true or false`);
     }
     if (q.kind === 'choice') {
@@ -241,8 +241,16 @@ function validateIntake(intake, err) {
     if (q.probe && q.kind !== 'text') err(`${at}: only a text answer can be probed`);
     if (q.map !== undefined && !['title', 'fact', 'self'].includes(q.map)) err(`${at}.map must be title, fact or self`);
     if (q.mapLabel !== undefined && (typeof q.mapLabel !== 'string' || !q.mapLabel.trim())) err(`${at}.mapLabel must be a non-empty string`);
+    // Fields that would do nothing are errors, like a misspelt one: a reader of
+    // the pack would believe they do something (router-guard, 16.12.2026).
+    if (q.mapLabel !== undefined && q.map !== 'fact') err(`${at}.mapLabel belongs to a question drawn as a fact`);
+    if (q.numeric && q.kind !== 'text') err(`${at}.numeric belongs to a text question`);
+    if (q.address && Array.isArray(q.options) && !q.options.some((o) => isObj(o) && o.address !== undefined)) {
+      err(`${at}: the question that sets the form of address has no option that sets one`);
+    }
   });
   if (addressing > 1) err('intake: at most one question sets the form of address');
+  if (intake.questions.filter((q) => isObj(q) && q.map === 'title').length > 1) err('intake: at most one question is drawn as the title');
 }
 
 export function validatePack(pack) {

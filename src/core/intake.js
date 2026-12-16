@@ -66,7 +66,10 @@ export function addressOf(state, pack) {
 export function pendingIntake(state, pack) {
   const intake = intakeOf(pack);
   const s = state?.intake;
-  if (!intake || !s || s.done) return null;
+  // After a safety stop nothing more is asked: the stop message and the help line
+  // are what the person sees next, never the next background question
+  // (router-guard, 16.12.2026 — principle 7).
+  if (!intake || !s || s.done || state?.meta?.safetyFlag) return null;
   const q = intake.questions[s.step];
   if (!q) return null;
   const address = addressOf(state, pack);
@@ -118,24 +121,39 @@ export function recordIntakeAnswer(state, pack, question, answer, judged = {}) {
 // (the event, as the drawing's heading), 'fact' (a short fact under it, with its
 // `mapLabel`), 'self' (beside the person). Null until something is answered, and
 // for an interview with no intake.
+//
+// The person's own words are drawn. Only where an answer went into the story and
+// the intake agent shortened it to a line is that line drawn instead — the
+// model's wording, so it is marked `provisional` and drawn the way the drawing
+// draws what is not confirmed (router-guard, 16.12.2026).
 const MAP_TITLE_MAX = 90;
+const cut = (t, max) => (t.length > max ? `${t.slice(0, max).trim()}…` : t);
+function shownAnswer(a) {
+  const own = String(a.text ?? '').trim();
+  const point = String(a.point ?? '').trim();
+  if (a.details && point && point !== own) return { text: point, provisional: true };
+  return { text: own, provisional: false };
+}
 export function intakeBackground(state, pack) {
   const intake = intakeOf(pack);
   const s = state?.intake;
   if (!intake || !s) return null;
   let title = null;
+  let titleProvisional = false;
   const facts = [];
   const self = [];
   for (const q of intake.questions) {
     const a = s.answers?.[q.id];
-    if (!a || !q.map) continue;
-    const text = String(a.point || a.text || '').trim();
+    if (!a || !q.map || a.withheld) continue;
+    const { text, provisional } = shownAnswer(a);
     if (!text) continue;
-    if (q.map === 'title') title = text.length > MAP_TITLE_MAX ? `${text.slice(0, MAP_TITLE_MAX).trim()}…` : text;
-    else if (q.map === 'fact') facts.push({ label: q.mapLabel ?? q.label, text });
-    else if (q.map === 'self') self.push(text);
+    if (q.map === 'title') {
+      title = cut(text, MAP_TITLE_MAX);
+      titleProvisional = provisional;
+    } else if (q.map === 'fact') facts.push({ label: q.mapLabel ?? q.label, text: cut(text, MAP_TITLE_MAX), provisional });
+    else if (q.map === 'self') self.push(cut(text, 40));
   }
-  return title || facts.length || self.length ? { title, facts, self } : null;
+  return title || facts.length || self.length ? { title, titleProvisional, facts, self } : null;
 }
 
 // How the person is named in the drawing: the form of address they chose. Until
@@ -150,6 +168,25 @@ export function addressChosen(state, pack) {
 }
 export function selfLabelFor(state, pack, fallback = 'אתה') {
   return addressChosen(state, pack) ? SELF_BY_ADDRESS[addressOf(state, pack)] : fallback;
+}
+
+// ── THE NAME STAYS IN THE PERSON'S FILE (Ran, 16.12.2026) ──
+// "השם הוא כמו כינוי ונמחק בסוף הראיון. נשמר רק בקובץ המוצפן ולא בשום מקום אחר."
+// A question marked `private` in the pack (the name) is interview content like
+// any other — in the tab's memory, in the person's encrypted file, on the screen
+// — and is withheld from every other file the app writes: the testers' readable
+// export takes the state through this. What the person said in the chat is not
+// touched; only the intake's own answer is withheld.
+export const WITHHELD = '—';
+export function withoutPrivateAnswers(state, pack) {
+  const intake = intakeOf(pack);
+  const answers = state?.intake?.answers;
+  if (!intake || !answers) return state;
+  const hidden = intake.questions.filter((q) => q.private && answers[q.id]).map((q) => q.id);
+  if (!hidden.length) return state;
+  const kept = { ...answers };
+  for (const id of hidden) kept[id] = { value: null, text: WITHHELD, withheld: true };
+  return { ...state, intake: { ...state.intake, answers: kept } };
 }
 
 // What the intake agent answers: { details, point }. Anything else is read as
@@ -177,7 +214,11 @@ export function renderIntake(state, pack, { full = false } = {}) {
     const a = s.answers?.[q.id];
     if (!a) continue;
     rows.push(`- ${q.label}: ${a.point || a.text}`);
-    if (full && a.details && a.point && a.point !== a.text) rows.push(`  (מה שכבר סופר כאן, במלואו: ${a.text})`);
+    // Whenever the point is shorter than what was said, the interviewer and the
+    // registrar get the words themselves too — not only when the agent said
+    // `details` (router-guard, 16.12.2026: the model's flag must not decide what
+    // of the person's words they see).
+    if (full && a.point && a.point !== a.text) rows.push(`  (מה שכבר סופר כאן, במלואו: ${a.text})`);
   }
   if (!rows.length) return '';
   return [`## רקע מהפתיחה (hidden from user)`, `address: ${addressOf(state, pack)}`, ...rows].join('\n');
@@ -190,13 +231,15 @@ export function renderIntake(state, pack, { full = false } = {}) {
 export async function answerIntake(state, input, deps, { stopDecision = 'safetyStop', appendLog = (log) => log } = {}) {
   const { pack, prompts, complete } = deps;
   const intake = intakeOf(pack);
-  const question = intake?.questions[state?.intake?.step ?? -1];
-  if (!question || state.intake.done) return { nextState: state, redirect: null, ignored: true };
 
-  // Whatever the person typed is checked before anything else reads it.
-  const typed = question.kind === 'text' ? String(input?.value ?? '') : String(input?.other ?? '');
-  if (typed) {
-    const check = preCheck(typed);
+  // Whatever the person typed is checked before anything else reads it — every
+  // string handed in, whatever the question and whatever the state, so a shell
+  // that sends typed words as `value` to a choice question, or after the intake
+  // ended, still has them checked (router-guard, 16.12.2026; the safety check
+  // runs first, 8.10.2026).
+  const typed = [input?.value, input?.other].filter((v) => typeof v === 'string' && v.trim());
+  for (const words of typed) {
+    const check = preCheck(words);
     if (!check.safe) {
       return {
         nextState: {
@@ -213,6 +256,12 @@ export async function answerIntake(state, input, deps, { stopDecision = 'safetyS
     }
   }
 
+  // After a stop the intake is over; and an answer to a question that is not the
+  // one being asked (a shell that names it, `input.id`) is not taken.
+  const question = pendingIntake(state, pack) ? intake.questions[state.intake.step] : null;
+  if (!question) return { nextState: state, redirect: null, ignored: true };
+  if (input?.id !== undefined && input.id !== question.id) return { nextState: state, redirect: null, ignored: true };
+
   const answer = readAnswer(question, input);
   if (!answer) return { nextState: state, redirect: null, invalid: true };
 
@@ -228,6 +277,9 @@ export async function answerIntake(state, input, deps, { stopDecision = 'safetyS
         messages: [{ role: 'user', content: intakeDocument(question, answer, state, pack) }],
       });
       usage = res?.usage ?? null;
+      // A locked door, not a failed call: nothing is recorded, the answer is not
+      // taken, and the shell asks for the password as it does for a turn.
+      if (res?.unauthorized) return { nextState: state, redirect: null, unauthorized: true, usage };
       if (res?.ok) judged = parseIntakeJudgement(res.raw);
       else failure = res?.failure ?? { kind: 'intake_failed', mode: 'intake', stage: 1 };
     } catch (err) {

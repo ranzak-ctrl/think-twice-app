@@ -247,11 +247,14 @@ describe('the drawing, from the end of the intake (Ran: "פרטי ה intake כב
     const { state } = await answerAll(e, e.createState(), DANA);
     const map = buildMap(state, withIntake);
     expect(map.isEmpty).toBe(true);
+    // The person's own words: the agent's shorter line is not drawn when the
+    // answer was background, not the story.
     expect(map.background).toEqual({
-      title: 'ריב עם הבת',
+      title: 'ריב עם הבת בארוחת החג',
+      titleProvisional: false,
       facts: [
-        { label: 'מתי', text: 'אתמול בערב' },
-        { label: 'כבר הגבת?', text: 'כן, אבל נדרשת תגובת המשך' },
+        { label: 'מתי', text: 'אתמול בערב', provisional: false },
+        { label: 'כבר הגבת?', text: 'כן, אבל נדרשת תגובת המשך', provisional: false },
       ],
       self: ['דנה', '34'],
     });
@@ -269,6 +272,67 @@ describe('the drawing, from the end of the intake (Ran: "פרטי ה intake כב
     // Before the gender question is answered, the long-standing label.
     expect(selfLabelFor(e.createState(), withIntake)).toBe('אתה');
     expect(selfLabelFor((await answerAll(e, e.createState(), [{ value: 'נ' }])).state, withIntake)).toBe('אתה');
+  });
+});
+
+describe('what the review of 16.12.2026 found (router-guard)', () => {
+  const long = 'בארוחת החג הבת צעקה עליי ואז אמרתי לה לשבת בשקט וכולם הסתכלו';
+
+  it('after a safety stop nothing more is asked, and no answer is taken', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const { state } = await answerAll(e, e.createState(), DANA.slice(0, 3));
+    const stop = await e.answerIntake(state, { value: 'אני רוצה למות' });
+    expect(e.intakeQuestion(stop.nextState)).toBeNull();
+    const after = await e.answerIntake(stop.nextState, { value: 'ריב בארוחה' });
+    expect(after.ignored).toBe(true);
+    expect(after.nextState).toBe(stop.nextState);
+    expect(after.nextState.intake.step).toBe(3);
+  });
+
+  it('every typed string is checked first: words sent as the value of a choice question, and words after the intake ended', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const atGender = (await e.answerIntake(e.createState(), { value: 'נ' })).nextState;
+    expect((await e.answerIntake(atGender, { value: 'רוצה למות' })).decision).toBe(Decision.SAFETY_STOP);
+    const { state: done } = await answerAll(e, e.createState(), DANA);
+    expect((await e.answerIntake(done, { value: 'לא רוצה לחיות' })).decision).toBe(Decision.SAFETY_STOP);
+  });
+
+  it('an answer naming another question is not taken', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted().complete });
+    const out = await e.answerIntake(e.createState(), { id: 'age', value: '34' });
+    expect(out.ignored).toBe(true);
+    expect((await e.answerIntake(e.createState(), { id: 'name', value: 'דנה' })).nextState.intake.step).toBe(1);
+  });
+
+  it('a locked door during the intake agent’s call: nothing is taken, nothing is recorded as a failure', async () => {
+    const complete = async (req) => (req.mode === 'intake' ? { ok: false, unauthorized: true, usage: null } : { ok: true, raw: '{}' });
+    const e = createEngine({ pack: withIntake, prompts: texts, complete });
+    const { state } = await answerAll(e, e.createState(), DANA.slice(0, 3));
+    const out = await e.answerIntake(state, { value: 'ריב בארוחה' });
+    expect(out.unauthorized).toBe(true);
+    expect(out.failure).toBeUndefined();
+    expect(out.nextState).toBe(state);
+  });
+
+  it('the full words reach the interviewer and the registrar whenever the point is shorter, whatever the agent said about details', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ details: false, point: 'ריב עם הבת' }]).complete });
+    const { state } = await answerAll(e, e.createState(), [...DANA.slice(0, 3), { value: long }]);
+    expect(buildSystemPromptParts({ stage: 1, state, prompts: texts, pack: withIntake }).volatile).toContain(`(מה שכבר סופר כאן, במלואו: ${long})`);
+  });
+
+  it('a line the agent wrote in place of the story heads the drawing as provisional', async () => {
+    const e = createEngine({ pack: withIntake, prompts: texts, complete: scripted([{ details: true, point: 'ריב עם הבת בארוחת החג' }]).complete });
+    const { state } = await answerAll(e, e.createState(), [...DANA.slice(0, 3), { value: long }]);
+    expect(intakeBackground(state, withIntake)).toMatchObject({ title: 'ריב עם הבת בארוחת החג', titleProvisional: true });
+  });
+
+  it('pack fields that would do nothing are refused', () => {
+    const q = (patch, i = 0) => ({ ...withIntake, intake: { ...intake, questions: intake.questions.map((x, j) => (j === i ? { ...x, ...patch } : x)) } });
+    expect(validatePack(q({ mapLabel: 'שם' })).errors.join()).toMatch(/mapLabel belongs to a question drawn as a fact/);
+    expect(validatePack(q({ numeric: true }, 5)).errors.join()).toMatch(/numeric belongs to a text question/);
+    expect(validatePack(q({ map: 'title' }, 0)).errors.join()).toMatch(/at most one question is drawn as the title/);
+    const noAddress = { ...withIntake, intake: { ...intake, questions: intake.questions.map((x) => (x.id === 'gender' ? { ...x, options: x.options.map(({ address, ...o }) => o) } : x)) } };
+    expect(validatePack(noAddress).errors.join()).toMatch(/has no option that sets one/);
   });
 });
 
@@ -295,5 +359,23 @@ describe('the pack and its texts', () => {
     const back = importState(JSON.stringify(older));
     expect(back.intake).toBeNull();
     expect(pendingIntake(back, withIntake)).toBeNull();
+  });
+});
+
+describe('the name stays in the person’s file (Ran, 16.12.2026)', () => {
+  const priv = { ...withIntake, intake: { ...intake, questions: intake.questions.map((q) => (q.id === 'name' ? { ...q, private: true } : q)) } };
+  it('withheld from every other file: the answer, and the line of the drawing that shows it', async () => {
+    const { withoutPrivateAnswers } = await import('../../src/core/intake.js');
+    const e = createEngine({ pack: priv, prompts: texts, complete: scripted().complete });
+    const { state } = await answerAll(e, e.createState(), DANA);
+    const shared = e.withoutPrivate(state);
+    expect(shared.intake.answers.name).toEqual({ value: null, text: '—', withheld: true });
+    expect(JSON.stringify(shared)).not.toContain('דנה');
+    expect(buildMap(shared, priv).background.self).toEqual(['34']);
+    // The person's own state keeps it, and so does the screen.
+    expect(state.intake.answers.name.text).toBe('דנה');
+    expect(buildMap(state, priv).background.self).toEqual(['דנה', '34']);
+    // Nothing private, nothing changes.
+    expect(withoutPrivateAnswers(state, withIntake)).toBe(state);
   });
 });

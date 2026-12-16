@@ -510,3 +510,26 @@ describe('adult step 7 → 8: a saved interview opens straight into the chat', (
     expect(step({ ...v7, state: { ...v7.state, intake } }).state.intake).toEqual(intake);
   });
 });
+
+// ── The shape every new version-8 file has: a finished intake ──
+describe('a version-8 file with a finished intake (router-guard, 16.12.2026)', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+  const saved = read('think-twice-adult.v8.format1.intake.json');
+
+  it('opens on the chat, the intake done, the person addressed as they chose', () => {
+    const out = upgradeSession(saved, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    const state = importState(JSON.stringify(out.session));
+    expect(state.intake.done).toBe(true);
+    expect(interview.intakeQuestion(state)).toBeNull();
+    expect(interview.addressOf(state)).toBe('neutral');
+    expect(state.intake.answers.gender).toEqual({ value: 'other', text: 'א-בינארי', other: 'א-בינארי' });
+    expect(state.intake.answers.event).toMatchObject({ details: true, point: 'ריב עם אחי בארוחת שישי' });
+    expect(out.session.history[0].content).toBe('אז ספר/י לי — מה קרה?');
+  });
+
+  it('heads the drawing with its answers', () => {
+    const state = importState(JSON.stringify(upgradeSession(saved, pack, interviewMigrations).session));
+    expect(interview.buildMap(state).background).toMatchObject({ title: 'ריב עם אחי בארוחת שישי', titleProvisional: true, self: ['יעל', '29'] });
+  });
+});

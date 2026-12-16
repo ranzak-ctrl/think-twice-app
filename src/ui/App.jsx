@@ -184,7 +184,12 @@ export default function App({ onUnauthorized }) {
   // Nothing is persisted anywhere (no server, no storage — see CLAUDE.md), so
   // anything past the opening message is lost for good unless it is saved to a
   // file. An interview opened for reading is not: the person holds its file.
-  const isDirty = history.length > 1 && !viewing;
+  // The intake counts: six answers are lost to a refresh as surely as a chat turn,
+  // and so is a safety stop, whose help line is reached through "סיום"
+  // (router-guard, 16.12.2026).
+  const isDirty =
+    !viewing &&
+    (history.length > 1 || Boolean(state.meta.safetyFlag) || Object.keys(state.intake?.answers ?? {}).length > 0);
 
   // Closing the browser should meet the person the way "סיום" does (Ran,
   // 14.10.2026). No browser lets a page show its own screen as it closes: it
@@ -354,11 +359,28 @@ export default function App({ onUnauthorized }) {
       if (loading) return;
       setLoading(true);
       try {
+        const asked = interview.intakeQuestion(state);
         const out = await interview.answerIntake(state, input);
         if (out.decision) {
+          // A safety stop, exactly as in the chat: the question, what the person
+          // wrote, and the stop message with the help line. The intake is over
+          // (pendingIntake returns nothing after a stop), so the chat is what is
+          // drawn, and "סיום" leads to the end screen that keeps the help line.
+          const typed = [input?.other, input?.value].find((v) => typeof v === 'string' && v.trim() && !asked?.options?.some((o) => o.id === v));
+          const now = Date.now();
           setState(out.nextState);
           setIntakeRedirect(null);
-          setHistory([{ role: 'assistant', content: out.reply, at: Date.now() }]);
+          setHistory([
+            ...(asked ? [{ role: 'assistant', content: asked.ask, at: now }] : []),
+            ...(typed ? [{ role: 'user', content: typed, at: now }] : []),
+            { role: 'assistant', content: out.reply, at: now },
+          ]);
+          return;
+        }
+        // A locked door, not a failed answer: nothing was taken, and the password
+        // is asked for as it is for a turn.
+        if (out.unauthorized) {
+          onUnauthorized?.();
           return;
         }
         if (out.invalid || out.ignored) return;
@@ -373,7 +395,7 @@ export default function App({ onUnauthorized }) {
         setLoading(false);
       }
     },
-    [state, loading, recordFailure]
+    [state, loading, recordFailure, onUnauthorized]
   );
 
   const handleUserMessage = useCallback(
@@ -466,15 +488,19 @@ export default function App({ onUnauthorized }) {
     }
 
     // Opens with which interview and which app version (Ran, 9.10.2026).
+    // The name from the intake stays in the person's own file only (Ran,
+    // 16.12.2026): this export carries the state, and the map built from it,
+    // with it withheld.
+    const shared = interview.withoutPrivate(state);
     const payload = buildSessionExport({
       pack: interview.pack,
       appVersion: APP_VERSION,
       bundle: bundleName(),
       exportedAt: new Date().toISOString(),
       history,
-      state,
+      state: shared,
       revisions,
-      map,
+      map: shared === state ? map : interview.buildMap(shared),
       mapSvg,
       model: { configured: chooseModel(), served: servedModels },
       failures,
@@ -708,7 +734,9 @@ export default function App({ onUnauthorized }) {
             )}
 
             {!end && (
-              <button className="btn" onClick={() => fileRef.current?.click()} title="פתיחת קובץ ראיון">
+              {/* Not while a call is out: its answer would land on the opened file
+                  (router-guard, 16.12.2026). */}
+              <button className="btn" onClick={() => fileRef.current?.click()} title="פתיחת קובץ ראיון" disabled={loading}>
                 <Upload />
                 <span className="btn-label">פתיחת קובץ</span>
               </button>

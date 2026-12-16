@@ -2977,3 +2977,11 @@ button {
   color: var(--text-faint);
   margin-inline-end: 4px;
 }
+
+/* A line the intake agent wrote in place of what the person told: the model's
+   wording, drawn as the drawing draws what is not confirmed. */
+.story-title.is-provisional,
+.story-facts .is-provisional {
+  color: var(--text-muted);
+  font-style: italic;
+}
