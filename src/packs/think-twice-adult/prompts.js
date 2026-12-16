@@ -51,6 +51,7 @@ import summary from '../../content/prompts/summary.md?raw';
 import summaryNudge from '../../content/prompts/summary-nudge.md?raw';
 import opener from '../../content/prompts/opener.md?raw';
 import board from '../../content/prompts/board.md?raw';
+import intake from '../../content/prompts/intake.md?raw';
 import stage1 from '../../content/prompts/agents/stage1-intake.md?raw';
 import stage2 from '../../content/prompts/agents/stage2-interpretation.md?raw';
 import stage3 from '../../content/prompts/agents/stage3-feel.md?raw';
@@ -82,6 +83,15 @@ export const thinkTwiceAdultPrompts = {
   summaryNudge: text(summaryNudge),
   opener: text(opener),
   board: text(board),
+  // The intake agent (intake.md; Ran, 16.12.2026, Think Twice v1.14.0): reads one
+  // answer to one of the background questions the pack asks before the story
+  // (pack.js `intake`, src/core/intake.js) — did the person start telling the story,
+  // and what is the answer's one-line point. It never speaks to the person: JSON
+  // only. validatePrompts requires it wherever the pack's intake probes an answer.
+  // Not the stage-1 agent below, whose file is named stage1-intake.md for the facts
+  // stage. Adult only: the parents' interview has no intake (prompt-editor,
+  // 16.12.2026).
+  intake: text(intake),
   // Keyed by the pack's stage keys (pack.js), one agent per stage.
   stages: {
     stage1: text(stage1),

@@ -175,9 +175,45 @@ describe('prompt fingerprints (engine/pack split must not move a byte)', () => {
       summaryNudge: fp(adultPrompts.summaryNudge),
       openerNudge: fp(OPENER_NUDGE),
       registrarAsk: fp(adultPrompts.registrarAsk),
+      // The intake agent's text (16.12.2026): its call carries nothing else, so no
+      // prompt above pins it.
+      intake: fp(adultPrompts.intake),
     };
     for (const n of [...STAGES, 8]) out[`signpost.${n}`] = fp(signpostForStage(n));
     expect(adultPrompts.registrarAsk.includes('<!--')).toBe(false);
+    expect(adultPrompts.intake.includes('<!--')).toBe(false);
+    expect(out).toMatchSnapshot();
+  });
+
+  // The intake's background block (intake.js, renderIntake), for each form of
+  // address and with an answer that went into the story: the fixtures above have
+  // no intake answers, so nothing else pins what every prompt now opens with.
+  it('the background block from the intake, each form of address, full and points only', () => {
+    const answered = (gender, eventAnswer) => {
+      const s = createState();
+      return {
+        ...s,
+        intake: {
+          step: 6,
+          done: true,
+          answers: {
+            name: { value: 'נועה', text: 'נועה' },
+            gender: { value: gender, text: gender === 'female' ? 'נקבה' : gender === 'male' ? 'זכר' : 'לא מעוניין/ת לענות' },
+            age: { value: '33', text: '33' },
+            event: eventAnswer,
+            when: { value: 'אתמול בערב', text: 'אתמול בערב', point: 'אתמול בערב' },
+            reacted: { value: 'followup', text: 'כן, אבל נדרשת תגובת המשך' },
+          },
+        },
+      };
+    };
+    const told = { value: 'בארוחת החג אחי צעק עליי ואז יצאתי', text: 'בארוחת החג אחי צעק עליי ואז יצאתי', details: true, point: 'ריב עם אחי בארוחת החג' };
+    const plain = { value: 'ריב עם אחי', text: 'ריב עם אחי' };
+    const out = {};
+    for (const g of ['male', 'female', 'undisclosed']) {
+      out[`probe.${g}`] = parts(buildSystemPromptParts({ stage: 1, state: answered(g, told) }));
+      out[`summary.${g}`] = fp(buildSummaryPrompt({ state: answered(g, plain) }));
+    }
     expect(out).toMatchSnapshot();
   });
 
