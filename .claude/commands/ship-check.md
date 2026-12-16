@@ -19,7 +19,7 @@ Run every gate before a deployment reaches testers. Report each as PASS or FAIL 
 
 `/api/ping` is not enough on its own and never has been: it never touches the model, so it returns 200 against a missing key, an exhausted account and a broken response shape alike. **The gate is one real turn in the browser.** The live interview went unverified from 14.8 through 18.9 while roughly fifty commits shipped — the whole illustration layer among them — precisely because ping was treated as proof.
 
-From a cloud session this gate cannot run at all: the network policy refuses `vercel.app` with a 403 on CONNECT. Do not report it as passing or failing from there. Say it is unverifiable in this environment, hand Ran the commands, and clear what you can with gate 6 instead.
+From a cloud session this gate used to be impossible: the network policy refused `vercel.app` with a 403 on CONNECT. Since December 2026 the session reaches it (the QA link and production were checked from one on 16.12.2026, browser turn included). Try it; only if the CONNECT is refused, say it is unverifiable in this environment, hand Ran the commands, and clear what you can with gate 6 instead.
 
 **6 · Build configuration, proven by the bundle fingerprint.** Four settings reach the browser, and all four are burned into the JS at build time rather than read at runtime:
 
@@ -41,6 +41,8 @@ env -u VITE_USE_MOCK -u VITE_MODEL -u VERCEL_ENV VITE_REQUIRE_PASSWORD=1 npm run
 `VERCEL_ENV` is a fourth input since 16.10.2026, and it is a boolean in the bundle: production and a local build both carry `false`, so the comparison above holds for production. **Checking a Preview deployment instead?** Build with `VERCEL_ENV=preview` as well, or the names will differ for that reason alone.
 
 **Identical name → the gate passes**, and it passes for both halves at once: the password gate is on, and the app is live rather than mock, because a `VITE_USE_MOCK=true` build produces a different name. **A different name → stop.** Something in the Vercel environment is not what you think. Rebuild locally varying one variable at a time until you find which one accounts for the difference, and do not deploy until you know.
+
+A bare `import.meta.env` anywhere in `src/` breaks this gate for good: Vite then inlines the whole build environment, and on Vercel that includes per-deployment system variables (`VITE_VERCEL_DEPLOYMENT_ID`, the commit sha and message), so no local build can produce the deployed name (found 16.12.2026, v1.16.2). `tests/core/browser-support.test.js` forbids it; every key is read by name.
 
 Two rules for using this:
 
