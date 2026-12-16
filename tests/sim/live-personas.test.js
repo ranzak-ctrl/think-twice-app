@@ -29,6 +29,8 @@ import { complete as adapterComplete, preambleSentences, PREAMBLE_MAX, countQues
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
 import { thinkTwiceAdultPrompts as prompts } from '../../src/packs/think-twice-adult/prompts.js';
 import { judgeTranscript } from '../helpers/engine.js';
+import { interviewCopy } from '../../src/ui/interview.js';
+import { textFor } from '../../src/core/intake.js';
 import { JUDGE_DIMENSIONS } from '../../src/core/judge.js';
 import { meatTranscript } from '../fixtures/meat-transcript.js';
 
@@ -139,6 +141,15 @@ const PERSONAS = {
   // A gap in the middle: the story told from the end, with the order, the doer,
   // the promise, the deed and the words left vague. When the turn's question is
   // the registrar's, the person answers it (ANSWERS, by what it asked about).
+  // Tells the whole story at the intake's event question (INTAKE_EAGER), then goes on.
+  eager: [
+    'כמו שאמרתי, הבשר הריח לא בסדר והספק צעק עליי.',
+    'הסו-שף פתח את הארגזים, ואני התקשרתי לספק.',
+    'הרגשתי שאני לא שווה כלום.',
+    'חשבתי שאני שוב מתפרצת בלי לחשוב.',
+    'אני רוצה שהספק יעמוד במה שהבטיח.',
+    'לדבר איתו, או להחליף ספק.',
+  ],
   gap: [
     'בסוף זרקתי שני ארגזים של בשר לפח, מול כולם. והספק עוד צעק עליי בטלפון שאני מגזים.',
     'הסו-שף פתח את הארגזים ואמר שהריח לא בסדר. מישהו התקשר לספק, ואז הספק אמר שזה כבר סוכם, שהבשר הזה בסדר.',
@@ -160,7 +171,20 @@ const ANSWERS = {
   said: 'אמרתי לו "זה לא מה שסיכמנו", והוא ענה "זה בדיוק מה שסיכמנו, אתה מגזים".',
   other: 'זה היה במטבח של המסעדה, בבוקר, לפני שפתחנו.',
 };
-const OPENING = 'אני אוביל אותך שלב-שלב. ההחלטה בסוף — שלך לגמרי. ספר לי — מה קרה?';
+// The opening intake (Ran, 16.12.2026; src/core/intake.js), answered before the
+// chat — invented answers, like every line here. One persona tells the whole
+// story at the event question, to see the intake agent hold it back with the
+// redirect line on the real model.
+const INTAKE = [{ value: 'דני' }, { value: 'male' }, { value: '38' }, { value: 'זרקתי משלוח בשר מול כל המטבח' }, { value: 'אתמול בבוקר' }, { value: 'followup' }];
+const INTAKE_EAGER = [
+  { value: 'מיכל' },
+  { value: 'female' },
+  { value: '41' },
+  { value: 'קיבלנו משלוח בשר שהריח לא בסדר, הסו-שף פתח את הארגזים, התקשרתי לספק והוא צעק עליי שאני מגזימה, ואז זרקתי את הכול לפח מול כל המטבח והמנהל הגיע ושאל מה קורה' },
+  { value: 'אתמול בבוקר, לפני המשמרת, בערך בשבע' },
+  { value: 'yes' },
+];
+const OPENING_FOR = (address) => textFor(interviewCopy.opening, address);
 
 describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA proxy', () => {
   let browser;
@@ -211,7 +235,18 @@ describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA
   async function runPersona(name, lines) {
     const interview = createEngine({ pack, prompts, complete: live });
     let state = interview.createState();
-    let history = [{ role: 'assistant', content: OPENING }];
+    // The intake first, as the app runs it: one answer at a time, no chat.
+    const intakeRun = { redirects: [], failures: [], details: [] };
+    for (const a of name === 'eager' ? INTAKE_EAGER : INTAKE) {
+      const q = interview.intakeQuestion(state);
+      if (!q) break;
+      const out = await interview.answerIntake(state, a);
+      state = out.nextState;
+      if (out.redirect) intakeRun.redirects.push(q.id);
+      if (out.failure) intakeRun.failures.push(out.failure.kind ?? 'failure');
+      if (state.intake?.answers?.[q.id]?.details) intakeRun.details.push(q.id);
+    }
+    let history = [{ role: 'assistant', content: OPENING_FOR(interview.addressOf(state)) }];
     const rows = [];
     const stages = [1];
     let scriptAt = 0;
@@ -287,6 +322,7 @@ describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA
       clarifications: { raised: clar.length, asked: clar.filter((c) => c.askedTurn != null).length, settled: clar.filter((c) => c.settled).length },
       beats: Object.keys(state.eventRecord?.beats ?? {}).length,
       resistanceSeen: [...new Set(rows.map((x) => x.resistance).filter(Boolean))],
+      intake: { ...intakeRun, done: Boolean(state.intake?.done), points: Object.fromEntries(Object.entries(state.intake?.answers ?? {}).map(([k, v]) => [k, v.point ?? null])) },
     };
     if (JUDGE) summary.judge = judged(await judgeVia(history, fetchImpl));
     console.log(`RESULT ${JSON.stringify(summary)}`);
@@ -312,6 +348,8 @@ describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA
       expect(s.lost).toBeLessThanOrEqual(s.retried * 2);
       expect(s.registrarErrors).toBeLessThanOrEqual(Math.ceil(s.registrarCalls / 4));
       if (name === 'gap') expect(s.clarifications.raised).toBeGreaterThan(0);
+      // The intake always ends, whatever the agent answered.
+      expect(s.intake.done).toBe(true);
     }, 1800000);
   }
 
