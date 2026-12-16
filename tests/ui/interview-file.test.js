@@ -436,7 +436,8 @@ describe('adult step 6 → 7: saved clarifications gain the stage they were aske
     const withOne = { ...v6, state: { ...v6.state, clarifications: { q: asked } } };
     const after = step(withOne);
     expect(after.state.clarifications.q).toEqual({ ...asked, askedStage: null });
-    expect({ ...after.state, clarifications: {} }).toEqual({ ...withOne.state, clarifications: {} });
+    const { lostTurn: _mark, ...meta } = after.state.meta;
+    expect({ ...after.state, clarifications: {}, meta }).toEqual({ ...withOne.state, clarifications: {} });
     expect(after.history).toEqual(v6.history);
   });
 
@@ -446,5 +447,30 @@ describe('adult step 6 → 7: saved clarifications gain the stage they were aske
 
   it('does not throw on a file with no state', () => {
     expect(step({ interview: v6.interview, format: 1 }).state.clarifications).toEqual({});
+  });
+
+  it('a version-6 file from before v1.12.0 gains the lost-turn mark, null; one that has it keeps it', () => {
+    const { lostTurn: _gone, ...older } = v6.state.meta;
+    expect(step({ ...v6, state: { ...v6.state, meta: older } }).state.meta.lostTurn).toBeNull();
+    expect(step({ ...v6, state: { ...v6.state, meta: { ...v6.state.meta, lostTurn: 4 } } }).state.meta.lostTurn).toBe(4);
+  });
+
+  // router-guard, 16.12.2026: the behaviour, not only the shape.
+  it('an asked question from a version-6 file is never asked again, and not counted toward the bound', async () => {
+    const { nextClarification } = await import('../../src/core/state.js');
+    const q = (id, about, askedTurn) => ({ id, question: `שאלה ${id}?`, about, settled: false, askedTurn, seq: Number(id.slice(1)) });
+    const clarifications = { c1: q('c1', 'order', 2), c2: q('c2', 'order', 3), c3: q('c3', 'order', 4), c4: q('c4', 'order', null) };
+    const out = upgradeSession({ ...v6, state: { ...v6.state, clarifications } }, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    const state = importState(JSON.stringify(out.session));
+    // Three "order" asked in v6 carry no stage, so the open fourth is still asked…
+    expect(nextClarification(state, { stage: 1, maxPerKind: 3 }).id).toBe('c4');
+    // …and none of the asked three ever is.
+    const done = { ...state, clarifications: { ...state.clarifications, c4: { ...state.clarifications.c4, askedTurn: 5, askedStage: 1 } } };
+    expect(nextClarification(done, { stage: 1, maxPerKind: 3 })).toBeNull();
+  });
+
+  it('passes a malformed entry through unchanged', () => {
+    expect(step({ ...v6, state: { ...v6.state, clarifications: { x: null } } }).state.clarifications).toEqual({ x: null });
   });
 });

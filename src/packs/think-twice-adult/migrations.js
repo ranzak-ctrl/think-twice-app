@@ -81,10 +81,18 @@ export const thinkTwiceAdultMigrations = {
   // question is not counted toward the bound, the lenient side, and it is still
   // never asked twice (its `askedTurn` stays). The Router never reads it; no slot,
   // score or stage moves.
+  // Version 6 also shipped in two shapes: from v1.12.0 its app wrote
+  // `meta.lostTurn` (the mark of a lost turn, null on a saved file), and the
+  // v1.11.0 app did not. Both converge here, so the file is what version 7 writes
+  // (router-guard, 16.12.2026). A missing mark was always read as "not lost".
   6: (session) => {
     const clarifications = Object.fromEntries(
-      Object.entries(session.state?.clarifications ?? {}).map(([id, c]) => [id, { ...c, askedStage: c?.askedStage ?? null }])
+      Object.entries(session.state?.clarifications ?? {}).map(([id, c]) => [
+        id,
+        c && typeof c === 'object' ? { ...c, askedStage: c.askedStage ?? null } : c,
+      ])
     );
-    return { ...session, state: { ...session.state, clarifications } };
+    const meta = { ...(session.state?.meta ?? {}), lostTurn: session.state?.meta?.lostTurn ?? null };
+    return { ...session, state: { ...session.state, clarifications, meta } };
   },
 };

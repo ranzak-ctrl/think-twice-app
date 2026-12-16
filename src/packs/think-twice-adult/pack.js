@@ -69,7 +69,7 @@ export const thinkTwiceAdult = {
   version: 7,
 
   // The Router's numbers. Each is a pack decision; none is clinically validated
-  // beyond what docs/questions-for-natali.md records (§1 load guard, §13 grace).
+  // beyond what docs/questions-for-natali.md records (§1 load guard; the §13 grace went with the confirmation step on 24.10.2026).
   routing: {
     softThreshold: 0.8,  // share of core slots at 2 for the soft path
     saturationLimit: 2,  // consecutive turns with no new information
