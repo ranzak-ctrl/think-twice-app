@@ -637,9 +637,21 @@ function mockComplete({ stage, mode }) {
 // 4xx won't fix itself on resend. Token usage is summed across attempts so the
 // cost meter stays accurate even when a turn took more than one call.
 const MAX_ATTEMPTS = 3;
+
+// Every note below goes to the model as a user turn, the seat the person speaks
+// from. On the live run of 8.12.2026 the model answered two of them INSIDE the
+// message it wrote for the person: "לא, אני לא מחזיר JSON עכשיו. אני כאן כדי לשמוע
+// אותך" and "לא הבנתי שהפלט הקודם לא היה בפורמט הנכון, ולכן אני מחזיר עכשיו רק את
+// אובייקט ה-JSON" — both on turns whose first reply had not parsed, both shown on
+// screen. So each note says who it is from and that the message is the person's to
+// read as written (NOTE_FROM_SYSTEM), and what still slips through is cut before
+// it is shown (withoutInstrumentTalk, below).
+const NOTE_FROM_SYSTEM =
+  ' (הודעה טכנית מהמערכת, לא מהמרואיין. שדה message מוצג למרואיין כפי שהוא: ' +
+  'אל תזכיר בו את ההודעה הזו, את הפלט הקודם או את הפורמט.)';
 const REPAIR_NUDGE =
   'הפלט הקודם לא היה JSON תקין. החזר אך ורק אובייקט JSON יחיד בפורמט ' +
-  '{"message": "...", "evaluation": {...}} — בלי טקסט נוסף ובלי code fences.';
+  '{"message": "...", "evaluation": {...}} — בלי טקסט נוסף ובלי code fences.' + NOTE_FROM_SYSTEM;
 
 // One question per turn (Ran, 24.10.2026). A reply with more than one question mark
 // is sent back ONCE with this nudge: the first question stays, the rest wait for the
@@ -648,9 +660,85 @@ const REPAIR_NUDGE =
 // אתה רוצה?'") is the person's words, not a question of ours, and is not counted.
 const ONE_QUESTION_NUDGE =
   'בתשובה הקודמת יש יותר משאלה אחת. החזר את אותו תוכן, אבל עם שאלה אחת בלבד — ' +
-  'הראשונה מביניהן. השאלה השנייה תישאר לתור הבא. אותו פורמט JSON.';
+  'הראשונה מביניהן. השאלה השנייה תישאר לתור הבא. גם משפט אחד שמחבר שתי שאלות בפסיק ' +
+  'או ב-ו\' ("מתי זה היה, ומי היה שם?") הוא שתי שאלות. אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 const QUESTION_MARK = /[?؟](?!["'”’»])/g;
-const countQuestions = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).length;
+const countMarks = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).length;
+
+// ── TWO QUESTIONS UNDER ONE QUESTION MARK (16.12.2026) ──
+// "מתי זה היה, ומי היה שם?" ends in one mark and asks two things; the count of
+// marks passed it as one (the orange card after v1.11.0). On the live run of
+// 8.12.2026 a dozen of seventy turns were shaped like that: "מה קרה בבוקר ההוא,
+// מתי הגיעה המשלוח ומה ראית בבשר?". So inside each sentence that ends in a
+// counted mark, every question word that OPENS a clause is a question — at the
+// sentence's start, after a comma, joined by ו', or after "אז" / "ואז" / "ואחר כך"
+// / "עכשיו". What it does not count:
+//   · a question word after a dash ("ואיך אתה מבין את זה — מה זה אומר עליך?"):
+//     the same question said again, narrower;
+//   · a frame and then one question ("כשהוא צעק, מה הרגשת?"): one opening word;
+//   · a question word inside a clause ("מה עשית אחרי שהבנת מה קרה?", "כשהמנהל
+//     שאל מה קורה, …"): reported, not asked;
+//   · a relative "ומה ש…" / "ומי ש…" ("ספר לי על הוויכוח ומה שקרה אחריו"):
+//     a thing to tell, not a question;
+//   · alternatives ("לפני שזרקת, או אחרי?"): one question with two answers.
+const QUESTION_WORDS = new Set(['מה', 'מי', 'מתי', 'איפה', 'היכן', 'איך', 'כיצד', 'למה', 'מדוע', 'כמה', 'לאן', 'מאיפה', 'האם', 'איזה', 'איזו', 'אילו']);
+const OPENERS = new Set(['אז', 'ואז', 'עכשיו', 'ובכן', 'רגע']);
+const bareWord = (w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+function questionsInSentence(sentence) {
+  const words = sentence.split(/\s+/).filter(Boolean);
+  let opened = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = bareWord(words[i]);
+    const joinedByVav = w.length > 1 && w[0] === 'ו' && QUESTION_WORDS.has(w.slice(1));
+    if (!QUESTION_WORDS.has(w) && !joinedByVav) continue;
+    // "מה ש…", "ומי ש…": relative, not asked.
+    if (/^ש/.test(bareWord(words[i + 1] ?? ''))) continue;
+    // Where the clause starts: the first word that carries a letter, a comma
+    // before it, a joining ו', or a word that opens a question.
+    const before = words.slice(0, i);
+    const lettered = before.filter((x) => /\p{L}/u.test(x));
+    const prev = before[before.length - 1] ?? '';
+    const prevBare = bareWord(prev);
+    const opens =
+      lettered.length === 0 ||
+      joinedByVav ||
+      /[,،;]$/.test(prev) ||
+      OPENERS.has(prevBare) ||
+      (prevBare === 'כך' && /^ו?אחר$/.test(bareWord(before[before.length - 2] ?? '')));
+    if (opens) opened += 1;
+  }
+  return Math.max(1, opened);
+}
+export const countQuestions = (text) => {
+  const s = String(text ?? '');
+  let count = 0;
+  let from = 0;
+  for (const m of s.matchAll(QUESTION_MARK)) {
+    const piece = s.slice(from, m.index);
+    const boundary = Math.max(piece.lastIndexOf('.'), piece.lastIndexOf('!'), piece.lastIndexOf('…'), piece.lastIndexOf('\n'), piece.lastIndexOf('?'), piece.lastIndexOf('؟'));
+    count += questionsInSentence(piece.slice(boundary + 1));
+    from = m.index + 1;
+  }
+  return count;
+};
+
+// ── THE INSTRUMENT NEVER SPEAKS TO THE PERSON (16.12.2026) ──
+// A sentence of the message that talks about the format, the output or the JSON
+// is the model answering a note of ours (above), not the person. It is cut before
+// the reply is shown, when what remains still asks its question; otherwise the
+// reply goes back once, like a second question. Matched on words no interview
+// about a person's day uses.
+const INSTRUMENT_TALK = /JSON|ג'ייסון|ג׳ייסון|פורמט|אובייקט|\bפלט\b|הפלט|evaluation|code fence|פרומפט|prompt/i;
+export function withoutInstrumentTalk(text) {
+  const s = String(text ?? '');
+  if (!INSTRUMENT_TALK.test(s)) return { text: s, cut: 0 };
+  const sentences = s.match(/[^.!?؟…\n]+[.!?؟…]*["'”’»]?\s*|\n+/g) ?? [s];
+  const kept = sentences.filter((x) => !INSTRUMENT_TALK.test(x));
+  return { text: kept.join('').trim(), cut: sentences.length - kept.length };
+}
+const INSTRUMENT_NUDGE =
+  'בתשובה הקודמת שדה message מדבר על הפורמט או על הפלט. המרואיין לא רואה את הפורמט ולא ' +
+  'שואל עליו. החזר את אותה שאלה למרואיין, בלי שום אזכור כזה. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 
 // No question at all (8.12.2026, Ran's "return to track" mechanism): a turn that
 // ends without a question hands the lead to the person, who does not know what to
@@ -661,7 +749,7 @@ const countQuestions = (text) => (String(text ?? '').match(QUESTION_MARK) ?? [])
 // end the interview on a reply that is not a question.
 const NO_QUESTION_NUDGE =
   'בתשובה הקודמת אין שאלה. החזר את אותו תוכן, ובסופו שאלה מכוונת אחת — ' +
-  'אותו evaluation, אותו פורמט JSON.';
+  'אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 
 // ── THE LAST RESORT BEFORE A LOST TURN: READ THE REPLY AS A PLAIN QUESTION ──
 // Three replies in a row that did not parse used to end the turn with "שגיאה
@@ -679,7 +767,9 @@ export const plainQuestion = (raw) => {
   const text = String(raw ?? '').trim();
   if (!text || text.length > SALVAGE_MAX_CHARS) return null;
   if (/[{}\[\]]/.test(text) || /```/.test(text)) return null;
-  if (countQuestions(text) !== 1) return null;
+  // Marks, not joined questions: "מתי זה היה, ומי היה שם?" is still a question
+  // the person can answer, and a better turn than a lost one.
+  if (countMarks(text) !== 1) return null;
   if (!/\p{L}/u.test(text)) return null;
   return text;
 };
@@ -694,7 +784,7 @@ export const plainQuestion = (raw) => {
 // that carries the question itself.
 const PREAMBLE_NUDGE =
   'בתשובה הקודמת יש הקדמה ארוכה לפני השאלה. החזר את אותה שאלה בדיוק, ולפניה משפט אחד ' +
-  'לכל היותר — או כלום. אותו evaluation, אותו פורמט JSON.';
+  'לכל היותר — או כלום. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 export const PREAMBLE_MAX = 2;
 export const preambleSentences = (text) => {
   const s = String(text ?? '');
@@ -878,6 +968,8 @@ async function call(
   let attemptMessages = messages;
   let lastFailure = null;
   let overflow = null;
+  // Set when this attempt's message had a sentence about the format cut from it.
+  let cutInstrument = false;
   // The reply kept while a shape repair was tried (two questions, or a long
   // preamble). If the repair call itself fails — network, HTTP, a refusal, a cut
   // reply — the turn is that kept reply, with the fact on record: a usable reply
@@ -1063,26 +1155,46 @@ async function call(
         failure: { kind: 'truncated', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: 'turn reply hit max_tokens — the evaluation and the message did not fit' },
       };
     }
-    const parsed = parseResponse(raw);
+    let parsed = parseResponse(raw);
+    // Talk about the instrument is cut first, so the shape is judged on what the
+    // person would read. Cut only where a question is left, or none is required;
+    // a reply whose question itself talks about the format goes back once, and
+    // what is kept meanwhile as its fallback is the cut text, when there is any.
+    let leak = false;
+    cutInstrument = false;
+    if (parsed.ok && (mode ?? 'turn') === 'turn') {
+      const clean = withoutInstrumentTalk(parsed.message);
+      if (clean.cut) {
+        if (clean.text && (countMarks(clean.text) > 0 || !requireQuestion)) {
+          parsed = { ...parsed, message: clean.text };
+          cutInstrument = true;
+        } else {
+          leak = true;
+          if (clean.text) parsed = { ...parsed, message: clean.text };
+        }
+      }
+    }
     if (parsed.ok && (mode ?? 'turn') === 'turn') {
       const questions = countQuestions(parsed.message);
       const twoQuestions = questions > 1;
       const noQuestion = requireQuestion && questions === 0;
       const longPreamble = preambleSentences(parsed.message) > PREAMBLE_MAX;
-      if (twoQuestions || noQuestion || longPreamble) {
+      if (leak || twoQuestions || noQuestion || longPreamble) {
         // Two questions in one turn, none at all, or three sentences before the one
         // question: the reply is kept as the fallback, and the model is asked once
         // more — once — to fix the shape. A reply still off after that, or one that
         // arrives with no attempt left, is returned with the fact on record: an
         // interviewer that talks too much, or forgot to ask, is not a reason to
         // lose the turn.
-        const kind = twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : 'long_preamble';
-        const what = twoQuestions
-          ? 'turn asked more than one question'
-          : noQuestion
-            ? 'turn asked no question'
-            : 'turn opened with a long preamble';
-        const nudge = twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : PREAMBLE_NUDGE;
+        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : 'long_preamble';
+        const what = leak
+          ? 'turn spoke about the format to the person'
+          : twoQuestions
+            ? 'turn asked more than one question'
+            : noQuestion
+              ? 'turn asked no question'
+              : 'turn opened with a long preamble';
+        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : PREAMBLE_NUDGE;
         if (!overflow && attempt < MAX_ATTEMPTS) {
           overflow = { parsed, kind, what };
           attemptMessages = [
@@ -1107,7 +1219,18 @@ async function call(
         };
       }
     }
-    if (parsed.ok) return { ...parsed, usage };
+    if (parsed.ok) {
+      // A sentence about the format was cut and the rest is a clean turn: shown
+      // without it, with the fact on record, so a prompt that keeps doing it is found.
+      if (cutInstrument) {
+        return {
+          ...parsed,
+          usage,
+          failure: { kind: 'instrument_leak', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: 'a sentence about the format was cut from the message' },
+        };
+      }
+      return { ...parsed, usage };
+    }
 
     // Parse failed — feed the broken turn back with a repair nudge and retry.
     lastFailure = parsed;

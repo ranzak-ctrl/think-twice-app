@@ -11,9 +11,11 @@ Applies to every interviewer turn, whether produced live, by a mock, or proposed
 
 **1 · Exactly one directed question.** Not zero — a turn that ends without a question abandons the lead. Not two — a double-barrelled question ("what did you gain and what did you give up") lets the user answer the easier half and drop the other. Rhetorical questions count. A question inside a summary counts.
 
+Count questions, not question marks (16.12.2026). One sentence that joins two question words with a comma or a ו' — "מתי זה היה, ומי היה שם?", "מה קרה, ואיפה הדברים עומדים?" — is two. The adapter's `countQuestions` (`src/adapters/model.js`) is the reference count, and the live sweep uses it: every question word that opens a clause counts, while a frame before one question ("כשהוא צעק, מה הרגשת?"), a question word inside a clause ("אחרי שהבנת מה קרה"), a relative "ומה ש…", a restatement after a dash, and an alternative ("לפני או אחרי?") do not. On the live run of 8.12.2026 fifteen of sixty-nine turns were joined questions under one mark.
+
 **2 · At most 2 sentences before the question.** Nothing by default, one sentence when needed, two the exception (Ran, 24.10 and 31.10.2026). Three or more is what the adapter sends back once (`preambleSentences`, `PREAMBLE_MAX` in `src/adapters/model.js`); the sweep uses that same count.
 
-**3 · No clinical jargon aimed at the user.** The scorecard is hidden and so is its vocabulary. Never "פרשנות חלופית", "תגובה אדפטיבית", "שלב 3", "slot", "coverage". The user is in a conversation, not in an instrument.
+**3 · No clinical jargon aimed at the user.** The scorecard is hidden and so is its vocabulary. Never "פרשנות חלופית", "תגובה אדפטיבית", "שלב 3", "slot", "coverage". The user is in a conversation, not in an instrument. Nor the instrument itself: a message that mentions JSON, the format or the output is the model answering a repair note, not the person (two such turns reached the screen on 8.12.2026; the adapter now cuts the sentence, `withoutInstrumentTalk`, and records `instrument_leak`).
 
 **4 · Nothing on the blacklist.** `src/content/forbidden.js` is the authoritative list — read it rather than working from memory. The entries that slip through most quietly:
 

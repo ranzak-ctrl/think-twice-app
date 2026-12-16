@@ -1,0 +1,145 @@
+// Two repairs added on 16.12.2026, both from the live persona run of 8.12.2026
+// (docs/test-plan.md §ו):
+//   · two questions under one question mark ("מתי זה היה, ומי היה שם?") count as
+//     two, and the turn goes back once like any second question;
+//   · a sentence about the format, the output or the JSON — the model answering
+//     the adapter's own repair note inside the person's message — is cut before
+//     it is shown, or the turn goes back once when the question itself carries it.
+// And the repair notes now say they are from the system, not the person.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { complete, countQuestions, withoutInstrumentTalk, plainQuestion } from '../../src/adapters/model.js';
+
+function makeFetch(rawTexts) {
+  let i = 0;
+  return vi.fn(async () => {
+    const text = rawTexts[Math.min(i, rawTexts.length - 1)];
+    i++;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }),
+      text: async () => '',
+    };
+  });
+}
+const turn = (message) => JSON.stringify({ message, evaluation: { slots: { event: 1 } } });
+const ARGS = { stage: 1, systemPrompt: 'sys', messages: [{ role: 'user', content: 'קרה משהו' }], requireQuestion: true };
+const lastNote = (fetchStub, call) => {
+  const body = JSON.parse(fetchStub.mock.calls[call][1].body);
+  return body.messages[body.messages.length - 1].content;
+};
+
+describe('countQuestions — the question words that open a clause', () => {
+  // Every reply below is from the live run of 8.12.2026, or shaped like one.
+  it.each([
+    ['מה קרה?', 1],
+    ['מה קרה? ואיפה?', 2],
+    ['מתי זה היה, ומי היה שם?', 2],
+    ['מה קרה בדיוק בבוקר ההוא, מתי הגיעה המשלוח ומה ראית בבשר?', 3],
+    ['מי התקשר לספק בפועל, ואז מי ענה לך שזה כבר סוכם?', 2],
+    ['כשזה קורה לך, איך זה נראה בדרך כלל, מה אתה עושה ברגע הראשון?', 2],
+    ['איזה רגע היה הכי קשה, ולמה?', 2],
+    ['אז מה קרה, ומי היה שם?', 2],
+    ['מה קרה — ומה הוא אמר?', 2],
+    ['עכשיו, כשהמנהל שאל מה קורה ולא עניתה לו, מה קרה אחרי זה, ואיפה הדברים עומדים היום?', 2],
+  ])('%s → %i', (text, n) => {
+    expect(countQuestions(text)).toBe(n);
+  });
+
+  it.each([
+    ['a frame, then one question', 'כשהוא צעק, מה הרגשת?'],
+    ['a question word inside a clause', 'מה עשית אחרי שהבנת מה קרה?'],
+    ['a question word reported, not asked', 'איך הגבת כשהבנת מי עשה את זה?'],
+    ['a relative "ומה ש…"', 'ספר לי על הוויכוח ומה שקרה אחריו?'],
+    ['alternatives', 'הספק צעק עליך לפני שזרקת את הבשר, או אחרי?'],
+    ['a choice after a colon', 'מה קרה ראשון: התקשרת לספק, או שהסו-שף אמר שהריח לא בסדר?'],
+    ['an aside between commas', 'מי, לדעתך, צריך לקחת אחריות?'],
+    ['an opener word', 'רגע, מה קרה קודם?'],
+    ['"ואחר כך"', 'ואחר כך מה קרה?'],
+    ['quoted speech', 'כשאמרה "מה אתה רוצה?" — מה ענית?'],
+    ['the same question said again after a dash', 'ואיך אתה מבין את זה — מה זה אומר עליך, בעיניך?'],
+    ['a frame after a dash', 'לפני שזרקת את הארגזים — מה קרה בדיוק?'],
+  ])('one question: %s', (_why, text) => {
+    expect(countQuestions(text)).toBe(1);
+  });
+
+  it('a salvaged plain question is still read by its marks: a joined one beats a lost turn', () => {
+    expect(plainQuestion('מתי זה היה, ומי היה שם?')).toBe('מתי זה היה, ומי היה שם?');
+  });
+});
+
+describe('withoutInstrumentTalk', () => {
+  it('cuts the sentence that answers the adapter, and keeps the question', () => {
+    expect(withoutInstrumentTalk('לא, אני לא מחזיר JSON עכשיו. אני כאן כדי לשמוע אותך. מה עזר לך בזה?')).toEqual({
+      text: 'אני כאן כדי לשמוע אותך. מה עזר לך בזה?',
+      cut: 1,
+    });
+    expect(
+      withoutInstrumentTalk('לא הבנתי שהפלט הקודם לא היה בפורמט הנכון, ולכן אני מחזיר עכשיו רק את אובייקט ה-JSON. מי היה במטבח כשזרקת את הבשר לפח?')
+    ).toEqual({ text: 'מי היה במטבח כשזרקת את הבשר לפח?', cut: 1 });
+  });
+
+  it('leaves a clean message alone', () => {
+    expect(withoutInstrumentTalk('מה קרה אחר כך?')).toEqual({ text: 'מה קרה אחר כך?', cut: 0 });
+  });
+});
+
+describe('the adapter, on the network path', () => {
+  beforeEach(() => vi.stubEnv('VITE_USE_MOCK', 'false'));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('a sentence about the format is cut, the turn is shown without it, and it is on record — no second call', async () => {
+    const fetchStub = makeFetch([turn('לא, אני לא מחזיר JSON עכשיו. מה עזר לך בזה?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.message).toBe('מה עזר לך בזה?');
+    expect(result.failure.kind).toBe('instrument_leak');
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+  });
+
+  it('a question that itself talks about the format goes back once, and the clean repair is the turn', async () => {
+    const fetchStub = makeFetch([turn('מה עוד תרצה לראות בפורמט הזה?'), turn('מה עוד קרה באותו בוקר?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.message).toBe('מה עוד קרה באותו בוקר?');
+    expect(result.failure).toBeUndefined();
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(lastNote(fetchStub, 1)).toContain('מדבר על הפורמט');
+  });
+
+  it('two questions under one mark go back once, and the note says what a joined question is', async () => {
+    const fetchStub = makeFetch([turn('מתי זה היה, ומי היה שם?'), turn('מתי זה היה?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.message).toBe('מתי זה היה?');
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(lastNote(fetchStub, 1)).toContain('ומי היה שם');
+  });
+
+  it('a repair that answers the note in the message is cut, not shown', async () => {
+    // The live case: the first reply did not parse; the model answered the repair
+    // note inside the message it wrote for the person.
+    const fetchStub = makeFetch(['רק שאלה בפרוזה', turn('הבנתי, אני מחזיר עכשיו רק את אובייקט ה-JSON. מי היה במטבח?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.message).toBe('מי היה במטבח?');
+    expect(result.failure.kind).toBe('instrument_leak');
+  });
+
+  it('every repair note says it is from the system and that the message is the person’s to read', async () => {
+    const fetchStub = makeFetch(['לא JSON', turn('מתי זה היה, ומי היה שם?'), turn('מתי זה היה?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    await complete(ARGS);
+    for (const call of [1, 2]) {
+      expect(lastNote(fetchStub, call)).toContain('הודעה טכנית מהמערכת, לא מהמרואיין');
+    }
+  });
+});
