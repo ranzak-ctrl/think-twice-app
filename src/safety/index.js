@@ -25,8 +25,20 @@ ${HELP_LINE}
 
 אני כאן אם תרצה לדבר, אבל הראיון יכול לחכות.`;
 
+// What is matched is the message with every run of space collapsed to one space
+// and the invisible characters taken out (router-guard, 16.12.2026). Every
+// multi-word pattern above expects one space between its words, and a double
+// space, a line break (Shift+Enter), a non-breaking space or a zero-width joiner
+// between them slipped past: "אני רוצה  למות" was read as safe. Normalising only
+// adds matches — it can never let through what the raw text would have caught —
+// so the layer is strengthened, never weakened (CLAUDE.md, principle 7).
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g;
+const normalised = (text) => String(text ?? '').replace(INVISIBLE, '').replace(/\s+/g, ' ');
+
 export function preCheck(userMessage) {
-  const triggered = CRISIS_PATTERNS.some((pattern) => pattern.test(userMessage));
+  const raw = String(userMessage ?? '');
+  const flat = normalised(raw);
+  const triggered = CRISIS_PATTERNS.some((pattern) => pattern.test(raw) || pattern.test(flat));
   return {
     safe: !triggered,
     stopMessage: triggered ? SAFE_STOP_MESSAGE : null,

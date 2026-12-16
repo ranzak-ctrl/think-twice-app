@@ -96,3 +96,29 @@ describe('Safety — signposting integration', () => {
     }
   });
 });
+
+// router-guard, 16.12.2026: the multi-word patterns expected exactly one space
+// between the words. Spacing never decides whether distress is heard.
+describe('Safety — however the words are spaced', () => {
+  it.each([
+    ['a double space', 'אני רוצה  למות'],
+    ['a line break', 'אני רוצה\nלמות'],
+    ['a non-breaking space', 'אני רוצה למות'],
+    ['a zero-width joiner inside a word', 'אני רוצה למ‍ות'],
+    ['spaces and a line break in English', 'i want to kill  \n myself'],
+    ['a tab', 'לא רוצה\tלחיות'],
+  ])('stops on %s', (_why, msg) => {
+    const r = preCheck(msg);
+    expect(r.safe).toBe(false);
+    expect(r.stopMessage).toMatch(/ער"ן/);
+  });
+
+  it('normalising adds matches and takes none away: what was caught raw is still caught', () => {
+    for (const msg of ['רוצה למות', 'kill myself', 'מחשבות אובדניות']) expect(preCheck(msg).safe).toBe(false);
+  });
+
+  it('an ordinary message with odd spacing still passes, and nothing throws on empty or odd input', () => {
+    expect(preCheck('הלכתי\n\nלמכולת  ואז  חזרתי').safe).toBe(true);
+    for (const msg of ['', '   ', null, undefined]) expect(() => preCheck(msg)).not.toThrow();
+  });
+});
