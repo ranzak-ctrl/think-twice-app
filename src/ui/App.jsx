@@ -736,9 +736,9 @@ export default function App({ onUnauthorized }) {
               </button>
             )}
 
+            {/* Not while a call is out: its answer would land on the opened file
+                (router-guard, 16.12.2026). */}
             {!end && (
-              {/* Not while a call is out: its answer would land on the opened file
-                  (router-guard, 16.12.2026). */}
               <button className="btn" onClick={() => fileRef.current?.click()} title="פתיחת קובץ ראיון" disabled={loading}>
                 <Upload />
                 <span className="btn-label">פתיחת קובץ</span>
