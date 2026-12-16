@@ -52,6 +52,8 @@ import summaryNudge from '../../content/prompts/summary-nudge.md?raw';
 import opener from '../../content/prompts/opener.md?raw';
 import board from '../../content/prompts/board.md?raw';
 import intake from '../../content/prompts/intake.md?raw';
+import continuation from '../../content/prompts/continuation.md?raw';
+import continuationNote from '../../content/prompts/continuation-note.md?raw';
 import stage1 from '../../content/prompts/agents/stage1-intake.md?raw';
 import stage2 from '../../content/prompts/agents/stage2-interpretation.md?raw';
 import stage3 from '../../content/prompts/agents/stage3-feel.md?raw';
@@ -92,6 +94,20 @@ export const thinkTwiceAdultPrompts = {
   // stage. Adult only: the parents' interview has no intake (prompt-editor,
   // 16.12.2026).
   intake: text(intake),
+  // An answer that comes in more than one message (Natali, 23.11.2026, fix plan
+  // ה3: "לפעמים מרואיין יענה על אותה שאלה בשני פרומפטים שונים … אתה חייב לזהות את
+  // זה"; Ran approved the fix on 16.12.2026). `continuation` is the system prompt of
+  // a small call that reads, on each turn with an earlier answer, whether the
+  // person's new message continues that answer rather than answering the
+  // interviewer's question after it (continuation.md, src/core/continuation.js) —
+  // JSON only, it never speaks to anyone. `continuationNote` is what the
+  // interviewer reads when it says yes (continuation-note.md), printed by the code
+  // under its own heading (src/core/promptBuilder.js renderContinuation).
+  // validatePrompts requires the two together or neither. Adult only: the
+  // parents' interview has neither, and so makes no such call (prompt-editor,
+  // 16.12.2026).
+  continuation: text(continuation),
+  continuationNote: text(continuationNote),
   // Keyed by the pack's stage keys (pack.js), one agent per stage.
   stages: {
     stage1: text(stage1),

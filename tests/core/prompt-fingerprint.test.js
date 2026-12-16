@@ -178,10 +178,18 @@ describe('prompt fingerprints (engine/pack split must not move a byte)', () => {
       // The intake agent's text (16.12.2026): its call carries nothing else, so no
       // prompt above pins it.
       intake: fp(adultPrompts.intake),
+      // An answer that continues in a second message (fix plan ה3; 16.12.2026):
+      // the check's text, whose call carries nothing else, and the note the code
+      // prints on a turn the check said yes to — the fixtures above carry no such
+      // turn, so both are pinned as the texts they are.
+      continuation: fp(adultPrompts.continuation),
+      continuationNote: fp(adultPrompts.continuationNote),
     };
     for (const n of [...STAGES, 8]) out[`signpost.${n}`] = fp(signpostForStage(n));
     expect(adultPrompts.registrarAsk.includes('<!--')).toBe(false);
     expect(adultPrompts.intake.includes('<!--')).toBe(false);
+    expect(adultPrompts.continuation.includes('<!--')).toBe(false);
+    expect(adultPrompts.continuationNote.includes('<!--')).toBe(false);
     expect(out).toMatchSnapshot();
   });
 

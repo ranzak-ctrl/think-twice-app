@@ -4,15 +4,15 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the back
 {
   "probe.female": {
     "stable": "17019:e328f723111c3fa8",
-    "volatile": "2553:4a8206644b78b1fd",
+    "volatile": "2657:0d2ba6bad08f5d2c",
   },
   "probe.male": {
     "stable": "17019:e328f723111c3fa8",
-    "volatile": "2550:dc0d12f4bd9982aa",
+    "volatile": "2654:1062e63aaf1421e1",
   },
   "probe.undisclosed": {
     "stable": "17019:e328f723111c3fa8",
-    "volatile": "2568:fc1739b6cfc1b732",
+    "volatile": "2672:f4ed17f7cac3c387",
   },
   "summary.female": "7615:66829082963a36bc",
   "summary.male": "7612:43f0657bfd1d1e9b",
@@ -22,6 +22,8 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the back
 
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the fixed texts: nudges and static signposts 1`] = `
 {
+  "continuation": "2932:0523f26bfc608e37",
+  "continuationNote": "736:b477166e534dc3a4",
   "intake": "1533:c150db8386b0dd9a",
   "openerNudge": "5:993a6c4ae56d16d8",
   "registrarAsk": "958:373907f9e45e0624",
@@ -41,59 +43,59 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the prob
 {
   "stage1.fresh": {
     "stable": "17019:e328f723111c3fa8",
-    "volatile": "2313:bd8cdd465e504d8a",
+    "volatile": "2417:f14d8be1d8d5b062",
   },
   "stage1.rich": {
     "stable": "17019:e328f723111c3fa8",
-    "volatile": "3330:1593507695825414",
+    "volatile": "3434:9c50a288ffcffb68",
   },
   "stage2.fresh": {
     "stable": "18278:f605e0178fef10db",
-    "volatile": "2313:9f488ff82fb655e6",
+    "volatile": "2417:bc9e0c3571f04fd6",
   },
   "stage2.rich": {
     "stable": "18278:f605e0178fef10db",
-    "volatile": "3285:0748328dab09a4d3",
+    "volatile": "3389:253d4bd7d840e429",
   },
   "stage3.fresh": {
     "stable": "16046:aaf6b8ecc1b92db6",
-    "volatile": "2313:e07c15e4b71a87a5",
+    "volatile": "2417:7db8351ddaa7ca67",
   },
   "stage3.rich": {
     "stable": "16046:aaf6b8ecc1b92db6",
-    "volatile": "3285:9b958e612b798eca",
+    "volatile": "3389:48b4d8ddbe69f794",
   },
   "stage4.fresh": {
     "stable": "16050:125b94bc14f3822a",
-    "volatile": "2313:3e8ea196ca4867de",
+    "volatile": "2417:4c41e2956421f639",
   },
   "stage4.rich": {
     "stable": "16050:125b94bc14f3822a",
-    "volatile": "3285:2f37cb240000a05a",
+    "volatile": "3389:9284f50febaa12c7",
   },
   "stage5.fresh": {
     "stable": "16531:4d38e3cc811a9552",
-    "volatile": "2313:9e1b5fd417a17205",
+    "volatile": "2417:aa38ea45f069a276",
   },
   "stage5.rich": {
     "stable": "16531:4d38e3cc811a9552",
-    "volatile": "3285:1fc9530f5d6c6957",
+    "volatile": "3389:44111a74196f5266",
   },
   "stage6.fresh": {
     "stable": "16412:933018de4cf96afa",
-    "volatile": "2313:8a1095358eef6a91",
+    "volatile": "2417:cff4fcb7e323f02d",
   },
   "stage6.rich": {
     "stable": "16412:933018de4cf96afa",
-    "volatile": "3285:010ecb106fc63b73",
+    "volatile": "3389:8d8ee37116e7acb7",
   },
   "stage7.fresh": {
     "stable": "16786:f27db90b3b5016ea",
-    "volatile": "2313:40c6ccb48f774ec0",
+    "volatile": "2417:d9c37961bc474cb8",
   },
   "stage7.rich": {
     "stable": "16786:f27db90b3b5016ea",
-    "volatile": "3285:dc39c00b653f5110",
+    "volatile": "3389:93adcc5244dc407d",
   },
 }
 `;
