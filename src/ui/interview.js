@@ -86,7 +86,7 @@ const onProductionHost = () =>
   typeof window !== 'undefined' && PRODUCTION_HOSTS.includes(window.location?.hostname);
 const PARENTS_ALLOWED =
   !onProductionHost() &&
-  (import.meta.env?.MODE !== 'production' ||
+  (import.meta.env.MODE !== 'production' ||
     (typeof __PREVIEW_DEPLOYMENT__ !== 'undefined' && __PREVIEW_DEPLOYMENT__ === true));
 
 // The short name an address asks for, or null.

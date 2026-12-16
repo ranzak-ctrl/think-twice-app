@@ -50,3 +50,16 @@ describe('no method newer than the browsers the app supports', () => {
     });
   }
 });
+
+// ship-check gate 6, 16.12.2026: a bare `import.meta.env` (or `import.meta.env?.`)
+// makes Vite inline the whole build environment — on Vercel that is the
+// deployment id, the commit and its message — so no two builds share a bundle
+// name, and the fingerprint that proves production's configuration can never
+// match. Every key is read by name.
+describe('the build environment is read one key at a time', () => {
+  for (const file of walk(join(ROOT, 'src'))) {
+    it(relative(ROOT, file), () => {
+      expect(code(file)).not.toMatch(/import\.meta\.env(?!\.[A-Z_])/);
+    });
+  }
+});

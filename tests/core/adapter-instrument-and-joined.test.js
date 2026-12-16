@@ -89,6 +89,16 @@ describe('withoutInstrumentTalk', () => {
 
   it('leaves a clean message alone', () => {
     expect(withoutInstrumentTalk('מה קרה אחר כך?')).toEqual({ text: 'מה קרה אחר כך?', cut: 0 });
+    // Production, 16.12.2026: answering the note that sent its reply back, the
+    // interviewer told the person its message had not been sent.
+    expect(withoutInstrumentTalk('ההודעה הקודמת שלי לא נשלחה בצורה הנכונה, אז נמשיך מאותה נקודה. מה קרה ביניכם אחרי שצעקת עליו?')).toEqual({
+      text: 'מה קרה ביניכם אחרי שצעקת עליו?',
+      cut: 1,
+    });
+    // A reflection that checks it understood is not the instrument talking.
+    expect(withoutInstrumentTalk('אני רוצה לוודא שהבנתי אותך בצורה הנכונה. זה נכון?').cut).toBe(0);
+    // And a phrase the person used about the story is theirs.
+    expect(withoutInstrumentTalk('ההודעה לא נשלחה אליו, ומה עשית אז?', 'שלחתי לו הודעה והיא לא נשלחה').cut).toBe(0);
   });
 
   it('a word the person said is theirs, not the instrument’s', () => {

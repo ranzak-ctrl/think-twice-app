@@ -580,7 +580,7 @@ const turnCounters = {};
 // A development build that answers slowly (VITE_MOCK_DELAY_MS, mock mode only):
 // true when the shell called the call off while it waited. No delay is the
 // default, and the tests never set one.
-const MOCK_DELAY_MS = Math.max(0, Number(import.meta.env?.VITE_MOCK_DELAY_MS) || 0);
+const MOCK_DELAY_MS = Math.max(0, Number(import.meta.env.VITE_MOCK_DELAY_MS) || 0);
 function mockWait(signal) {
   if (signal?.aborted) return Promise.resolve(true);
   if (!MOCK_DELAY_MS) return Promise.resolve(false);
@@ -759,7 +759,12 @@ export const countQuestions = (text) => {
 // notes are not the person's words and are never counted as such.
 // No lookbehind: older Safari cannot parse it (tests/core/browser-support.test.js),
 // so a bare "פלט" is found after the start or a non-letter, captured on its own.
-const INSTRUMENT_TALK = () => /(JSON|ג['׳]ייסון|פורמט|אובייקט|הפלט|evaluation|code fence|פרומפט|prompt)|(?:^|[^\p{L}])(פלט)(?!\p{L})/giu;
+// And talk about its own messages failing (production, 16.12.2026: answering the
+// note that sent its reply back, the interviewer told the person "ההודעה הקודמת
+// שלי לא נשלחה בצורה הנכונה, אז נמשיך מאותה נקודה"). Only phrases an interviewer
+// says about its own output — not "בצורה הנכונה" alone, which a reflection may
+// carry ("לוודא שהבנתי אותך בצורה הנכונה").
+const INSTRUMENT_TALK = () => /(JSON|ג['׳]ייסון|פורמט|אובייקט|הפלט|evaluation|code fence|פרומפט|prompt|ההודעה הקודמת שלי|התשובה הקודמת שלי|לא נשלחה|הודעה טכנית|תקלה טכנית)|(?:^|[^\p{L}])(פלט)(?!\p{L})/giu;
 export function withoutInstrumentTalk(text, said = '') {
   const s = String(text ?? '');
   const theirs = String(said ?? '').toLowerCase();
@@ -814,9 +819,11 @@ export const plainQuestion = (raw) => {
 // nothing before it. So when the person's last message ends in a question
 // (`answerFirst`, session.js), a reply with no sentence before its question is
 // sent back once; a reply still bare after that is kept, with the fact on record.
+// Worded as what to write, not as what went wrong: told that its reply "did not
+// answer", the model once told the person its message had not been sent.
 const ANSWER_FIRST_NUDGE =
-  'המרואיין שאל אותך שאלה, והתשובה הקודמת לא ענתה עליה. לפני השאלה שלך, ענה עליה במשפט אחד, ' +
-  'לפי הסוג שלה כמו ב"כשהמרואיין שואל אותך" — ואז שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+  'המרואיין שאל אותך שאלה. כתוב את ה-message כך: קודם משפט אחד שעונה על השאלה שלו, ' +
+  'לפי הסוג שלה כמו ב"כשהמרואיין שואל אותך", ואחריו שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 // The question returned to, asked again in the very words already said (16.12.2026).
 // On a turn whose message continued the person's previous answer, the interviewer
 // is handed the question it asked and told to return to it in new words
@@ -969,8 +976,12 @@ export const DEFAULT_MODEL = 'claude-haiku-5-5';
 
 // The model every interview calls. Ran, 24.10.2026: Haiku 5.5 for both interviews,
 // on every build, QA included. VITE_MODEL, when set, wins.
-export function chooseModel({ env = import.meta.env } = {}) {
-  return env?.VITE_MODEL ?? DEFAULT_MODEL;
+// One key, read by name: Vite writes `import.meta.env.VITE_MODEL` as its value,
+// while a bare `import.meta.env` inlines the whole build environment — Vercel's
+// deployment id and commit among it — and no two builds then share a bundle name
+// (ship-check gate 6, 16.12.2026). `env` is for tests.
+export function chooseModel({ env } = {}) {
+  return (env ? env.VITE_MODEL : import.meta.env.VITE_MODEL) ?? DEFAULT_MODEL;
 }
 
 // Thinking has to be asked for, or not, per model family — sending the wrong
