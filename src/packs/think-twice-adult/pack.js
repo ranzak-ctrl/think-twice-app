@@ -65,8 +65,65 @@ export const thinkTwiceAdult = {
   // question word; the registrar sees what it settled, raises no twin of it, and
   // commands up to four turns in a row (Ran); stage 2 carries Natali's two rules
   // (§6). The saved clarifications gain `askedStage` (migrations.js, step 6). No
-  // stage, slot, threshold or dependency moved.
-  version: 7,
+  // stage, slot, threshold or dependency moved. 8 (16.12.2026, Ran): the intake —
+  // six background questions before the story, below; the saved state gains
+  // `intake` (migrations.js, step 7: a file from before it goes straight to the
+  // chat). No stage, slot, threshold or dependency moved.
+  version: 8,
+
+  // ── THE INTAKE (Ran, 16.12.2026; src/core/intake.js) ──
+  // Asked before stage 1, one question at a time, each alone in the grey box with
+  // its answer under it — no chat. Ran's order and wording. A text is a string, or
+  // one per form of address once the gender question has set it. `probe`: the
+  // intake agent reads the answer, and when the person started telling the story
+  // the redirect line is shown before the next question; what they told is kept
+  // for the registrar. `map`: where the answer shows in the drawing from the end
+  // of the intake (Ran, 16.12.2026: "פרטי ה intake כבר מופיעים באיור") — the event
+  // as its heading, the facts under it, the name and age beside the person. The
+  // words are interface copy for the person, like the signposts below, and wait
+  // on Natali's review (questions-for-natali).
+  intake: {
+    questions: [
+      { id: 'name', kind: 'text', label: 'שם', ask: 'איך קוראים לך?', map: 'self' },
+      {
+        id: 'gender',
+        kind: 'choice',
+        label: 'מגדר',
+        ask: 'מה המין שלך?',
+        address: true,
+        options: [
+          { id: 'male', text: 'זכר', address: 'male' },
+          { id: 'female', text: 'נקבה', address: 'female' },
+          { id: 'other', text: 'אחר', address: 'neutral', other: true },
+          { id: 'undisclosed', text: 'לא מעוניין/ת לענות', address: 'neutral' },
+        ],
+      },
+      {
+        id: 'age',
+        kind: 'text',
+        label: 'גיל',
+        ask: { male: 'בן כמה אתה?', female: 'בת כמה את?', neutral: 'מה הגיל שלך?' },
+        numeric: true,
+        map: 'self',
+      },
+      { id: 'event', kind: 'text', label: 'האירוע', ask: 'על איזה אירוע אנחנו מדברים? (בשורה אחת)', probe: true, map: 'title' },
+      { id: 'when', kind: 'text', label: 'מתי', ask: 'מתי הוא התרחש?', probe: true, map: 'fact', mapLabel: 'מתי' },
+      {
+        id: 'reacted',
+        kind: 'choice',
+        label: 'האם כבר הגיב',
+        ask: 'האם כבר הגבת?',
+        map: 'fact',
+        mapLabel: 'כבר הגבת?',
+        options: [
+          { id: 'yes', text: 'כן' },
+          { id: 'no', text: 'לא' },
+          { id: 'followup', text: 'כן, אבל נדרשת תגובת המשך' },
+        ],
+      },
+    ],
+    redirect: 'אני רוצה לשמוע הכל, אבל לפני שנתחיל אני רוצה קצת רקע.',
+  },
 
   // The Router's numbers. Each is a pack decision; none is clinically validated
   // beyond what docs/questions-for-natali.md records (§1 load guard; the §13 grace went with the confirmation step on 24.10.2026).

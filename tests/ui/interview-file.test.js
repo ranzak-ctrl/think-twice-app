@@ -474,3 +474,39 @@ describe('adult step 6 → 7: saved clarifications gain the stage they were aske
     expect(step({ ...v6, state: { ...v6.state, clarifications: { x: null } } }).state.clarifications).toEqual({ x: null });
   });
 });
+
+// ── Adult step 7 → 8 (16.12.2026, Ran): the intake ──
+//
+// Version 8 asks a few background questions before the story. A version-7 file
+// was saved by an app that never asked them, and may be in the middle of its
+// story: it gets `intake: null` and opens straight into the chat, as it was.
+describe('adult step 7 → 8: a saved interview opens straight into the chat', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+  const v7 = read('think-twice-adult.v7.format1.json');
+  const step = interviewMigrations[7];
+
+  it('gains intake: null and nothing else', () => {
+    const after = step(v7);
+    expect(after.state.intake).toBeNull();
+    const { intake: _i, ...rest } = after.state;
+    expect(rest).toEqual(v7.state);
+    expect(after.history).toEqual(v7.history);
+  });
+
+  it('makes the file what version 8 writes for an interview from before the intake', () => {
+    expect(step(v7).state).toEqual(read('think-twice-adult.v8.format1.json').state);
+  });
+
+  it('opens with no intake question, and the person is still addressed as before', () => {
+    const out = upgradeSession(v7, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    const state = importState(JSON.stringify(out.session));
+    expect(interview.intakeQuestion(state)).toBeNull();
+    expect(interview.addressOf(state)).toBe('neutral');
+  });
+
+  it('keeps an intake a file already has', () => {
+    const intake = { step: 2, answers: { name: { value: 'א', text: 'א' } }, done: false };
+    expect(step({ ...v7, state: { ...v7.state, intake } }).state.intake).toEqual(intake);
+  });
+});
