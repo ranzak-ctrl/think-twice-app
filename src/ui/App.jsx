@@ -5,7 +5,7 @@ import { reportFailure } from '../adapters/errorReport.js';
 import GuidePanel from './GuidePanel.jsx';
 import StageRail from './StageRail.jsx';
 import StoryMap from './StoryMap.jsx';
-import { serializeMap, rasterize } from './mapExport.js';
+import { serializeMap, rasterize, withTextOf } from './mapExport.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import EndScreen from './EndScreen.jsx';
 import { Logo, Download, Upload, Gauge, MapSketch, Exit } from './icons.jsx';
@@ -500,7 +500,7 @@ export default function App({ onUnauthorized }) {
     const shared = interview.withoutPrivate(state);
     const unnamed = (value) => interview.withoutPrivateWords(value, state);
     const said = (m) => (m.role !== 'user' ? unnamed(m) : m.private ? { ...m, content: WITHHELD } : m);
-    const drawing = unnamed(mapSvg);
+    const drawing = withTextOf(mapSvg, unnamed);
     const payload = buildSessionExport({
       pack: interview.pack,
       appVersion: APP_VERSION,

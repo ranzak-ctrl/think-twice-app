@@ -110,7 +110,8 @@ describe('the readable export withholds the name (Ran, 16.12.2026)', () => {
     expect(app).toContain('revisions: revisions.map((r) => ({ ...unnamed(r), discarded: (r.discarded ?? []).map(said) })),');
     expect(app).toContain('failedReplies: unnamed(failedReplies),');
     // One drawing for both files: the SVG in the JSON and the PNG beside it.
-    expect(app).toContain('const drawing = unnamed(mapSvg);');
+    // Its words only: never a tag, an attribute or a style (router-guard, 16.12.2026).
+    expect(app).toContain('const drawing = withTextOf(mapSvg, unnamed);');
     expect(app).toContain('mapSvg: drawing,');
     expect(app).toContain('const png = await rasterize(drawing);');
     expect(app).not.toContain('rasterize(mapSvg)');

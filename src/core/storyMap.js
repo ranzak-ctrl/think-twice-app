@@ -84,7 +84,7 @@
 // than because it is good.
 
 import { buildCast, SELF_ADDRESS } from './story.js';
-import { intakeBackground, selfLabelFor, selfNames, isPrivateName, isPersonEntry } from './intake.js';
+import { intakeBackground, selfLabelFor, selfNames, isPrivateName, isPersonEntry, drawnAsPerson } from './intake.js';
 import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
@@ -287,26 +287,30 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // A model that entered the person in the cast by the name from the intake
   // entered the person (Ran, 16.12.2026: the name is kept in the person's file,
   // and the drawing names the person by the form of address). The state keeps
-  // what the model wrote; the drawing decides. The person is drawn once, under
-  // the first of their entries; every other character keeps its own cube, as
-  // buildCast left it (router-guard, 16.12.2026).
+  // what the model wrote; the drawing decides (router-guard, 16.12.2026, two
+  // reviews):
+  //   · who is the person: the person's id, a label that reads as the person, or
+  //     the name — on an entry the model did not mark unclear (an unclear "דנה" is
+  //     a namesake the interview has not settled);
+  //   · who is NAMED as the person: the same, but an entry under the person's id
+  //     with a label of its own keeps it (the parents' "את/ה");
+  //   · the person is drawn once, under 'self' when there is such an entry, and
+  //     every reference to any of the person's ids — a caption, an arrow — goes
+  //     to that one cube. Every other character keeps its own cube.
   const names = selfNames(state, pack);
-  const personIds = new Set(
-    Object.entries(state?.actorMap ?? {}).filter(([id, a]) => isPersonEntry(id, a, names)).map(([id]) => id),
-  );
+  const entries = Object.entries(state?.actorMap ?? {});
+  const personIds = new Set(entries.filter(([id, a]) => isPersonEntry(id, a, names)).map(([id]) => id));
+  const namedIds = new Set(entries.filter(([id, a]) => drawnAsPerson(id, a, names)).map(([id]) => id));
   // The person, under any id: 'self' and its aliases, the name, or an entry of the
   // cast that is the person under an id of its own.
   const isPersonRef = (id) => isSelf(id) || isPrivateName(id, names) || personIds.has(id);
-  let personDrawn = false;
-  const cast = buildCast(state?.actorMap)
-    .map((a) => (personIds.has(a.id) || a.label === SELF_ADDRESS ? { ...a, label: SELF, person: true } : { ...a, label: shorten(a.label) }))
-    .filter((a) => {
-      if (!a.person) return true;
-      if (personDrawn) return false;
-      personDrawn = true;
-      return true;
-    })
-    .map(({ person: _person, ...a }) => a);
+  const built = buildCast(state?.actorMap).map((a) => ({
+    ...a,
+    person: personIds.has(a.id) || a.label === SELF_ADDRESS,
+    label: namedIds.has(a.id) || a.label === SELF_ADDRESS ? SELF : shorten(a.label),
+  }));
+  const drawnPerson = built.find((a) => a.person && isSelf(a.id)) ?? built.find((a) => a.person) ?? null;
+  const cast = built.filter((a) => !a.person || a === drawnPerson).map(({ person: _person, ...a }) => a);
 
   // ── WHO DID WHAT, AND TO WHOM ──
   // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
@@ -317,10 +321,10 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // with what a confirmed edge happens to touch. A character the registrar named
   // on a beat but never registered keeps its id as its name: a Latin id in the
   // drawing is a thing to clear up, not a thing to hide (eventView.js does the same).
-  const isCastSelf = (a) => isSelf(a.id) || a.label === SELF;
   const member = (id) => {
     if (typeof id !== 'string' || !id.trim()) return null;
-    return (isPersonRef(id) ? cast.find(isCastSelf) : cast.find((a) => a.id === id)) ?? null;
+    if (isPersonRef(id)) return drawnPerson ? cast.find((a) => a.id === drawnPerson.id) ?? null : null;
+    return cast.find((a) => a.id === id) ?? null;
   };
   const nameFor = (id) => {
     if (typeof id !== 'string' || !id.trim()) return '';
@@ -452,7 +456,10 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // dropping the unsourced ones would leave a row of disconnected boxes until the
   // model starts reporting edges, but they are told apart: his arrows are drawn
   // firmly, ours tentatively.
-  const edges = Object.values(state?.edges ?? {});
+  // An arrow to or from any of the person's ids is drawn to the one cube.
+  const onePerson = (ref) =>
+    drawnPerson && typeof ref === 'string' && ref.startsWith('actor:') && isPersonRef(ref.slice(6)) ? `actor:${drawnPerson.id}` : ref;
+  const edges = Object.values(state?.edges ?? {}).map((e) => ({ ...e, from: onePerson(e.from), to: onePerson(e.to) }));
   const links = [];
   const drawnAsLink = new Set();
   for (let i = 0; i < stations.length - 1; i++) {

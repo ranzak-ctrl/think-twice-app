@@ -49,3 +49,19 @@ describe('picture size', () => {
     }
   });
 });
+
+// The testers' export withholds the person's name from the drawing (Ran,
+// 16.12.2026) — from its words only. A name that is also a tag, a class or a
+// style word ("Line", "Fill") must leave the markup whole, or the PNG made from
+// it comes out empty (router-guard, 16.12.2026).
+describe('withTextOf — the drawing\'s words, never its markup', () => {
+  it('changes text nodes, and nothing in a tag, an attribute or a <style>', async () => {
+    const { withTextOf } = await import('../../src/ui/mapExport.js');
+    const svg = '<svg xmlns="x"><style>.Line{fill:red}</style><g class="Line" style="fill: Line"><text x="1">Line → דנה</text></g></svg>';
+    expect(withTextOf(svg, (t) => t.replace(/Line|דנה/g, '—'))).toBe(
+      '<svg xmlns="x"><style>.Line{fill:red}</style><g class="Line" style="fill: Line"><text x="1">— → —</text></g></svg>',
+    );
+    expect(withTextOf(null, () => 'x')).toBeNull();
+    expect(withTextOf('', () => 'x')).toBe('');
+  });
+});

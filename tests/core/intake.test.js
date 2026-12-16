@@ -407,7 +407,7 @@ describe('the name stays out of what the models wrote (16.12.2026)', () => {
     expect(await words('Dana.')).toEqual(['dana']);
     // Not a filler, not a number (router-guard finding 8).
     expect(await words('היי, אני דנה')).toEqual(['היי, אני דנה', 'דנה']);
-    expect(await words('דנה, 34')).toEqual(['דנה, 34', 'דנה']);
+    expect(await words('דנה, 34')).toEqual(['דנה, 34', 'דנה 34', 'דנה']);
     expect(await words('לא משנה')).toEqual(['לא משנה']);
     // Any script (finding 7).
     expect(await words('Наташа')).toEqual(['наташа']);
@@ -535,6 +535,114 @@ describe('the name stays out of what the models wrote (16.12.2026)', () => {
     expect(nextState.actorMap['דנה']).toMatchObject({ label: 'דנה' });
     expect(buildMap(nextState, priv).cast.map((a) => a.label)).toEqual(['את']);
     expect(JSON.stringify(e.withoutPrivate(nextState))).not.toContain('דנה');
+  });
+
+  // The second review of the same day (router-guard, 16.12.2026).
+  it('the name an answer holds: after its opening, every word — "לי", "שלום" are names too (second review, M1)', async () => {
+    const { privateWords, selfNames } = await import('../../src/core/intake.js');
+    const both = async (name) => {
+      const { state } = await withName(name);
+      return { wide: privateWords(state, priv), narrow: selfNames(state, priv) };
+    };
+    expect(await both('היי, קוראים לי דנה')).toEqual({ wide: ['היי, קוראים לי דנה', 'דנה'], narrow: ['היי, קוראים לי דנה', 'דנה'] });
+    expect(await both('קוראים לי דנה כהן')).toEqual({
+      wide: ['קוראים לי דנה כהן', 'דנה כהן', 'דנה', 'כהן'],
+      narrow: ['קוראים לי דנה כהן', 'דנה כהן', 'דנה'],
+    });
+    expect((await both('קוראים לי לי')).wide).toEqual(['קוראים לי לי', 'לי']);
+    expect((await both('שמי שלום')).wide).toEqual(['שמי שלום', 'שלום']);
+    // A greeting opens the answer only when the answer marks it; "שלום לוי" is Shalom.
+    expect(await both('שלום לוי')).toEqual({ wide: ['שלום לוי', 'שלום', 'לוי'], narrow: ['שלום לוי', 'שלום'] });
+    expect((await both('שלום, אני דנה')).narrow).toEqual(['שלום, אני דנה', 'דנה']);
+    // A refusal is not a name, nor a lone function word, nor a number (L2).
+    expect((await both('לא משנה')).wide).toEqual(['לא משנה']);
+    expect((await both('לא')).wide).toEqual([]);
+    expect((await both('12')).wide).toEqual([]);
+    // Vowel points and a hyphen do not hide a name (N2).
+    expect((await both('דָּנָה')).wide).toEqual(['דנה']);
+    expect((await both('Jean-Pierre')).wide).toEqual(['jean-pierre', 'jean', 'pierre']);
+
+    // And the drawing: "קוראים לי דנה", a cast label "דנה" — the person.
+    const { state } = await withName('היי, קוראים לי דנה');
+    const map = buildMap(covered({ ...state, actorMap: { 'דנה': actor('דנה'), bro: actor('האח') } }), priv);
+    expect(map.cast.map((a) => a.label)).toEqual(['את', 'האח']);
+  });
+
+  it('an unclear namesake is not the person; a bracket note takes the person only when it says the person (M2)', async () => {
+    const { mergeBeats } = await import('../../src/core/eventRecord.js');
+    const { state } = await withName('דנה');
+    const map = buildMap(
+      covered({
+        ...state,
+        actorMap: {
+          self: actor('אני'),
+          gisa: actor('דנה (הגיסה)', { clear: false }),
+          'דנה': actor('דנה', { clear: false }),
+          bro: actor('האח'),
+        },
+        eventRecord: mergeBeats(state.eventRecord, [
+          { id: 'g', slot: 'stage1.event', actor: 'gisa', toward: 'bro', text: 'צעקה עליו', label: 'צעקה עליו' },
+        ], priv),
+      }),
+      priv,
+    );
+    expect(map.cast.map((a) => a.id)).toEqual(['self', 'gisa', 'דנה', 'bro']);
+    expect(map.cast.find((a) => a.id === 'self').label).toBe('את');
+    expect(map.cast.find((a) => a.id === 'gisa').label).not.toBe('את');
+    expect(map.stations.find((n) => n.id === 'beat:g').who).not.toContain('את');
+    // "(המספרת)" says the person; "(הגיסה)" does not.
+    const { isPrivateName } = await import('../../src/core/intake.js');
+    expect(isPrivateName('דנה (המספרת)', ['דנה'])).toBe(true);
+    expect(isPrivateName('דנה (הגיסה)', ['דנה'])).toBe(false);
+  });
+
+  it('the person under their own id keeps a label of its own — the parents\' "את/ה" (M3)', () => {
+    const plain = (actorMap) => buildMap(covered({ ...createState(withIntake), intake: null, actorMap }), withIntake);
+    expect(plain({ self: actor('את/ה'), yoav: actor('יואב') }).cast.map((a) => a.label)).toEqual(['את/ה', 'יואב']);
+    expect(plain({ self: actor('את'), yoav: actor('יואב') }).cast.map((a) => a.label)).toEqual(['את', 'יואב']);
+    // A label that reads as the person is still drawn in the form of address ("אתה" with no intake).
+    expect(plain({ self: actor('אני') }).cast.map((a) => a.label)).toEqual(['אתה']);
+  });
+
+  it('the person is drawn under "self", and every arrow to any of the person\'s ids reaches that cube (L1)', async () => {
+    const { mergeBeats } = await import('../../src/core/eventRecord.js');
+    const { state } = await withName('דנה');
+    const map = buildMap(
+      covered({
+        ...state,
+        actorMap: { 'דנה': actor('דנה'), self: actor('אני'), bro: actor('האח') },
+        eventRecord: mergeBeats(state.eventRecord, [
+          { id: 'yell', slot: 'stage1.event', actor: 'self', toward: 'bro', text: 'צעקתי', label: 'צעקתי' },
+        ], priv),
+        edges: {
+          e1: { id: 'e1', from: 'actor:דנה', to: 'beat:yell', kind: 'agent', confirmed: true },
+        },
+      }),
+      priv,
+    );
+    expect(map.cast.map((a) => a.id)).toEqual(['self', 'bro']);
+    expect(map.arcs).toContainEqual({ from: 'actor:self', to: 'beat:yell', kind: 'agent' });
+    expect(map.agents.find((a) => a.id === 'self').anchors).toContain('beat:yell');
+  });
+
+  it('the export: generic person ids stay; keys never overwrite one another; the record\'s vocabulary stays (L2, N1, N3)', async () => {
+    const { exportWords, withoutPrivateWords } = await import('../../src/core/intake.js');
+    const { state } = await withName('דנה');
+    const words = exportWords({ ...state, actorMap: { p1: actor('אני'), narrator: actor('דנה'), 'עצמי': actor('דנה'), dana: actor('דנה') } }, priv);
+    expect(words).toContain('dana');
+    expect(words).not.toContain('p1');
+    expect(words).not.toContain('narrator');
+    expect(words).not.toContain('עצמי');
+    // A renamed key never lands on an original one.
+    expect(withoutPrivateWords({ 'דנה': 1, '—': 2 }, ['דנה'])).toEqual({ '—2': 1, '—': 2 });
+    // A key a model wrote is a key, not the object's prototype.
+    const proto = withoutPrivateWords(JSON.parse('{"__proto__": {"x": "דנה"}}'), ['דנה']);
+    expect(Object.keys(proto)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(proto)).toBe(Object.prototype);
+    // "said" is a kind of question, whoever is called Said.
+    expect(withoutPrivateWords({ about: 'said', question: 'Said said it' }, ['said'])).toEqual({ about: 'said', question: '— — it' });
+    // Vowel points after a prefix, and a maqaf for a hyphen.
+    expect(withoutPrivateWords('וּדָנָה ובת־אל', ['דנה', 'בת-אל'])).toBe('וּ— ו—');
   });
 
   it('a private question says so, for the transcript a safety stop writes (finding 12)', async () => {

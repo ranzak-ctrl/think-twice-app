@@ -100,6 +100,22 @@ export function serializeMap(svg, read = (el) => window.getComputedStyle(el)) {
 }
 
 /**
+ * The drawing's markup with a change to its words only — never to a tag, an
+ * attribute or a style. The testers' export withholds the person's name from the
+ * drawing (Ran, 16.12.2026), and a name that happens to be "Line" or "Fill" must
+ * not touch the markup, or the PNG made from it comes out empty (router-guard,
+ * 16.12.2026). The serializer escapes "<" inside text, so every text node is a
+ * run between ">" and "<"; a <style> element's text is left alone.
+ */
+export function withTextOf(markup, change) {
+  if (typeof markup !== 'string' || !markup) return markup;
+  return markup
+    .split(/(<style[\s\S]*?<\/style>)/)
+    .map((part) => (part.startsWith('<style') ? part : part.replace(/>([^<]+)</g, (_, text) => `>${change(text)}<`)))
+    .join('');
+}
+
+/**
  * Turn standalone SVG markup into a PNG data URI.
  *
  * Drawn through a blob URL rather than a base64 data URI because the map is in
