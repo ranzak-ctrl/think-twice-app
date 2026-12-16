@@ -477,9 +477,6 @@ button {
 }
 
 /* ------------- the map itself: one drawing, redrawn whole every turn -------- */
-/* Ink weights, not UI colours. Everything here is one pen on paper — the only
-   distinctions are line weight and whether a stroke is broken, because a sketch
-   that starts using colour to mean things stops being a sketch. */
 .mp {
   display: block;
   width: 100%;
@@ -487,211 +484,9 @@ button {
   overflow: visible;
 }
 
-.mp path,
-.mp circle {
-  fill: none;
-  stroke: var(--ink-line);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* The route. Dashed because it is a path travelled, not a border. */
-.mp-route {
-  stroke-dasharray: 5 6;
-  stroke-width: 1.6;
-  opacity: 0.85;
-}
-
-.mp-head {
-  stroke-width: 1.6;
-  opacity: 0.85;
-}
-
-/* An arrow the person actually stated (a confirmed edge) against one the fixed
-   station order assumed. Ran, 5.9.2026: the edges are his. Until every arrow has
-   him behind it, the drawing should not pretend they all do — so his are solid and
-   firm, and ours stay broken and light. */
-.mp-route.is-sourced {
-  stroke-dasharray: none;
-  stroke-width: 1.8;
-  opacity: 1;
-}
-
-.mp-head.is-sourced {
-  stroke-width: 1.9;
-  opacity: 1;
-}
-
-/* rough.js emits a cube's fill as its own path; the outline paths carry no fill. */
-.mp-cube-fill {
-  fill: var(--surface);
-  stroke: none;
-}
-
-.mp-cube {
-  fill: none;
-  stroke: var(--text-muted);
-  stroke-width: 1.6;
-}
-
-/* Material the interview has not settled yet — most often something that belongs
-   to a later stage and surfaced early. Ran, 5.9.2026: it is not ignored, it is
-   drawn; it just must not look as certain as what has been worked through. Broken
-   line and lighter ink, the same vocabulary the open fork uses. */
-.mp-cube.is-provisional {
-  stroke-dasharray: 5 4;
-  stroke: var(--text-faint);
-  stroke-width: 1.4;
-}
-
-.mp-label.is-provisional {
-  fill: var(--text-muted);
-  font-weight: 500;
-}
-
-/* What was actually DONE carries the heaviest line on the map — the one place a
-   weight difference is allowed to mean something. */
-.mp-cube.is-strong {
-  stroke: var(--ink);
-  stroke-width: 2.1;
-}
-
-/* A container. Drawn behind everything it holds, in a lighter hand than the beats
-   themselves — it is the ground the story stands on, not a step in it. A community
-   is dashed (a boundary you can be inside or outside of); a process is solid (it
-   either contains the beat or it does not). */
-.mp-group-line {
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-width: 1.2;
-  opacity: 0.6;
-}
-
-.mp-group.is-community .mp-group-line {
-  stroke-dasharray: 7 5;
-}
-
-/* A perspective: what someone could see from where they stood. Ran, 5.9.2026 —
-   two boxes, never one. A single box around HIM with everything else outside can
-   be read as "look how narrow your world is"; his beside the other's cannot, and
-   that symmetry is what made the idea safe enough to build.
-
-   Stage 5 is יציאה מעצמי, and its move is crossing a line rather than adding a
-   fact. Until now the map drew the other side as more boxes in the chain, so the
-   line the whole stage turns on was the one thing not on the paper. */
-.mp-group.is-perspective .mp-group-line {
-  stroke-dasharray: 2 4;
-  opacity: 0.75;
-}
-
-/* His own vantage point carries the accent — it is the one he is standing in. */
-.mp-group.is-mine .mp-group-line {
-  stroke: var(--accent-line);
-}
-
-.mp-group.is-theirs .mp-group-line {
-  stroke: var(--text-muted);
-  stroke-dasharray: 6 4;
-}
-
-.mp-group.is-mine .mp-group-label {
-  fill: var(--accent-deep);
-}
-
-.mp-group-label {
-  font-size: 10px;
-  fill: var(--text-faint);
-  /* RTL text: `start` is the right edge, which sits just inside the box's. */
-  text-anchor: start;
-}
-
-/* Who did it. Solid — he said so — and lighter than the spine, because the map's
-   subject is what happened, not who is standing next to it. */
-.mp-agent {
-  stroke-width: 1.2;
-  opacity: 0.55;
-}
-
-/* An arc: a relation he stated between beats that are not next to each other.
-   Solid like every other arrow of his, and thinner than the chain so the route
-   still reads as the spine of the story. */
-.mp-arc {
-  stroke-width: 1.1;
-  opacity: 0.55;
-}
-
-/* Resemblance, not sequence — "that felt like this". Broken, so the eye does not
-   read it as one thing leading to another. */
-.mp-rel.is-echo .mp-arc {
-  stroke-dasharray: 2 5;
-  opacity: 0.6;
-}
-
-/* ── The backdrop ──
-   What has been true for a while, over the minute the story is about. Ran,
-   5.9.2026: "there is the order of events of the incident I am describing, and
-   there is a description of something more ongoing in the relationship with my
-   wife." Both were being drawn on one spine, so the map asserted that the standing
-   state was the next thing that happened.
-
-   It is a held region rather than more stations: no route runs through it, because
-   nothing in it is before or after anything else in it. Faint and wide, across the
-   top, so it reads as the condition everything below happened inside. */
-.mp-ground-line {
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-width: 1.1;
-  stroke-dasharray: 1 5;
-  opacity: 0.55;
-}
-
-/* The three columns are named once, faintly — דמויות · פעולות · משמעות (Ran,
-   5.9.2026). Three unlabelled stacks are a puzzle, and the words cost one line of
-   the lightest ink on the sheet. */
-.mp-col-label {
-  font-size: 10px;
-  fill: var(--text-faint);
-  text-anchor: middle;
-  letter-spacing: 0.04em;
-}
-
-.mp-ground-label {
-  font-size: 10px;
-  fill: var(--text-faint);
-  text-anchor: start; /* the right edge, inside the band's */
-}
-
-/* A standing state carries a lighter outline than a beat on the route. It is no
-   less certain — the certainty rule still governs that — it simply is not an
-   event, and the difference has to be visible without a legend. */
-.mp-station.is-standing .mp-cube {
-  stroke: var(--text-faint);
-  stroke-width: 1.3;
-}
-
-.mp-deco {
-  stroke-width: 1.3;
-  opacity: 0.5;
-}
-
-.mp-deco-fill {
-  fill: var(--ink-line);
-  stroke: none;
-  opacity: 0.6;
-}
-
-/* A branch of an unresolved fork — broken line, because it was never taken. */
-.mp-branch {
-  stroke-dasharray: 3 4;
-  stroke-width: 1.3;
-  opacity: 0.65;
-}
-
-/* The defaults for every word in the drawing, at no specificity (`:where`), so the
-   rules for each kind of word above and below win. As `.mp text` this rule
-   outranked them all, and since 9.2026 every name, column name and who-line was
-   drawn in full ink and centred, whatever its own rule said (found 16.12.2026). */
+/* The time spine (Ran, 16.12.2026; StoryMap.jsx, spineLayout.js). One axis, the
+   events on it in the order they happened, who above each, what was felt and
+   thought below. Colour means kind here, as in the sketches Ran approved. */
 :where(.mp) text {
   fill: var(--text);
   font-family: var(--font);
@@ -699,30 +494,97 @@ button {
   direction: rtl;
 }
 
-.mp-label {
-  font-size: 11.5px;
-  font-weight: 600;
+.sp {
+  --sp-ink: #2f2e29;
+  --sp-paper: #f5f3ef;
+  --sp-hub-text: #ffffff;
+  --sp-who: #3e6e8e;
+  --sp-who-bg: #eaf2f7;
+  --sp-who-text: #1e3c50;
+  --sp-feeling: #7d4e93;
+  --sp-feeling-bg: #f4ecf8;
+  --sp-feeling-text: #4a2559;
+  --sp-thought: #2f7d6d;
+  --sp-thought-bg: #e7f4f1;
+  --sp-thought-text: #174a40;
+  --sp-ground: #9a958b;
+  --sp-ground-bg: #eceae4;
+  --sp-ground-text: #4a4740;
+  --sp-num: #c0601a;
+  background: var(--sp-paper);
+  border-radius: 14px;
+  aspect-ratio: 1 / 1;
 }
 
-.mp-name {
-  font-size: 10.5px;
-  fill: var(--text-muted);
-}
+/* The periods, behind everything. */
+.sp-band rect { stroke: none; }
+.sp-band.is-before rect { fill: rgba(124, 119, 109, 0.08); }
+.sp-band.is-during rect { fill: rgba(192, 96, 26, 0.07); }
+.sp-band.is-after rect { fill: rgba(62, 110, 142, 0.08); }
+.sp-band-label { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+.sp-band.is-before .sp-band-label { fill: #7c776d; }
+.sp-band.is-during .sp-band-label { fill: #a5531a; }
+.sp-band.is-after .sp-band-label { fill: #3e6e8e; }
 
-/* Who did it, and to whom — over a cube, in the cast's hand (StoryMap.jsx, Node;
-   Ran, 8.12.2026). */
-.mp-who {
-  font-size: 9.5px;
-  fill: var(--text-muted);
-}
+/* The axis: the one thing that says "time". */
+.sp-axis line { stroke: var(--sp-ink); stroke-width: 5; stroke-linecap: round; }
+.sp-axis-head { fill: var(--sp-ink); stroke: none; }
+.sp-carry { fill: none; stroke: var(--sp-ink); stroke-width: 3; stroke-dasharray: 2 7; stroke-linecap: round; }
+.sp-end { font-size: 12px; font-weight: 800; fill: var(--sp-ink); }
 
-.mp-branch-label {
-  font-size: 10px;
-  fill: var(--text-muted);
-}
+/* An event. Dashed while the order is not settled; a fork is a dashed "?". */
+.sp-hub-ring { fill: var(--sp-paper); stroke: var(--sp-ink); stroke-width: 2; }
+.sp-hub-disc { fill: var(--sp-ink); stroke: none; }
+.sp-hub-label { fill: var(--sp-hub-text); font-weight: 700; }
+.sp-hub-num { fill: var(--sp-hub-text); font-size: 13px; font-weight: 800; }
+.sp-hub-under { fill: var(--text); font-weight: 700; }
+.sp-hub.is-provisional .sp-hub-disc { fill: var(--sp-paper); stroke: var(--sp-ink); stroke-width: 2.5; stroke-dasharray: 6 4; }
+.sp-hub.is-provisional .sp-hub-ring { stroke: none; }
+.sp-hub.is-provisional .sp-hub-label,
+.sp-hub.is-provisional .sp-hub-num { fill: var(--sp-ink); }
+.sp-hub.is-dot .sp-hub-disc { stroke: var(--sp-paper); stroke-width: 3; }
+.sp-hub.is-dot.is-provisional .sp-hub-disc { stroke: var(--sp-ink); stroke-width: 2; }
+.sp-num { fill: var(--sp-num); stroke: var(--sp-paper); stroke-width: 2; }
+.sp-num-text { fill: #ffffff; font-weight: 800; }
 
-/* A tester's note that the drawing is behind the conversation (guide mode only;
-   StoryMap.jsx). The person never sees it. */
+/* What hangs on an event: a line, then a chip. */
+.sp-tie { stroke: #a39e94; stroke-width: 1.5; }
+.sp-tie.is-feeling { stroke: var(--sp-feeling); stroke-dasharray: 4 3; }
+.sp-tie.is-thought { stroke: var(--sp-thought); stroke-dasharray: 4 3; }
+.sp-tie.is-option { stroke: var(--sp-ink); stroke-dasharray: 2 4; }
+.sp-chip-box { stroke-width: 1.5; }
+.sp-chip-text { font-weight: 600; }
+.sp-chip.is-who .sp-chip-box,
+.sp-chip.is-person .sp-chip-box { fill: var(--sp-who-bg); stroke: var(--sp-who); }
+.sp-chip.is-who .sp-chip-dot,
+.sp-chip.is-person .sp-chip-dot { fill: var(--sp-who); }
+.sp-chip.is-who .sp-chip-text,
+.sp-chip.is-person .sp-chip-text { fill: var(--sp-who-text); }
+.sp-chip.is-feeling .sp-chip-box { fill: var(--sp-feeling-bg); stroke: var(--sp-feeling); }
+.sp-chip.is-feeling .sp-chip-dot { fill: var(--sp-feeling); }
+.sp-chip.is-feeling .sp-chip-text { fill: var(--sp-feeling-text); }
+.sp-chip.is-thought .sp-chip-box { fill: var(--sp-thought-bg); stroke: var(--sp-thought); }
+.sp-chip.is-thought .sp-chip-dot { fill: var(--sp-thought); }
+.sp-chip.is-thought .sp-chip-text { fill: var(--sp-thought-text); }
+.sp-chip.is-ground .sp-chip-box { fill: var(--sp-ground-bg); stroke: var(--sp-ground); stroke-dasharray: 4 3; }
+.sp-chip.is-ground .sp-chip-dot { fill: var(--sp-ground); }
+.sp-chip.is-ground .sp-chip-text { fill: var(--sp-ground-text); }
+.sp-chip.is-option .sp-chip-box { fill: #ffffff; stroke: var(--sp-ink); stroke-dasharray: 4 3; }
+.sp-chip.is-option .sp-chip-dot { fill: var(--sp-ink); }
+.sp-chip.is-more .sp-chip-box { fill: #ffffff; stroke: #b8b3a9; stroke-dasharray: 3 3; }
+.sp-chip.is-more .sp-chip-text { fill: #6b675f; }
+.sp-ground-label { font-size: 11px; font-weight: 800; fill: var(--sp-ground-text); text-anchor: start; }
+
+.sp-caption { font-size: 12px; fill: var(--text-muted); }
+
+/* The key, in the drawing's own colours. */
+.sp-legend text { font-size: 11px; fill: var(--text-muted); text-anchor: start; }
+.sp-legend .is-hub circle { fill: var(--sp-ink); }
+.sp-legend .is-who circle { fill: var(--sp-who); }
+.sp-legend .is-feeling circle { fill: var(--sp-feeling); }
+.sp-legend .is-thought circle { fill: var(--sp-thought); }
+.sp-legend .is-ground circle { fill: var(--sp-ground); }
+
 .story-stale {
   margin: 0 0 12px;
   padding: 6px 10px;

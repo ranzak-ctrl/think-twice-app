@@ -539,7 +539,9 @@ export function buildMap(state, pack = DEFAULT_PACK) {
     for (const n of [...stations, ...ground]) {
       if (member(n.actor) === a || member(n.toward) === a) anchors.add(n.id);
     }
-    return { ...a, anchors: [...anchors] };
+    // `person`: the one telling the story. The time spine draws the others around
+    // each moment; the person is in the who-line ("אתה → הבת") and nowhere else.
+    return { ...a, anchors: [...anchors], person: a === drawnPerson };
   });
 
   // Containers, resolved to the things they actually hold on this map. A group
