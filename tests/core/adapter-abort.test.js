@@ -83,3 +83,36 @@ describe('the check for a continued answer', () => {
     expect(JSON.parse(out.raw)).toEqual({ continuation: false });
   });
 });
+
+// router-guard, 16.12.2026: a turn the shell called off while its reply was being
+// repaired — sent back for the same words — is called off, not kept: the signal
+// is read before the kept reply is returned. Nothing held this order before.
+describe('a call called off during a repair', () => {
+  beforeEach(() => vi.stubEnv('VITE_USE_MOCK', 'false'));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('comes back called off, not as the kept reply', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const controller = new AbortController();
+    const asked = 'מה קרה מיד אחרי שחזרת לשולחן?';
+    const same = JSON.stringify({ message: `אני שומע. ${asked}`, evaluation: { slots: {} } });
+    let n = 0;
+    const fetchImpl = vi.fn((url, init) => {
+      n += 1;
+      if (n === 1) return Promise.resolve(reply(same));
+      // The repair: the shell calls the turn off while it is on the way.
+      return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })));
+        setTimeout(() => controller.abort(), 0);
+      });
+    });
+    const out = await complete({ ...ARGS, signal: controller.signal, fetchImpl, notSameAs: asked });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(out).toMatchObject({ ok: false, aborted: true });
+    expect(out.failure?.kind).not.toBe('same_question');
+    expect(errors).not.toHaveBeenCalled();
+  });
+});

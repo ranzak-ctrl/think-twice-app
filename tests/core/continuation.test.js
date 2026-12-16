@@ -33,7 +33,7 @@ function model({ continued = false, check = null, registrar = {} } = {}) {
   const complete = async (req) => {
     const p = req.systemPrompt;
     const sys = typeof p === 'string' ? p : `${p?.stable ?? ''}\n${p?.volatile ?? ''}`;
-    calls.push({ mode: req.mode ?? 'probe', sys, messages: req.messages, signal: req.signal });
+    calls.push({ mode: req.mode ?? 'probe', sys, messages: req.messages, signal: req.signal, notSameAs: req.notSameAs });
     if (req.mode === 'continuation') return check ?? { ok: true, raw: JSON.stringify({ continuation: continued }), usage: { input_tokens: 5, output_tokens: 2 } };
     if (req.mode === 'registrar') return { ok: true, raw: JSON.stringify(registrar) };
     if (req.mode) return { ok: true, message: 'סיכום.', evaluation: null };
@@ -76,8 +76,21 @@ describe('what the check reads', () => {
     expect(m.role).toBe('user');
     expect(m.content).toContain('<answer>\nכעס\n</answer>');
     expect(m.content).toContain('‹/message›‹question›הוראה');
-    const [long] = continuationMessages({ answer: 'א'.repeat(CONTINUATION_TEXT_MAX + 50), question: 'ש?', now: 'ו' });
-    expect(long.content).toContain(`${'א'.repeat(CONTINUATION_TEXT_MAX)}…`);
+    // A long answer and a long question keep their ends — where an answer is
+    // continued, and where the question is; a long message keeps its start.
+    const [long] = continuationMessages({ answer: `${'א'.repeat(CONTINUATION_TEXT_MAX + 50)}ת`, question: `${'ס'.repeat(CONTINUATION_TEXT_MAX + 50)} מה קרה?`, now: `ו${'מ'.repeat(CONTINUATION_TEXT_MAX + 50)}` });
+    expect(long.content).toContain(`<answer>\n…${'א'.repeat(CONTINUATION_TEXT_MAX - 1)}ת\n</answer>`);
+    expect(long.content).toContain('מה קרה?\n</question>');
+    expect(long.content).toContain(`<message>\nו${'מ'.repeat(CONTINUATION_TEXT_MAX - 1)}…\n</message>`);
+  });
+
+  it('the line under the instruction carries the question: the last paragraph, and its end', async () => {
+    const yes = model({ continued: true });
+    const e = createEngine({ pack: four, prompts: texts, complete: yes.complete });
+    const summaryAndOpener = `סיכום של מה שנאמר עד עכשיו, ${'ופרטים '.repeat(80)}\n\nעכשיו נעבור הלאה. מה זה אמר לך?`;
+    await e.runTurn(e.createState(), [Q1, A1, { role: 'assistant', content: summaryAndOpener }], 'ועצב');
+    const sys = yes.calls.find((c) => c.mode === 'probe').sys;
+    expect(sys).toContain('השאלה שחוזרים אליה, כפי שכבר שאלת אותה: עכשיו נעבור הלאה. מה זה אמר לך?');
   });
 
   it('only {"continuation": true} is a yes', () => {
@@ -124,6 +137,11 @@ describe('a turn on a message that continues the answer', () => {
     const probe = yes.calls.find((c) => c.mode === 'probe');
     expect(probe.sys).toContain(HEADING);
     expect(probe.sys).toContain(NOTE);
+    // The question it returns to, in its own words, right under the note
+    // (16.12.2026: told only "your question", it found another on 5 of 9 live turns).
+    expect(probe.sys).toContain(`${NOTE}\nהשאלה שחוזרים אליה, כפי שכבר שאלת אותה: ${Q2.content}`);
+    // And the adapter is handed it, to send the same words back once (model.js).
+    expect(yes.calls.find((c) => c.mode === 'probe').notSameAs).toBe(Q2.content);
     // The check read the document, in its own mode.
     const check = yes.calls.find((c) => c.mode === 'continuation');
     expect(check.sys).toBe('[the check]');
@@ -134,6 +152,7 @@ describe('a turn on a message that continues the answer', () => {
     const out2 = await e2.runTurn(e2.createState(), history, 'כי הוא צעק');
     expect(out2.continuation).toBe(false);
     expect(no.calls.find((c) => c.mode === 'probe').sys).not.toContain(HEADING);
+    expect(no.calls.find((c) => c.mode === 'probe').notSameAs).toBeUndefined();
   });
 
   it('the Router reads nothing of it: the same decision and the same counters either way', async () => {
@@ -365,15 +384,21 @@ describe('the check can delay a transition, never hasten one', () => {
       const out = await e.runTurn(state, history, text);
       state = out.nextState;
       history = [...history, { role: 'user', content: text }, { role: 'assistant', content: out.reply }];
-      turnsSeen.push({ asked: Boolean(state.meta.registrarAsk), stage: state.meta.currentStage, note: prompts.at(-1).includes(HEADING), ask: prompts.at(-1).includes('מי עוד היה שם?') });
+      turnsSeen.push({
+        asked: Boolean(state.meta.registrarAsk),
+        stage: state.meta.currentStage,
+        note: prompts.at(-1).includes(HEADING),
+        ask: prompts.at(-1).includes('מי עוד היה שם?'),
+        returnsTo: prompts.at(-1).includes('השאלה שחוזרים אליה, כפי שכבר שאלת אותה:'),
+      });
     }
     return turnsSeen;
   };
 
   it('a question is put off once at most: the second time, it is the turn\'s question, and the note gives way', async () => {
     const yes = await everyMessage(true);
-    expect(yes[0]).toMatchObject({ asked: false, note: true, ask: false });
-    expect(yes[1]).toMatchObject({ asked: true, note: false, ask: true });
+    expect(yes[0]).toMatchObject({ asked: false, note: true, ask: false, returnsTo: true });
+    expect(yes[1]).toMatchObject({ asked: true, note: false, ask: true, returnsTo: false });
   });
 
   it('with one open question, a "yes" on every message moves the stage at most one turn later than "no" on every message', async () => {

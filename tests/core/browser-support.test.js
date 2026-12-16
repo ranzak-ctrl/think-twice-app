@@ -35,3 +35,16 @@ describe('no regex lookbehind in anything the browser runs', () => {
     });
   }
 });
+
+// router-guard, 16.12.2026: the first `.at(-1)` in shipped code would have thrown on
+// every iPhone before iOS 15.4, on the one turn that used it — a continued answer —
+// with no reply and no "נסה שוב". These have the same floor (Safari 15.4, Chrome
+// 92–98, Firefox 90–104), above Vite's default target, and nothing polyfills them.
+describe('no method newer than the browsers the app supports', () => {
+  const NEWER = [/\.at\(/, /\.findLast(Index)?\(/, /Object\.hasOwn\(/, /\.to(Sorted|Reversed|Spliced)\(/, /structuredClone\(/];
+  for (const file of walk(join(ROOT, 'src'))) {
+    it(relative(ROOT, file), () => {
+      for (const re of NEWER) expect(code(file)).not.toMatch(re);
+    });
+  }
+});

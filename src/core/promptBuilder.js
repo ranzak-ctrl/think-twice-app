@@ -548,10 +548,28 @@ function renderRegistrarAsk(state, prompts) {
 // pack's (`prompts.continuationNote`, prompt-editor); hidden from the person,
 // like every block here. The interviewer takes in what was added and returns to
 // its own question. Nothing of it reaches the Router.
-function renderContinuation(prompts) {
+//
+// The question itself rides under the note, as the registrar's does under its own
+// (16.12.2026): on the QA link the interviewer, told only to "return to the
+// question you asked", returned to it on 4 of 9 live turns — it had to find the
+// question in the conversation, and followed the feeling just added instead.
+// `continuation` is that question, or `true` for the note alone.
+const CONTINUATION_QUESTION_MAX = 400;
+function renderContinuation(prompts, continuation) {
   const note = text(prompts, 'continuationNote').trim();
   if (!note) return '';
-  return ['## ההודעה האחרונה ממשיכה את התשובה הקודמת (hidden from user)', note].join('\n');
+  // The question is the end of the interviewer's message: after a stage closed, the
+  // summary comes first and the opener's question last, so the last paragraph,
+  // and its end if it is long (prompt-editor, 16.12.2026).
+  const paragraphs = typeof continuation === 'string' ? continuation.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean) : [];
+  const paragraph = paragraphs[paragraphs.length - 1] ?? '';
+  const flat = paragraph.replace(/\s+/g, ' ').trim();
+  const asked = flat.length > CONTINUATION_QUESTION_MAX ? `…${flat.slice(-CONTINUATION_QUESTION_MAX)}` : flat;
+  return [
+    '## ההודעה האחרונה ממשיכה את התשובה הקודמת (hidden from user)',
+    note,
+    ...(asked ? [`השאלה שחוזרים אליה, כפי שכבר שאלת אותה: ${asked}`] : []),
+  ].join('\n');
 }
 
 // The registrar's own open clarifications, by id, so it can close one when the
@@ -647,7 +665,7 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   // A message that continues the answer before the last question: in the same
   // place, and for the same one reader. The registrar's question waits on such a
   // turn (session.js), so the two never stand together.
-  const continued = correction && continuation ? renderContinuation(prompts) : '';
+  const continued = correction && continuation ? renderContinuation(prompts, continuation) : '';
   const clarifications = registrar ? renderOpenClarifications(state) : '';
   // The interviewer's own: its earlier questions, and the slots still untouched.
   const asked = correction ? renderEarlierQuestions(earlier) : '';

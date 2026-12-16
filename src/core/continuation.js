@@ -32,6 +32,10 @@ export const CONTINUATION_TEXT_MAX = 1200;
 const TAGS = /<(\/?)(answer|question|message)>/gi;
 const inert = (text) => String(text).replace(TAGS, '‹$1$2›');
 const clip = (text) => (text.length > CONTINUATION_TEXT_MAX ? `${text.slice(0, CONTINUATION_TEXT_MAX)}…` : text);
+// The answer and the question are cut from the front: an answer is continued
+// where it ended, and the interviewer's message ends with its question — a
+// stage's summary and opener put the question last (prompt-editor, 16.12.2026).
+const clipEnd = (text) => (text.length > CONTINUATION_TEXT_MAX ? `…${text.slice(-CONTINUATION_TEXT_MAX)}` : text);
 
 // What the check reads, from a history that ends on the person's new message(s):
 //   now      — the person's messages after the interviewer's last one (a batch
@@ -60,11 +64,11 @@ export function continuationContext(history) {
 // The check's one message: a document with three parts, not a conversation the
 // model is a party to (the lesson of the registrar, 8.12.2026).
 export function continuationMessages(ctx) {
-  const part = (tag, text) => `<${tag}>\n${inert(clip(text))}\n</${tag}>`;
+  const part = (tag, text, cut = clip) => `<${tag}>\n${inert(cut(text))}\n</${tag}>`;
   return [
     {
       role: 'user',
-      content: [part('answer', ctx.answer), part('question', ctx.question), part('message', ctx.now)].join('\n'),
+      content: [part('answer', ctx.answer, clipEnd), part('question', ctx.question, clipEnd), part('message', ctx.now)].join('\n'),
     },
   ];
 }
@@ -121,5 +125,7 @@ export async function checkContinuation({ history, prompts, complete, stage }) {
       failure: { kind: 'unreadable', status: null, requestId: out.requestId ?? null, stage, mode: 'continuation', attempt: 1, detail: 'the check answered no {"continuation": true|false}' },
     };
   }
-  return { continuation: read, ran: true, usage: out.usage ?? null, failure: null };
+  // The question the person was asked, for the interviewer's instruction on a yes
+  // (promptBuilder.js, renderContinuation): its own words, in memory only.
+  return { continuation: read, ran: true, usage: out.usage ?? null, failure: null, question: ctx.question };
 }

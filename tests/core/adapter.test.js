@@ -788,3 +788,58 @@ describe('adapter complete() — the model per interview, and one question per t
     expect(r.failure).toBeUndefined();
   });
 });
+
+// 16.12.2026: told to return to its question in new words after a continued answer,
+// the interviewer on Haiku 5.5 copied it word for word on 9 of 13 live returns. The
+// loop hands the adapter that question (`notSameAs`), and the same words are sent
+// back once, like a second question.
+describe('adapter complete() — the question returned to, in new words', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const bodyOf = (stub, i) => JSON.parse(stub.mock.calls[i][1].body);
+  const ASKED = 'ברבע השעה הזו במכונית, מה עבר לך בראש?\n\nמה קרה מיד אחרי שחזרת לשולחן, ועד סוף הערב?';
+  const SAME = JSON.stringify({ message: 'אני רושם את זה. ומה קרה מיד אחרי שחזרת לשולחן — ועד סוף הערב?', evaluation: { slots: {} } });
+  const NEW = JSON.stringify({ message: 'ואחרי שחזרת לשולחן, איך נמשך הערב?', evaluation: { slots: {} } });
+
+  it('reads the last question of a message as words', async () => {
+    const { lastQuestionWords } = await import('../../src/adapters/model.js');
+    expect(lastQuestionWords(ASKED)).toBe('מה קרה מיד אחרי שחזרת לשולחן ועד סוף הערב');
+    expect(lastQuestionWords('אני רושם את זה. ומה קרה מיד אחרי שחזרת לשולחן — ועד סוף הערב?')).toBe('מה קרה מיד אחרי שחזרת לשולחן ועד סוף הערב');
+    expect(lastQuestionWords('אין כאן שאלה.')).toBe('');
+    // An ellipsis ends a sentence, as it does for the preamble count.
+    expect(lastQuestionWords('הבנתי… ומה עשית אז?')).toBe('מה עשית אז');
+  });
+
+  it('a reply that asks it in the same words is asked once more, for new ones', async () => {
+    const fetchStub = makeFetch([SAME, NEW]);
+    vi.stubGlobal('fetch', fetchStub);
+    const r = await complete({ ...ARGS, notSameAs: ASKED });
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: true, message: 'ואחרי שחזרת לשולחן, איך נמשך הערב?' });
+    expect(r.failure).toBeUndefined();
+    expect(bodyOf(fetchStub, 1).messages.at(-1)).toEqual({ role: 'user', content: expect.stringContaining('בניסוח חדש') });
+  });
+
+  it('the same words after the one repair are kept, with the fact on record; and new words, or no such question, go through', async () => {
+    const twice = makeFetch([SAME, SAME, SAME]);
+    vi.stubGlobal('fetch', twice);
+    const r = await complete({ ...ARGS, notSameAs: ASKED });
+    expect(twice).toHaveBeenCalledTimes(2);
+    expect(r.failure).toMatchObject({ kind: 'same_question', mode: 'turn' });
+
+    const fresh = makeFetch([NEW]);
+    vi.stubGlobal('fetch', fresh);
+    expect((await complete({ ...ARGS, notSameAs: ASKED })).failure).toBeUndefined();
+    expect(fresh).toHaveBeenCalledTimes(1);
+
+    const none = makeFetch([SAME]);
+    vi.stubGlobal('fetch', none);
+    expect((await complete(ARGS)).failure).toBeUndefined();
+    expect(none).toHaveBeenCalledTimes(1);
+  });
+});

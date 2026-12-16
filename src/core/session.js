@@ -313,6 +313,9 @@ export async function runTurn(state, history, userText, deps) {
   const returningToRegistrar = continuation.continuation && Boolean(state.meta.registrarAsk);
   const commanded = wanted && !deferred ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
   const registrarsTurn = Boolean(wanted);
+  // The question a continued answer returns to: not beside a registrar's question,
+  // which is then the turn's question. `true` when the check ran without one.
+  const returnTo = continuation.continuation && !commanded ? (continuation.question || true) : null;
   const nextStreak = registrarsTurn ? streak + 1 : 0;
   probeState = {
     ...probeState,
@@ -372,7 +375,8 @@ export async function runTurn(state, history, userText, deps) {
       pack,
       history: currentHistory,
       // Not beside a registrar's question: that one is the turn's question then.
-      continuation: continuation.continuation && !commanded,
+      // The question returned to rides with the note (renderContinuation).
+      continuation: returnTo || false,
     }),
     messages,
     // Every turn ends in one question (turn-lint), and the adapter sends a reply
@@ -383,6 +387,8 @@ export async function runTurn(state, history, userText, deps) {
     // other's (router-guard, 8.12.2026). The adapter does not know the pack; the
     // loop does.
     requireQuestion: !hasComponent(stageAt(pack, stage), 'decision'),
+    // And the adapter sends a reply that asks it in the same words back once.
+    ...(typeof returnTo === 'string' ? { notSameAs: returnTo } : {}),
   });
   usage = addUsage(usage, result.usage);
   for (const r of result.rawReplies ?? []) failedReplies.push({ mode: 'turn', stage, turn, ...r });

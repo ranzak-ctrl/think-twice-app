@@ -807,6 +807,40 @@ export const plainQuestion = (raw) => {
   return text;
 };
 
+// The question returned to, asked again in the very words already said (16.12.2026).
+// On a turn whose message continued the person's previous answer, the interviewer
+// is handed the question it asked and told to return to it in new words
+// (continuation-note.md); on Haiku 5.5 it copied the question word for word on 9
+// of 13 such live returns, whatever the text said — which reads to the person as
+// "you didn't answer". So the turn loop passes that question (`notSameAs`), and a
+// reply whose question is the same words is sent back once, like a second
+// question; the same words after that are returned, with the fact on record.
+const SAME_QUESTION_NUDGE =
+  'השאלה בתשובה הקודמת זהה מילה במילה לשאלה ששאלת קודם, והמרואיין כבר שמע אותה. ' +
+  'שאל על אותו דבר בניסוח חדש — שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+// The last question of a message, as words: from the end of the sentence before it
+// to its question mark, without niqqud, punctuation or a leading ו.
+export const lastQuestionWords = (text) => {
+  const s = String(text ?? '');
+  const marks = [...s.matchAll(QUESTION_MARK)];
+  if (!marks.length) return '';
+  // Not `.at(-1)`: Safari before 15.4 has no Array.prototype.at (router-guard,
+  // 16.12.2026; tests/core/browser-support.test.js).
+  const end = marks[marks.length - 1].index;
+  const before = s.slice(0, end);
+  const start = Math.max(...['.', '!', '?', '؟', '…', '\n'].map((c) => before.lastIndexOf(c))) + 1;
+  return before
+    .slice(start)
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[\p{P}\p{S}\s]+/gu, ' ')
+    .trim()
+    .replace(/^ו(?=\S)/, '');
+};
+const sameQuestion = (reply, asked) => {
+  const a = lastQuestionWords(reply);
+  return Boolean(a) && a === lastQuestionWords(asked);
+};
+
 // A long preamble (Ran, 31.10.2026, after a live run on Haiku 5.5 still opened
 // with three lines although super.md says otherwise): the default is the question
 // alone, one sentence before it when needed, two the exception. Three or more
@@ -981,6 +1015,9 @@ async function call(
     // A turn that must end in one question (session.js says which stages). Off by
     // default: a reply without a question is then kept as it is.
     requireQuestion = false,
+    // The question a turn returns to after a continued answer (session.js): a
+    // reply that asks it again in the same words is sent back once.
+    notSameAs = null,
     // An AbortSignal: the shell called the turn off (a message sent while the model
     // was working replaces it — src/ui/gather.js). An aborted call answers
     // `aborted: true` and nothing else: it is not a failure of the model, it goes
@@ -1266,22 +1303,25 @@ async function call(
       const twoQuestions = questions > 1;
       const noQuestion = requireQuestion && questions === 0;
       const longPreamble = preambleSentences(parsed.message) > PREAMBLE_MAX;
-      if (leak || twoQuestions || noQuestion || longPreamble) {
+      const repeated = typeof notSameAs === 'string' && questions > 0 && sameQuestion(parsed.message, notSameAs);
+      if (leak || twoQuestions || noQuestion || longPreamble || repeated) {
         // Two questions in one turn, none at all, or three sentences before the one
         // question: the reply is kept as the fallback, and the model is asked once
         // more — once — to fix the shape. A reply still off after that, or one that
         // arrives with no attempt left, is returned with the fact on record: an
         // interviewer that talks too much, or forgot to ask, is not a reason to
         // lose the turn.
-        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : 'long_preamble';
+        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : longPreamble ? 'long_preamble' : 'same_question';
         const what = leak
           ? 'turn spoke about the format to the person'
           : twoQuestions
             ? 'turn asked more than one question'
             : noQuestion
               ? 'turn asked no question'
-              : 'turn opened with a long preamble';
-        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : PREAMBLE_NUDGE;
+              : longPreamble
+                ? 'turn opened with a long preamble'
+                : 'turn asked the question it returned to in the same words';
+        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : longPreamble ? PREAMBLE_NUDGE : SAME_QUESTION_NUDGE;
         if (!overflow && attempt < MAX_ATTEMPTS) {
           overflow = { parsed, kind, what };
           attemptMessages = [
