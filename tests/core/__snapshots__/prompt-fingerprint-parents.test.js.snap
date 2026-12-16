@@ -3,68 +3,68 @@
 exports[`prompt fingerprints — parents > the probe prompt, every stage, empty and rich 1`] = `
 {
   "stage1.fresh": {
-    "stable": "18270:3f0937952bc30a37",
-    "volatile": "722:56ac6ff9e50810ff",
+    "stable": "18959:0eb1dbe533bf2822",
+    "volatile": "1708:46e7d4f34a234a7a",
   },
   "stage1.rich": {
-    "stable": "18270:3f0937952bc30a37",
-    "volatile": "1856:cdc2abf4405a530c",
+    "stable": "18959:0eb1dbe533bf2822",
+    "volatile": "2842:8145a7a215be7eac",
   },
   "stage2.fresh": {
-    "stable": "17663:cecbcbf905c61f71",
-    "volatile": "722:925aca33761d3d6b",
+    "stable": "18352:2554dfd1025e4a59",
+    "volatile": "1708:8ed445e09bbb208f",
   },
   "stage2.rich": {
-    "stable": "17663:cecbcbf905c61f71",
-    "volatile": "1799:36695b8137adf58f",
+    "stable": "18352:2554dfd1025e4a59",
+    "volatile": "2785:13c530d5984c95f2",
   },
   "stage3.fresh": {
-    "stable": "24322:0f33a9363117925e",
-    "volatile": "722:c598a46fd8286f32",
+    "stable": "25011:913a1b9cbbc6b7bc",
+    "volatile": "1708:51fb7b22bb5ffafb",
   },
   "stage3.rich": {
-    "stable": "24322:0f33a9363117925e",
-    "volatile": "1799:dd124b268db0117f",
+    "stable": "25011:913a1b9cbbc6b7bc",
+    "volatile": "2785:edbff7131a05b8f8",
   },
   "stage4.fresh": {
-    "stable": "24177:e0ccb3edc111d4ab",
-    "volatile": "722:cdbff7631c9986fc",
+    "stable": "24866:9a6afff4e164638f",
+    "volatile": "1708:c8b077b4de136586",
   },
   "stage4.rich": {
-    "stable": "24177:e0ccb3edc111d4ab",
-    "volatile": "1799:81ff668bbb178a39",
+    "stable": "24866:9a6afff4e164638f",
+    "volatile": "2785:a542e921635c6334",
   },
   "stage5.fresh": {
-    "stable": "18574:dee2637b9637d204",
-    "volatile": "722:5a5ee1fa8b1dc034",
+    "stable": "19263:d5f6eb6f51f2da95",
+    "volatile": "1708:2c8227f017a310ab",
   },
   "stage5.rich": {
-    "stable": "18574:dee2637b9637d204",
-    "volatile": "1882:154bf99e2c4609e7",
+    "stable": "19263:d5f6eb6f51f2da95",
+    "volatile": "2868:b26a67241035c719",
   },
   "stage6.fresh": {
-    "stable": "24268:8881408a7f01398c",
-    "volatile": "722:f7def1b4d148ef5b",
+    "stable": "24957:06084bfd33e1d371",
+    "volatile": "1708:7cd0553439a2986f",
   },
   "stage6.rich": {
-    "stable": "24268:8881408a7f01398c",
-    "volatile": "1799:164396d774c8dbf5",
+    "stable": "24957:06084bfd33e1d371",
+    "volatile": "2785:64c4fa98e211cbb6",
   },
   "stage7.fresh": {
-    "stable": "18161:3a1a8f865d065542",
-    "volatile": "722:46ee661fab290fb8",
+    "stable": "18850:047d8b147e169ea7",
+    "volatile": "1708:38b71de8d0af1f4f",
   },
   "stage7.rich": {
-    "stable": "18161:3a1a8f865d065542",
-    "volatile": "1799:c12edeb287481d98",
+    "stable": "18850:047d8b147e169ea7",
+    "volatile": "2785:acce13d0bd4a34c4",
   },
   "stage8.fresh": {
-    "stable": "24270:4e978631bd6cee13",
-    "volatile": "722:eb3345f54a864297",
+    "stable": "24959:36b539770651c552",
+    "volatile": "1708:61ed7630d24ccaf6",
   },
   "stage8.rich": {
-    "stable": "24270:4e978631bd6cee13",
-    "volatile": "1799:c40cef5003102fc9",
+    "stable": "24959:36b539770651c552",
+    "volatile": "2785:5d7f05c7c6845e7f",
   },
 }
 `;
@@ -72,11 +72,11 @@ exports[`prompt fingerprints — parents > the probe prompt, every stage, empty 
 exports[`prompt fingerprints — parents > the registrar prompt 1`] = `
 {
   "fresh": {
-    "stable": "51507:7eea3a32e9503d0a",
+    "stable": "53277:39d74b9aea41e3b9",
     "volatile": "722:56ac6ff9e50810ff",
   },
   "rich": {
-    "stable": "51507:7eea3a32e9503d0a",
+    "stable": "53277:39d74b9aea41e3b9",
     "volatile": "1849:12ace58c366c10c6",
   },
 }
@@ -84,24 +84,24 @@ exports[`prompt fingerprints — parents > the registrar prompt 1`] = `
 
 exports[`prompt fingerprints — parents > the summary, opener and board prompts 1`] = `
 {
-  "board": "8037:3750fcdb21e062ef",
-  "opener.stage1": "10714:07697d2842076272",
-  "opener.stage1.reopen": "10744:8f7e70679745aa7c",
-  "opener.stage2": "10107:dc42be46e22e7e26",
-  "opener.stage2.reopen": "10137:6a5f38ae017e1b59",
-  "opener.stage3": "16766:2d0abb9c0301268f",
-  "opener.stage3.reopen": "16796:50678714d2b9fe1e",
-  "opener.stage4": "16621:09006d75f22e370d",
-  "opener.stage4.reopen": "16651:e4d7ffed2b0a5e28",
-  "opener.stage5": "11018:de16ab26ae9d68d3",
-  "opener.stage5.reopen": "11048:7f85ba690a46ea54",
-  "opener.stage6": "16712:9b9eee5dea68ec7e",
-  "opener.stage6.reopen": "16742:80cee1b0da035bec",
-  "opener.stage7": "10605:5e4b52b6f46a674e",
-  "opener.stage7.reopen": "10635:e20437a10b84ac49",
-  "opener.stage8": "16714:c32f5a478ed86101",
-  "opener.stage8.reopen": "16744:de2f74aebbba6fbc",
-  "summary": "8453:d8a02d776431a5b2",
+  "board": "8726:4a5c6c22b3b478a9",
+  "opener.stage1": "11403:0e8f984f88b3afad",
+  "opener.stage1.reopen": "11433:909340da458cf3b7",
+  "opener.stage2": "10796:6e943770a2c27c97",
+  "opener.stage2.reopen": "10826:3f19c5f0704baa0b",
+  "opener.stage3": "17455:0c307e5267b0c392",
+  "opener.stage3.reopen": "17485:591faa14720af161",
+  "opener.stage4": "17310:aafb1be30824fef3",
+  "opener.stage4.reopen": "17340:c04aee1a7392ce31",
+  "opener.stage5": "11707:ec4712431ec73055",
+  "opener.stage5.reopen": "11737:b3e0736eb414cd2e",
+  "opener.stage6": "17401:97b1094eabb3fddc",
+  "opener.stage6.reopen": "17431:ebafa2f50d8424e3",
+  "opener.stage7": "11294:3f1aa60ed26f12e3",
+  "opener.stage7.reopen": "11324:7cd574c00fdf18b0",
+  "opener.stage8": "17403:2d9864c083ee1d4b",
+  "opener.stage8.reopen": "17433:5845e0d3c32ad3b2",
+  "summary": "9142:f7965bc445fa48b0",
 }
 `;
 
@@ -112,7 +112,7 @@ exports[`prompt fingerprints — parents > the texts as mapped, one by one 1`] =
   "forbidden": "1026:c00e07b020f8a3c1",
   "guidelinesSpecific": "5611:4558d78d4c3cc044",
   "opener": "1860:105219135d978908",
-  "registrar": "51507:7eea3a32e9503d0a",
+  "registrar": "53277:39d74b9aea41e3b9",
   "registrarAsk": "1080:efdb7138390ca0aa",
   "resistance": "2526:29f585022a087741",
   "stage1": "1785:b0ccd6b89165f6a7",
