@@ -19,59 +19,59 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the fixe
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the probe prompt, every stage, empty and rich 1`] = `
 {
   "stage1.fresh": {
-    "stable": "15213:7d78bce3a8d200bc",
+    "stable": "15444:2c30f6280616ba5a",
     "volatile": "2223:9912e77212356c8c",
   },
   "stage1.rich": {
-    "stable": "15213:7d78bce3a8d200bc",
+    "stable": "15444:2c30f6280616ba5a",
     "volatile": "3240:eca7042615d3bd61",
   },
   "stage2.fresh": {
-    "stable": "16472:099921943dbadca8",
+    "stable": "16703:3ae48ffe07455a04",
     "volatile": "2223:d0d7981f5af570e9",
   },
   "stage2.rich": {
-    "stable": "16472:099921943dbadca8",
+    "stable": "16703:3ae48ffe07455a04",
     "volatile": "3195:30f22ac65f272975",
   },
   "stage3.fresh": {
-    "stable": "14240:461331560a8f0a3f",
+    "stable": "14471:c267bd4013cc4909",
     "volatile": "2223:9c13a10e33e6a689",
   },
   "stage3.rich": {
-    "stable": "14240:461331560a8f0a3f",
+    "stable": "14471:c267bd4013cc4909",
     "volatile": "3195:f2ec18b9b8a28097",
   },
   "stage4.fresh": {
-    "stable": "14244:a4bafa38f12a0b35",
+    "stable": "14475:e0c854d90ac7a093",
     "volatile": "2223:3ce425d458f38766",
   },
   "stage4.rich": {
-    "stable": "14244:a4bafa38f12a0b35",
+    "stable": "14475:e0c854d90ac7a093",
     "volatile": "3195:e9ed0075d6336fdd",
   },
   "stage5.fresh": {
-    "stable": "14725:3a99f706a3987282",
+    "stable": "14956:75fd7292ce9ff45b",
     "volatile": "2223:299a408a22e5749d",
   },
   "stage5.rich": {
-    "stable": "14725:3a99f706a3987282",
+    "stable": "14956:75fd7292ce9ff45b",
     "volatile": "3195:2684c76c64a9950c",
   },
   "stage6.fresh": {
-    "stable": "14606:bcfb2b0f44db6108",
+    "stable": "14837:de15a43e1cdfbcaf",
     "volatile": "2223:151c5acf3e3fa7ec",
   },
   "stage6.rich": {
-    "stable": "14606:bcfb2b0f44db6108",
+    "stable": "14837:de15a43e1cdfbcaf",
     "volatile": "3195:8e2d0c255684b2a4",
   },
   "stage7.fresh": {
-    "stable": "14980:76321e72e353b493",
+    "stable": "15211:9faa9eaf75ab4be1",
     "volatile": "2223:e4f5cee226eb3565",
   },
   "stage7.rich": {
-    "stable": "14980:76321e72e353b493",
+    "stable": "15211:9faa9eaf75ab4be1",
     "volatile": "3195:65886827f7fef0ec",
   },
 }
@@ -79,26 +79,26 @@ exports[`prompt fingerprints (engine/pack split must not move a byte) > the prob
 
 exports[`prompt fingerprints (engine/pack split must not move a byte) > the registrar, summary, opener and board prompts 1`] = `
 {
-  "board": "6407:9386985d9db08ca9",
-  "opener.stage1": "8931:7a9edeaa018a685c",
-  "opener.stage1.reopen": "8961:b7b749d7e6c6f0e5",
-  "opener.stage2": "10190:0b9ff913dae8a079",
-  "opener.stage2.reopen": "10220:d0262dd40fe74ad5",
-  "opener.stage3": "7958:84ba87a43a6b58a7",
-  "opener.stage3.reopen": "7988:a4c54aa1b2db09ac",
-  "opener.stage4": "7962:f664b0692ee2d6d0",
-  "opener.stage4.reopen": "7992:122d471f0bae2868",
-  "opener.stage5": "8443:b4c5120a41508366",
-  "opener.stage5.reopen": "8473:ab7be1d23da38b97",
-  "opener.stage6": "8324:c75cbdc973f7e096",
-  "opener.stage6.reopen": "8354:972b510f3ffced04",
-  "opener.stage7": "8698:efc367416523e1f3",
-  "opener.stage7.reopen": "8728:c4025269841750e6",
+  "board": "6638:d649a973703bf278",
+  "opener.stage1": "9162:e526125c3784faf2",
+  "opener.stage1.reopen": "9192:e3c4659a64293d8b",
+  "opener.stage2": "10421:0ffabd4905dbe164",
+  "opener.stage2.reopen": "10451:53e49b9e99d73649",
+  "opener.stage3": "8189:652d152b65073400",
+  "opener.stage3.reopen": "8219:328be622b9ebbbd0",
+  "opener.stage4": "8193:4e688a7cf064eed2",
+  "opener.stage4.reopen": "8223:a36d3692b7365f9c",
+  "opener.stage5": "8674:48b529cebe8490e1",
+  "opener.stage5.reopen": "8704:2fe836b6c9c010cc",
+  "opener.stage6": "8555:9b641575c2986327",
+  "opener.stage6.reopen": "8585:f5c9cf9bcc3ff881",
+  "opener.stage7": "8929:2ca04e38cf150d4b",
+  "opener.stage7.reopen": "8959:1f6e54d3c0fed9f9",
   "registrar": {
     "stable": "37849:4bdd53d99a03421e",
     "volatile": "1599:1957f57d6f6f8333",
   },
-  "summary": "6589:e98fd130756638e7",
+  "summary": "6820:dc002f20e768953d",
 }
 `;
 

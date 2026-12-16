@@ -17,3 +17,12 @@ export const FORBIDDEN_PATTERNS = [
   'אסור: לסגור סשן על תשובה עמומה בשלב 7.',
   'אסור: לאחסן מידע מחוץ לדפדפן.',
 ];
+
+// The adult interview's own two (Natali, 14.8.2026, questions-for-natali §6;
+// CLAUDE.md "כללים קליניים — שלב 2"). Not in the shared list: the parents'
+// interview copies that list (prompts/parents/forbidden.js), and neither rule is
+// its own. Wired into the adult mapping only (src/packs/think-twice-adult/prompts.js).
+export const ADULT_FORBIDDEN = [
+  'אסור: לנסח עבור המשתמש את משפט ה"אני" שלו, לשקף לו אותו כפרשנות שלנו או לעמת אותו איתו — הוא מגיע אליו לבד, מתוך שאלות מכוונות.',
+  'אסור: להציג את החיבור לקשב כאבחנה, כפגם או כשיפוט ("הפרעה", "יש לך בעיה") — רק כהשערה מנורמלת ומרגיעה.',
+];

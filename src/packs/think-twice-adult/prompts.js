@@ -58,7 +58,7 @@ import stage4 from '../../content/prompts/agents/stage4-react.md?raw';
 import stage5 from '../../content/prompts/agents/stage5-transform.md?raw';
 import stage6 from '../../content/prompts/agents/stage6-alternatives.md?raw';
 import stage7 from '../../content/prompts/agents/stage7-decision.md?raw';
-import { FORBIDDEN_PATTERNS } from '../../content/forbidden.js';
+import { FORBIDDEN_PATTERNS, ADULT_FORBIDDEN } from '../../content/forbidden.js';
 import { text } from '../text.js';
 
 export const thinkTwiceAdultPrompts = {
@@ -92,5 +92,10 @@ export const thinkTwiceAdultPrompts = {
     stage6: text(stage6),
     stage7: text(stage7),
   },
-  forbidden: FORBIDDEN_PATTERNS,
+  // The shared blacklist, then the adult interview's own two: Natali's stage-2
+  // rules (14.8.2026, questions-for-natali §6) — the wound is never phrased for the
+  // person, and the link to attention is never a diagnosis, a flaw or a judgement.
+  // Adult only: the parents' mapping copies the shared list and not these
+  // (prompt-editor, 16.12.2026, at the session's request).
+  forbidden: [...FORBIDDEN_PATTERNS, ...ADULT_FORBIDDEN],
 };
