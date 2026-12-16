@@ -32,20 +32,20 @@ function Hub({ h }) {
       </g>
     );
   }
-  const lineH = h.fs + 3;
-  const first = h.y - ((h.label.length - 1) * lineH) / 2 + h.fs * 0.36;
-  const badge = Math.max(18, Math.round(h.d * 0.22));
+  // Where the words and the number go is the layout's (spineLayout.js), so the
+  // tests can hold them apart.
+  const b = h.badge;
   return (
     <g className={cls}>
       <circle className="sp-hub-ring" cx={h.x} cy={h.y} r={R + 3} />
       <circle className="sp-hub-disc" cx={h.x} cy={h.y} r={R} />
-      <text className="sp-hub-label" x={h.x} y={first} style={{ fontSize: h.fs }}>
-        {h.label.map((l, i) => (
-          <tspan key={i} x={h.x} dy={i === 0 ? 0 : lineH}>{l}</tspan>
+      <text className="sp-hub-label" style={{ fontSize: h.fs }}>
+        {h.lines.map((l, i) => (
+          <tspan key={i} x={h.x} y={l.y}>{l.text}</tspan>
         ))}
       </text>
-      <circle className="sp-num" cx={h.x + R * 0.68} cy={h.y - R * 0.68} r={badge / 2} />
-      <text className="sp-num-text" x={h.x + R * 0.68} y={h.y - R * 0.68 + badge * 0.18} style={{ fontSize: Math.round(badge * 0.5) }}>{h.n}</text>
+      <circle className="sp-num" cx={b.x} cy={b.y} r={b.d / 2} />
+      <text className="sp-num-text" x={b.x} y={b.y + b.d * 0.18} style={{ fontSize: Math.round(b.d * 0.5) }}>{h.n}</text>
     </g>
   );
 }
@@ -107,10 +107,11 @@ function Spine({ map }) {
       ))}
       {L.hubs.map((h) => <Hub key={h.id} h={h} />)}
       {L.chips.map((c) => <Chip key={c.id} c={c} />)}
-      {/* The ends of the time, over everything, in the corners the hubs never reach. */}
-      <text className="sp-end" x={S - 24} y={L.start.y - 14}>קודם</text>
-      <text className="sp-end" x={28} y={L.end.y - 14}>אחר כך</text>
-      {L.caption && <text className="sp-caption" x={S / 2} y={S - 40}>{L.caption}</text>}
+      {/* The ends of the time, in the room the layout keeps free for them. */}
+      {L.ends.map((e) => (
+        <text key={e.id} className="sp-end" x={e.x} y={e.y}>{e.text}</text>
+      ))}
+      {L.caption && <text className="sp-caption" x={S / 2} y={L.captionY}>{L.caption}</text>}
       <g className="sp-legend">
         {LEGEND.map(([kind, text], i) => {
           const x = S - 30 - LEGEND.slice(0, i).reduce((sum, [, t]) => sum + Math.round(t.length * 11 * 0.58 + 30), 0);

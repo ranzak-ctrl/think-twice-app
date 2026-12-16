@@ -175,3 +175,109 @@ describe('the drawing', () => {
     expect(L.chips.map((c) => c.text)).toEqual(['כעס']);
   });
 });
+
+// 16.12.2026, the round of every test after production: with four to six events
+// the first and the last circle touched "קודם" and "אחר כך", and the line about
+// the order sat over the bottom of the periods. Boxes, generously: a circle by
+// its ring's square, a dot with the words under it, every chip.
+describe('the ends of the time and the line about the order stand clear', () => {
+  const FS_EM = 0.58;
+  const hubBox = (h) => {
+    const R = h.d / 2 + (h.mode === 'dot' ? 0 : 3);
+    const box = [{ x: h.x - R, y: h.y - R, w: 2 * R, h: 2 * R }];
+    if (h.mode === 'dot') {
+      const w = Math.max(...h.label.map((l) => l.length)) * h.fs * FS_EM;
+      box.push({ x: h.x - w / 2, y: h.y + R + 8 - h.fs, w, h: h.label.length * (h.fs + 2) + 4 });
+    }
+    return box;
+  };
+  const endBox = (e) => ({ x: e.x - e.w / 2 - 2, y: e.y - e.fs, w: e.w + 4, h: e.fs + 3 });
+  const people = (i) => (i % 3 === 0 ? 'אחי → אתה' : i % 3 === 1 ? 'אתה → אמא של אחי' : '');
+  const story = (n, forks = 0) => {
+    const events = Array.from({ length: n }, (_, i) =>
+      ev(i + 1, { label: 'משפט ארוך שמתאר את מה שקרה באותו רגע בדיוק', who: people(i), phase: i < n / 3 ? 'before' : i < (2 * n) / 3 ? 'during' : 'after' })
+    );
+    const inner = events.map((e, i) => ({ id: `em:${i}`, kind: i % 2 ? 'feeling' : 'thought', label: 'הרגשתי שאף אחד לא מקשיב לי' }));
+    return map(events, {
+      stations: [...events, ...inner],
+      arcs: inner.map((n, i) => ({ from: n.id, to: events[i].id, kind: 'because' })),
+      agents: [{ id: 'mom', label: 'אמא של אחי', anchors: events.map((e) => e.id) }],
+      forks: Array.from({ length: forks }, (_, j) => ({ id: `fork:${j}`, label: 'מה לענות לו עכשיו', options: ['להתקשר אליו', 'לכתוב לו'] })),
+    });
+  };
+
+  for (const forks of [0, 1]) {
+    it(`no event, word or chip reaches "קודם" or "אחר כך" — 1 to 20 events, ${forks ? 'with' : 'without'} an open fork`, () => {
+      for (let n = 1; n <= 20; n++) {
+        for (const form of ['journey', 'scene']) {
+          const L = layoutSpine({ ...story(n, forks), form });
+          const things = [...L.hubs.flatMap(hubBox), ...L.chips.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h }))];
+          for (const e of L.ends) {
+            const hit = things.find((t) => overlap(endBox(e), t));
+            expect(hit, `${n} events (${form}): "${e.text}" covered`).toBeUndefined();
+            expect(e.x - e.w / 2).toBeGreaterThanOrEqual(0);
+            expect(e.x + e.w / 2).toBeLessThanOrEqual(SIZE);
+          }
+        }
+      }
+    });
+  }
+
+  it('"הסדר עוד לא ברור" is under every period, not on one', () => {
+    for (let n = 2; n <= 20; n++) {
+      const L = layoutSpine({ ...story(n), form: 'scene' });
+      expect(L.caption).toBeTruthy();
+      expect(L.bands.length).toBeGreaterThan(0);
+      for (const b of L.bands) expect(b.y + b.h, `${n} events`).toBeLessThan(L.captionY - 12);
+    }
+  });
+});
+
+describe('inside a circle', () => {
+  it('the number sits on the ring, clear of every line of the words — every circle size', () => {
+    const long = 'אחי אמר שאני תמיד מאחרת לכל ארוחה משפחתית';
+    for (let n = 1; n <= 6; n++) {
+      for (const forks of [0, 1]) {
+        const events = Array.from({ length: n }, (_, i) => ev(i + 1, { label: long }));
+        const L = layoutSpine(map(events, { forks: Array.from({ length: forks }, (_, j) => ({ id: `fork:${j}`, label: 'מה עכשיו', options: [] })) }));
+        for (const h of L.hubs.filter((x) => x.mode !== 'dot')) {
+          expect(h.lines.length).toBeGreaterThan(0);
+          const r = h.badge.d / 2;
+          for (const line of h.lines) {
+            const w = line.text.length * h.fs * 0.58;
+            const box = { x: h.x - w / 2, y: line.y - h.fs * 0.8, w, h: h.fs };
+            // The nearest point of the line's box to the badge's centre.
+            const nx = Math.max(box.x, Math.min(h.badge.x, box.x + box.w));
+            const ny = Math.max(box.y, Math.min(h.badge.y, box.y + box.h));
+            expect(Math.hypot(h.badge.x - nx, h.badge.y - ny), `${n} events, d ${h.d}: "${line.text}"`).toBeGreaterThan(r);
+          }
+        }
+      }
+    }
+  });
+
+  it('the who-line keeps its words at six events', () => {
+    const events = Array.from({ length: 6 }, (_, i) => ev(i + 1, { who: i % 2 ? 'את → אחי' : 'אחי → את' }));
+    const L = layoutSpine(map(events));
+    const who = L.chips.filter((c) => c.kind === 'who').map((c) => c.text);
+    expect(who).toEqual(['אחי → את', 'את → אחי', 'אחי → את', 'את → אחי', 'אחי → את', 'את → אחי']);
+  });
+});
+
+describe('around a circle', () => {
+  it('the number stays off the line up to the who-chip, and off the chip', () => {
+    for (let n = 1; n <= 6; n++) {
+      const events = Array.from({ length: n }, (_, i) => ev(i + 1, { who: 'אחי → את' }));
+      const L = layoutSpine(map(events));
+      for (const h of L.hubs.filter((x) => x.mode !== 'dot')) {
+        const r = h.badge.d / 2;
+        expect(h.badge.x - r, `${n} events: the tie at x ${h.x}`).toBeGreaterThan(h.x + 2);
+        for (const c of L.chips) {
+          const nx = Math.max(c.x, Math.min(h.badge.x, c.x + c.w));
+          const ny = Math.max(c.y, Math.min(h.badge.y, c.y + c.h));
+          expect(Math.hypot(h.badge.x - nx, h.badge.y - ny), `${n} events: chip "${c.text}"`).toBeGreaterThan(r);
+        }
+      }
+    }
+  });
+});

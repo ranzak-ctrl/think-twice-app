@@ -44,6 +44,25 @@ const TOP = 74; // under the backdrop strip
 const BOTTOM = SIZE - 34; // over the legend
 const RIGHT = SIZE - 30;
 const LEFT = 30;
+// The ends of the time ("קודם", "אחר כך") stand at the two ends of the axis, and
+// no event may reach them (16.12.2026: with four to six events the first and the
+// last circle touched the words). The words sit as far out as the square allows,
+// and the slots start this far in from each end — no more, so a who-line that
+// fitted its slot before still fits ("את → אחי" at six events).
+const START_ROOM = 4;
+const END_ROOM = 16;
+// The words at the ends: centred on these, a little above the axis.
+const ENDS_FS = 12;
+const END_WORDS = { start: 'קודם', end: 'אחר כך' };
+const ENDS_X = { start: SIZE - 17, end: 24 };
+// A circle's number sits on its ring, high on the right — clear of the first line
+// of its words (16.12.2026: at 60, 76 and 100 the badge touched "אחי אמר") and of
+// the line up to the who-chip above it.
+const BADGE_ANGLE = (64 * Math.PI) / 180; // from the axis, up and to the right
+const BADGE_OUT = 3; // past the disc, onto the ring
+// The line that says the order is not settled sits under the periods, never on
+// them: the periods end this much higher while it is shown.
+const CAPTION_ROOM = 20;
 
 const charsIn = (width, fs) => Math.max(2, Math.floor(width / (fs * CHAR_EM)));
 
@@ -154,13 +173,15 @@ export function layoutSpine(map, size = SIZE) {
   const slotsTotal = events.length + forks.length;
   const rows = Math.max(1, Math.ceil(slotsTotal / PER_ROW));
   const perRow = Math.max(1, Math.ceil(slotsTotal / rows));
-  const rowH = (BOTTOM - TOP) / rows;
+  const caption = events.length > 1 && order ? 'הסדר עוד לא ברור — הוא יתברר בהמשך' : null;
+  const bottom = caption ? BOTTOM - CAPTION_ROOM : BOTTOM;
+  const rowH = (bottom - TOP) / rows;
   const axisY = (r) => Math.round(TOP + rowH * r + rowH * (rows > 1 ? 0.42 : 0.4));
-  const slotW = (RIGHT - LEFT) / Math.max(1, perRow);
+  const slotW = (RIGHT - LEFT - START_ROOM - END_ROOM) / Math.max(1, perRow);
   const place = (i) => {
     const r = Math.floor(i / perRow);
     const k = i % perRow;
-    return { r, x: Math.round(RIGHT - slotW * (k + 0.5)), y: axisY(r) };
+    return { r, x: Math.round(RIGHT - START_ROOM - slotW * (k + 0.5)), y: axisY(r) };
   };
 
   const d = S.mode === 'dot' ? S.d : Math.min(S.d, Math.round(slotW - 14), Math.round(rowH * 0.42));
@@ -196,7 +217,20 @@ export function layoutSpine(map, size = SIZE) {
     const provisional = order || Boolean(e.provisional);
     const per = charsIn(S.mode === 'dot' ? slotW - 6 : d * 0.78, S.mode === 'dot' ? S.labelFs : S.fs);
     const label = wrap(e.label, per, S.mode === 'dot' ? 2 : 3);
-    hubs.push({ id: e.id, n: i + 1, x, y, d, r, mode: S.mode, provisional, label, fs: S.mode === 'dot' ? S.labelFs : S.fs, phase: e.phase || 'during' });
+    const hub = { id: e.id, n: i + 1, x, y, d, r, mode: S.mode, provisional, label, fs: S.mode === 'dot' ? S.labelFs : S.fs, phase: e.phase || 'during' };
+    if (S.mode !== 'dot') {
+      // The words centred in the circle, line under line; the number on the ring.
+      const lineH = S.fs + 3;
+      const first = y - ((label.length - 1) * lineH) / 2 + S.fs * 0.36;
+      hub.lines = label.map((text, j) => ({ text, y: Math.round((first + j * lineH) * 10) / 10 }));
+      const bd = Math.max(18, Math.round(d * 0.22));
+      hub.badge = {
+        x: Math.round(x + (R + BADGE_OUT) * Math.cos(BADGE_ANGLE)),
+        y: Math.round(y - (R + BADGE_OUT) * Math.sin(BADGE_ANGLE)),
+        d: bd,
+      };
+    }
+    hubs.push(hub);
     const below = y + R + (S.mode === 'dot' ? 8 + label.length * (S.labelFs + 2) : 0);
     stack(x, y - R, -1, peopleOf(e, map?.agents, S.mode === 'dot'), S.people, (it) => it.kind);
     stack(x, below, 1, (byEvent.get(e.id) ?? []).map((n) => ({ kind: INNER_KIND[n.kind] ?? 'thought', text: n.label })), S.inner, (it) => it.kind);
@@ -216,9 +250,10 @@ export function layoutSpine(map, size = SIZE) {
   if (!events.length && loose.length) {
     const y = axisY(0);
     const shown = loose.slice(0, 4);
-    const w = Math.min(150, (RIGHT - LEFT) / shown.length - 10);
+    const span = RIGHT - LEFT - START_ROOM - END_ROOM;
+    const w = Math.min(150, span / shown.length - 10);
     shown.forEach((n, k) => {
-      const x = Math.round(RIGHT - (RIGHT - LEFT) / shown.length * (k + 0.5));
+      const x = Math.round(RIGHT - START_ROOM - (span / shown.length) * (k + 0.5));
       const kind = INNER_KIND[n.kind] ?? 'thought';
       chips.push({ id: n.id, kind, text: fit(n.label, w - 26, 13), x: Math.round(x - w / 2), y: y + 30, w, h: 26, fs: 13 });
       lines.push({ kind, x1: x, y1: y + 4, x2: x, y2: y + 30 });
@@ -277,9 +312,16 @@ export function layoutSpine(map, size = SIZE) {
     carries,
     bands: periodBands,
     ground,
-    // Said once, under the drawing, while the order is not settled.
-    caption: events.length > 1 && order ? 'הסדר עוד לא ברור — הוא יתברר בהמשך' : null,
+    // Said once, under the drawing, while the order is not settled — under the
+    // periods, which end higher to leave it room.
+    caption,
+    captionY: size - 40,
     start: { x: RIGHT + 14, y: axisY(0) },
     end: { x: LEFT - 6, y: axisY(rows - 1) },
+    // The two ends of the time, in the room the slots leave them at each end.
+    ends: [
+      { id: 'start', text: END_WORDS.start, x: ENDS_X.start, y: axisY(0) - 14, fs: ENDS_FS, w: Math.round(END_WORDS.start.length * ENDS_FS * CHAR_EM) },
+      { id: 'end', text: END_WORDS.end, x: ENDS_X.end, y: axisY(rows - 1) - 14, fs: ENDS_FS, w: Math.round(END_WORDS.end.length * ENDS_FS * CHAR_EM) },
+    ],
   };
 }
