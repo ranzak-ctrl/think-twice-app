@@ -602,7 +602,8 @@ button {
 .mp-group-label {
   font-size: 10px;
   fill: var(--text-faint);
-  text-anchor: end;
+  /* RTL text: `start` is the right edge, which sits just inside the box's. */
+  text-anchor: start;
 }
 
 /* Who did it. Solid — he said so — and lighter than the spine, because the map's
@@ -658,7 +659,7 @@ button {
 .mp-ground-label {
   font-size: 10px;
   fill: var(--text-faint);
-  text-anchor: end;
+  text-anchor: start; /* the right edge, inside the band's */
 }
 
 /* A standing state carries a lighter outline than a beat on the route. It is no
@@ -687,7 +688,11 @@ button {
   opacity: 0.65;
 }
 
-.mp text {
+/* The defaults for every word in the drawing, at no specificity (`:where`), so the
+   rules for each kind of word above and below win. As `.mp text` this rule
+   outranked them all, and since 9.2026 every name, column name and who-line was
+   drawn in full ink and centred, whatever its own rule said (found 16.12.2026). */
+:where(.mp) text {
   fill: var(--text);
   font-family: var(--font);
   text-anchor: middle;

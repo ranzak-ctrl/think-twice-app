@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { spread, boxOf } from '../../src/ui/StoryMap.jsx';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import StoryMap, { spread, boxOf } from '../../src/ui/StoryMap.jsx';
 
 // Nothing may print on top of anything else in a column. Ran's screenshot of
 // 5.9.2026 shows two names landing at the same height and running together into
@@ -100,5 +102,45 @@ describe('a container never encloses someone it does not hold', () => {
 
   it('draws nothing for a container whose members are not on the map', () => {
     expect(boxOf(group(['actor:ghost', 'actor:nobody']), new Map())).toBeNull();
+  });
+});
+
+// A cube's `who` line ("אתה → הבת") sits over its top edge, and the first cube in a
+// column sits right under the column's name. On the QA link (16.12.2026) the two
+// printed into each other. The names are 10px and the line 9.5px, so their
+// baselines need about 12.5px between them to clear with a little air.
+describe("a cube's who-line never prints into its column's name", () => {
+  const board = (stations) => ({
+    isEmpty: false,
+    form: 'sequence',
+    stations,
+    ground: [],
+    agents: [],
+    containers: [],
+    links: [],
+    arcs: [],
+    forks: [],
+  });
+  const ys = (html, cls) =>
+    [...html.matchAll(new RegExp(`<text class="${cls}"[^>]*?\\sy="([-\\d.]+)"`, 'g'))].map((m) => Number(m[1]));
+  const draw = (stations) =>
+    renderToString(createElement(StoryMap, { map: board(stations) })).replace(/<!-- -->/g, '');
+
+  it('keeps the first caption clear of the column names', () => {
+    const html = draw([
+      { id: 'b1', kind: 'action', label: 'צעקתי על הבת', who: 'אתה → הבת' },
+      { id: 'f1', kind: 'feeling', label: 'כעס' },
+    ]);
+    const labels = ys(html, 'mp-col-label');
+    const who = ys(html, 'mp-who');
+    expect(labels.length).toBeGreaterThan(0);
+    expect(who.length).toBe(1);
+    for (const y of labels) expect(who[0] - y).toBeGreaterThanOrEqual(12.5);
+  });
+
+  it('leaves a map with no captions where it was', () => {
+    const html = draw([{ id: 'b1', kind: 'action', label: 'צעקתי על הבת' }]);
+    expect(ys(html, 'mp-who')).toEqual([]);
+    expect(ys(html, 'mp-col-label')).toEqual([20]);
   });
 });

@@ -298,7 +298,13 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
     by += rowH(row) + 10;
   }
   const bandBottom = band.length ? by + 4 : 0;
-  const colTop = bandBottom + 46;
+  // A cube's `who` line sits over its top edge, and the first cube in a column sits
+  // right under the column's name: on the QA link (16.12.2026) "אתה → הבת" printed
+  // into "פעולות". When any cube carries one, the columns start lower and their names
+  // stay where they were.
+  const whoRoom = stations.some((n) => n.who) ? 12 : 0;
+  const colTop = bandBottom + 46 + whoRoom;
+  const colLabelY = colTop - 26 - whoRoom;
   const step = 78;
 
   // ── the events column: the sequence, one column deep ──
@@ -501,7 +507,7 @@ function Board({ form, stations, ground, agents, containers, links, arcs, forks 
           these are the three words Ran used for them. */}
       {Object.entries(COLS).map(([key, col]) =>
         (key === 'actors' ? cast.length : (key === 'events' ? events.length : meaning.length)) ? (
-          <text key={key} className="mp-col-label" x={col.cx} y={colTop - 26}>{col.label}</text>
+          <text key={key} className="mp-col-label" x={col.cx} y={colLabelY}>{col.label}</text>
         ) : null,
       )}
 
