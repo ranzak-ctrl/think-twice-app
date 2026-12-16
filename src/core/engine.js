@@ -22,7 +22,7 @@ import { REGISTRAR_ENABLED } from './promptBuilder.js';
 import { checkGuidelines } from './guidelines.js';
 import { createState, appendDecisionLog } from './state.js';
 import { route, Decision } from './router.js';
-import { pendingIntake, answerIntake, addressOf, withoutPrivateAnswers, withoutPrivateWords, privateWords } from './intake.js';
+import { pendingIntake, answerIntake, addressOf, withoutPrivateAnswers, withoutPrivateWords, exportWords } from './intake.js';
 import { runTurn, generateStageOpener, addUsage } from './session.js';
 import { buildMap } from './storyMap.js';
 import { renderEvent } from './eventView.js';
@@ -97,7 +97,7 @@ export function createEngine({ pack, prompts, complete } = {}) {
     // Any other part of that file a model wrote (its replies, the drawing), with the
     // name withheld wherever it stands as a word. The person's own words are not
     // passed through this.
-    withoutPrivateWords: (value, state) => withoutPrivateWords(value, privateWords(state, pack)),
+    withoutPrivateWords: (value, state) => withoutPrivateWords(value, exportWords(state, pack)),
     // The two projections a shell shows, bound to this interview's pack: what the
     // map may draw and the account may recite depends on which slots the pack bars,
     // so a shell that drew through these cannot apply another interview's rules.

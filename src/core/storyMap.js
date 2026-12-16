@@ -84,7 +84,7 @@
 // than because it is good.
 
 import { buildCast, SELF_ADDRESS } from './story.js';
-import { intakeBackground, selfLabelFor, privateWords, isPrivateName } from './intake.js';
+import { intakeBackground, selfLabelFor, selfNames, isPrivateName, isPersonEntry } from './intake.js';
 import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
@@ -284,24 +284,29 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // The person, named the way they chose to be addressed (intake.js; "אתה" for
   // an interview with no intake, as before).
   const SELF = selfLabelFor(state, pack, SELF_ADDRESS);
-  // A model that entered the person by the name from the intake entered the
-  // person (Ran, 16.12.2026: the name is kept in the person's file, and the
-  // drawing names the person by the form of address). mergeActorMap stores such an
-  // entry as the person; this also covers a state recorded before it did. One
-  // person, one cube: the first entry for the person stands.
-  const selfWords = privateWords(state, pack);
-  const isPersonEntry = (id) => {
-    const entry = state?.actorMap?.[id];
-    const [one] = entry ? buildCast({ [id]: entry }) : [];
-    return Boolean(one) && (one.label === SELF_ADDRESS || isPrivateName(one.label, selfWords));
-  };
+  // A model that entered the person in the cast by the name from the intake
+  // entered the person (Ran, 16.12.2026: the name is kept in the person's file,
+  // and the drawing names the person by the form of address). The state keeps
+  // what the model wrote; the drawing decides. The person is drawn once, under
+  // the first of their entries; every other character keeps its own cube, as
+  // buildCast left it (router-guard, 16.12.2026).
+  const names = selfNames(state, pack);
+  const personIds = new Set(
+    Object.entries(state?.actorMap ?? {}).filter(([id, a]) => isPersonEntry(id, a, names)).map(([id]) => id),
+  );
   // The person, under any id: 'self' and its aliases, the name, or an entry of the
-  // cast that is the person under an id of its own (drawn once, under the first).
-  const isPersonRef = (id) => isSelf(id) || isPrivateName(id, selfWords) || isPersonEntry(id);
-  const seenLabels = new Set();
+  // cast that is the person under an id of its own.
+  const isPersonRef = (id) => isSelf(id) || isPrivateName(id, names) || personIds.has(id);
+  let personDrawn = false;
   const cast = buildCast(state?.actorMap)
-    .map((a) => ({ ...a, label: a.label === SELF_ADDRESS || isPrivateName(a.label, selfWords) ? SELF : shorten(a.label) }))
-    .filter((a) => (seenLabels.has(a.label) ? false : seenLabels.add(a.label)));
+    .map((a) => (personIds.has(a.id) || a.label === SELF_ADDRESS ? { ...a, label: SELF, person: true } : { ...a, label: shorten(a.label) }))
+    .filter((a) => {
+      if (!a.person) return true;
+      if (personDrawn) return false;
+      personDrawn = true;
+      return true;
+    })
+    .map(({ person: _person, ...a }) => a);
 
   // ── WHO DID WHAT, AND TO WHOM ──
   // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —

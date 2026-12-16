@@ -28,7 +28,7 @@ import { APP_VERSION } from '../adapters/appVersion.js';
 import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
 import { withoutTrailingNotice, retryTarget } from './lostTurn.js';
-import { textFor } from '../core/intake.js';
+import { textFor, WITHHELD } from '../core/intake.js';
 
 // Why an export was not loaded — said plainly to whoever chose the file.
 const IMPORT_REFUSAL = {
@@ -372,7 +372,9 @@ export default function App({ onUnauthorized }) {
           setIntakeRedirect(null);
           setHistory([
             ...(asked ? [{ role: 'assistant', content: asked.ask, at: now }] : []),
-            ...(typed ? [{ role: 'user', content: typed, at: now }] : []),
+            // The answer to a private question (the name) is on screen like
+            // everything the person typed, and stays out of the testers' export.
+            ...(typed ? [{ role: 'user', content: typed, at: now, ...(asked?.private ? { private: true } : {}) }] : []),
             { role: 'assistant', content: out.reply, at: now },
           ]);
           return;
@@ -491,20 +493,24 @@ export default function App({ onUnauthorized }) {
     // The name from the intake stays in the person's own file only (Ran,
     // 16.12.2026): this export carries the state, and the map built from it,
     // with it withheld — and with it withheld from whatever a model wrote: the
-    // interviewer's messages, the drawing, the raw replies. The person's own
-    // words in the chat go out as they were said.
+    // interviewer's messages, the drawing (the SVG and the PNG made from it),
+    // the raw replies, the testers' rewrites. The person's own words in the chat
+    // go out as they were said — except an answer to a private intake question,
+    // which a safety stop put into the chat (marked `private`).
     const shared = interview.withoutPrivate(state);
     const unnamed = (value) => interview.withoutPrivateWords(value, state);
+    const said = (m) => (m.role !== 'user' ? unnamed(m) : m.private ? { ...m, content: WITHHELD } : m);
+    const drawing = unnamed(mapSvg);
     const payload = buildSessionExport({
       pack: interview.pack,
       appVersion: APP_VERSION,
       bundle: bundleName(),
       exportedAt: new Date().toISOString(),
-      history: history.map((m) => (m.role === 'user' ? m : unnamed(m))),
+      history: history.map(said),
       state: shared,
-      revisions,
+      revisions: revisions.map((r) => ({ ...unnamed(r), discarded: (r.discarded ?? []).map(said) })),
       map: shared === state ? map : interview.buildMap(shared),
-      mapSvg: unnamed(mapSvg),
+      mapSvg: drawing,
       model: { configured: chooseModel(), served: servedModels },
       failures,
       failedReplies: unnamed(failedReplies),
@@ -516,8 +522,8 @@ export default function App({ onUnauthorized }) {
     download(json, `think-twice-session-${stamp}.json`);
     URL.revokeObjectURL(json);
 
-    if (mapSvg) {
-      const png = await rasterize(mapSvg);
+    if (drawing) {
+      const png = await rasterize(drawing);
       // Same stamp as the transcript, so the pair stays obvious in a folder.
       if (png) download(png, `think-twice-map-${stamp}.png`);
     }

@@ -6,7 +6,7 @@ export const SLOT_UNKNOWN = 'U';
 // The registrar's ledger. This import used to be circular (eventRecord.js read the
 // barred slots from here); both now read them from the pack, so it is not.
 import { createEventRecord } from './eventRecord.js';
-import { createIntake, isPrivateName } from './intake.js';
+import { createIntake } from './intake.js';
 // The graph's vocabulary lives in one module now — see vocabulary.js for why.
 // Re-exported here because story.js and the tests already import these names
 // from state.js, and moving a definition should not move an import path.
@@ -590,21 +590,11 @@ export function mergeGroups(state, reported, pack = DEFAULT_PACK) {
 // the gate.
 export const ACTOR_ACTIONS_MAX = 12;
 
-// `selfWords` — the name the person gave in the intake (intake.js privateWords).
-// A model that enters the person in the cast by that name has entered the person:
-// the entry is stored as "אני", which the cast draws in the form of address the
-// person chose, and an entry with no id of its own takes the person's id, 'self'.
-// A model's own id is kept, so what it already tied to that id stays tied. So the
-// name is never a cast label (Ran, 16.12.2026: it is kept in the person's
-// encrypted file and nowhere else).
-export function mergeActorMap(state, reported, { selfWords = [] } = {}) {
+export function mergeActorMap(state, reported) {
   const byId = { ...(state.actorMap ?? {}) };
   for (const a of Array.isArray(reported) ? reported : []) {
-    const written = typeof a?.label === 'string' ? a.label.trim() : '';
-    const named = isPrivateName(written, selfWords);
-    const label = named ? 'אני' : written;
-    const ownId = typeof a?.id === 'string' && a.id.trim() ? a.id.trim() : '';
-    const id = ownId || (named ? 'self' : label);
+    const label = typeof a?.label === 'string' ? a.label.trim() : '';
+    const id = typeof a?.id === 'string' && a.id.trim() ? a.id.trim() : label;
     if (!id) continue;
     const prev = byId[id] ?? { label: '', role: '', relation: '', clear: true, actions: [] };
     // Append only this turn's new actions (deduped) — the model sends deltas.

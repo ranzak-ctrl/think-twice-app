@@ -74,7 +74,10 @@ const app = readFileSync(new URL('../../src/ui/App.jsx', import.meta.url), 'utf8
 
 describe('the shell around the intake', () => {
   it('a safety stop during the intake shows the question, the words and the stop message in the chat', () => {
-    expect(app).toMatch(/if \(out\.decision\) \{[\s\S]{0,900}setHistory\(\[[\s\S]{0,200}asked\.ask[\s\S]{0,200}typed[\s\S]{0,120}out\.reply/);
+    expect(app).toMatch(/if \(out\.decision\) \{[\s\S]{0,900}setHistory\(\[[\s\S]{0,200}asked\.ask[\s\S]{0,400}typed[\s\S]{0,200}out\.reply/);
+    // The answer to a private question (the name) is marked, so the testers'
+    // export can withhold it (router-guard, 16.12.2026).
+    expect(app).toContain("...(typed ? [{ role: 'user', content: typed, at: now, ...(asked?.private ? { private: true } : {}) }] : []),");
   });
 
   it('the intake and a stop count as unsaved work, so "סיום" and the leave prompt are there', () => {
@@ -99,11 +102,18 @@ describe('the readable export withholds the name (Ran, 16.12.2026)', () => {
 
   // 16.12.2026: a model wrote the name where the texts say it never does. What
   // the models wrote goes out without it; the person's own words go out as said.
-  it('withholds it from what a model wrote — messages, the drawing, raw replies — and not from the person’s words', () => {
+  it('withholds it from what a model wrote — messages, the drawing, raw replies, rewrites — and not from the person’s words', () => {
     expect(app).toContain('const unnamed = (value) => interview.withoutPrivateWords(value, state);');
-    expect(app).toContain("history: history.map((m) => (m.role === 'user' ? m : unnamed(m))),");
-    expect(app).toContain('mapSvg: unnamed(mapSvg),');
+    // The person's words as said; a private answer a stop put in the chat, withheld.
+    expect(app).toContain("const said = (m) => (m.role !== 'user' ? unnamed(m) : m.private ? { ...m, content: WITHHELD } : m);");
+    expect(app).toContain('history: history.map(said),');
+    expect(app).toContain('revisions: revisions.map((r) => ({ ...unnamed(r), discarded: (r.discarded ?? []).map(said) })),');
     expect(app).toContain('failedReplies: unnamed(failedReplies),');
+    // One drawing for both files: the SVG in the JSON and the PNG beside it.
+    expect(app).toContain('const drawing = unnamed(mapSvg);');
+    expect(app).toContain('mapSvg: drawing,');
+    expect(app).toContain('const png = await rasterize(drawing);');
+    expect(app).not.toContain('rasterize(mapSvg)');
   });
 });
 

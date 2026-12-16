@@ -29,6 +29,8 @@
 // `intake: null` and goes straight to the chat.
 
 import { preCheck } from '../safety/index.js';
+import { isSelf } from './eventRecord.js';
+import { buildCast, SELF_ADDRESS } from './story.js';
 
 export const INTAKE_KINDS = ['text', 'choice'];
 export const ADDRESS_FORMS = ['male', 'female', 'neutral'];
@@ -81,6 +83,9 @@ export function pendingIntake(state, pack) {
       ? q.options.map((o) => ({ id: o.id, text: textFor(o.text, address), other: o.other === true }))
       : null,
     numeric: q.numeric === true,
+    // A private answer (the name) is withheld from every file but the person's own,
+    // including the transcript a safety stop puts it in (App.jsx).
+    private: q.private === true,
     index: s.step,
     count: intake.questions.length,
   };
@@ -175,8 +180,19 @@ export function selfLabelFor(state, pack, fallback = 'אתה') {
 // A question marked `private` in the pack (the name) is interview content like
 // any other — in the tab's memory, in the person's encrypted file, on the screen
 // — and is withheld from every other file the app writes: the testers' readable
-// export takes the state through this. What the person said in the chat is not
-// touched; only the intake's own answer is withheld.
+// export takes the state through this.
+//
+// …AND OUT OF WHAT THE MODELS WROTE (16.12.2026). Every model is told the name is
+// background and is never written. On the QA link one wrote it anyway, as the
+// person's own entry in the cast: the drawing said "נועה" where it says "את", and
+// the testers' export would have carried the name. The state keeps what the
+// models wrote — it is the tab's memory and the person's own file, and the cast
+// is what the Router's gate reads (router-guard, 16.12.2026: relabelling there
+// let an unclear namesake vanish into the person). The two projections decide:
+// the drawing draws such an entry as the person (storyMap.js), and this export
+// sends it out as the person, without the name, wherever a model wrote it — the
+// cast, the record, the intake agent's own line. The person's own words in the
+// chat are not touched; their typed answers here are, only where private.
 export const WITHHELD = '—';
 export function withoutPrivateAnswers(state, pack) {
   const intake = intakeOf(pack);
@@ -184,73 +200,144 @@ export function withoutPrivateAnswers(state, pack) {
   if (!intake || !answers) return state;
   const hidden = intake.questions.filter((q) => q.private && answers[q.id]).map((q) => q.id);
   if (!hidden.length) return state;
-  // What the models wrote goes out without the name too (below). The state holds
-  // no words of the person's own: the chat is not in it. A cast entry a model named
-  // by the name is the person, and goes out as the person ("אני"), so the drawing
-  // built from this file draws the person where the screen did.
-  const words = privateWords(state, pack);
+  const names = selfNames(state, pack);
+  const words = exportWords(state, pack);
   const { intake: _intake, ...rest } = state;
+  // The person's entries in the cast go out as the person, under "אני", so the
+  // drawing built from this file draws the person where the screen did.
   if (rest.actorMap && typeof rest.actorMap === 'object') {
     rest.actorMap = Object.fromEntries(
-      Object.entries(rest.actorMap).map(([id, a]) => [id, a && isPrivateName(a.label, words) ? { ...a, label: 'אני' } : a]),
+      Object.entries(rest.actorMap).map(([id, a]) => [id, isPersonEntry(id, a, names) ? { ...a, label: 'אני' } : a]),
     );
   }
-  const kept = { ...answers };
-  for (const id of hidden) kept[id] = { value: null, text: WITHHELD, withheld: true };
+  // The answers: the private ones withheld; the others as the person typed them,
+  // but the intake agent's line (`point`) is a model's, and goes out without it.
+  const kept = {};
+  for (const [id, a] of Object.entries(answers)) {
+    if (hidden.includes(id)) kept[id] = { value: null, text: WITHHELD, withheld: true };
+    else kept[id] = a && typeof a.point === 'string' ? { ...a, point: withoutPrivateWords(a.point, words) } : a;
+  }
   return { ...withoutPrivateWords(rest, words), intake: { ...state.intake, answers: kept } };
 }
 
-// ── …AND OUT OF WHAT THE MODELS WROTE (16.12.2026) ──
-// Every model is told the name is background and is never written. On the QA link
-// one wrote it anyway, as the person's own entry in the cast: the drawing said
-// "נועה" where it says "את", and the testers' export carried the name. The code
-// decides: a cast entry named by the name is the person (mergeActorMap in
-// state.js, and the drawing in storyMap.js), and the testers' export withholds the
-// name wherever a model wrote it as a word. The person's own words in the chat are
-// not touched.
-//
-// The words: the private answer as typed, and, for an answer of two or three words
-// ("נועה כהן", "קוראים לי נועה"), each of them but the words that only introduce a
-// name. Lower-cased, so a name in Latin letters matches however it is written.
-const NAME_FILLER = new Set(['אני', 'שמי', 'קוראים', 'לי', 'השם', 'שלי', 'זה', 'זו', 'שם', 'my', 'name', 'is', 'i', 'am', "i'm", 'im', 'me']);
-const NAME_EDGE = /^[^A-Za-z0-9א-ת]+|[^A-Za-z0-9א-ת]+$/g;
+// The words, lower-cased so a name in Latin letters matches however it is
+// written. Letters, marks and digits of any script make a word (Cyrillic, Arabic,
+// accented Latin), so a name in any of them is a name.
+const NAME_FILLER = new Set([
+  'אני', 'שמי', 'קוראים', 'לי', 'השם', 'שלי', 'זה', 'זו', 'שם', 'לא', 'כן', 'היי', 'הי', 'שלום', 'אה', 'טוב',
+  'בסדר', 'משנה', 'רוצה', 'להגיד', 'מעדיף', 'מעדיפה', 'בלי', 'פשוט',
+  'my', 'name', 'is', 'i', 'am', "i'm", 'im', 'me', 'hi', 'hello', 'call',
+]);
+const NAME_EDGE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 const nameWord = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().replace(NAME_EDGE, '').toLowerCase();
-export function privateWords(state, pack) {
+// A word of an answer that could be a name: not a word that only introduces one,
+// not a number ("דנה, 34"), and two characters at least.
+const namePart = (w) => w.length >= 2 && !NAME_FILLER.has(w) && !/^\p{N}+$/u.test(w);
+function privateAnswerTexts(state, pack) {
   const intake = intakeOf(pack);
   const answers = state?.intake?.answers;
   if (!intake || !answers) return [];
+  return intake.questions
+    .filter((q) => q.private)
+    .map((q) => answers[q.id])
+    .filter((a) => a && !a.withheld && typeof a.text === 'string')
+    .map((a) => nameWord(a.text))
+    .filter((whole) => whole.length >= 2);
+}
+
+// What the export withholds: the private answer as typed, and, for an answer of
+// two or three words ("נועה כהן", "קוראים לי נועה"), each word of it that could be
+// a name. Wide on purpose: a word left in is the name leaving the person's file.
+export function privateWords(state, pack) {
   const out = new Set();
-  for (const q of intake.questions) {
-    const a = answers[q.id];
-    if (!q.private || !a || a.withheld || typeof a.text !== 'string') continue;
-    const whole = nameWord(a.text);
-    if (whole.length >= 2) out.add(whole);
-    const parts = whole.split(' ');
+  for (const whole of privateAnswerTexts(state, pack)) {
+    out.add(whole);
+    const parts = whole.split(' ').map(nameWord);
     if (parts.length < 2 || parts.length > 3) continue;
-    for (const part of parts.map(nameWord)) {
-      if (part.length >= 2 && !NAME_FILLER.has(part)) out.add(part);
-    }
+    for (const part of parts) if (namePart(part)) out.add(part);
   }
   return [...out];
 }
 
+// Who is the person in the cast: the answer as typed, and its first word that
+// could be a name. Narrow on purpose (router-guard, 16.12.2026): with every word,
+// "יוסי לוי" made a commander labelled "לוי" the person.
+export function selfNames(state, pack) {
+  const out = new Set();
+  for (const whole of privateAnswerTexts(state, pack)) {
+    out.add(whole);
+    const parts = whole.split(' ').map(nameWord);
+    if (parts.length < 2 || parts.length > 3) continue;
+    const first = parts.find(namePart);
+    if (first) out.add(first);
+  }
+  return [...out];
+}
+
+// Everything the testers' export withholds for this state: the private words, and
+// the ids under which the cast keeps the person — a registrar that keys the person
+// "noa" has written the name in Latin letters, in the key and in every beat that
+// names it (router-guard, 16.12.2026). Nothing when nothing is private.
+export function exportWords(state, pack) {
+  const words = privateWords(state, pack);
+  if (!words.length) return [];
+  const names = selfNames(state, pack);
+  const ids = Object.entries(state?.actorMap ?? {})
+    .filter(([id, a]) => !isSelf(id) && isPersonEntry(id, a, names))
+    .map(([id]) => nameWord(id))
+    .filter((w) => w.length >= 2);
+  return [...new Set([...words, ...ids])];
+}
+
 // Whether a name a model wrote (a cast label, an actor id) is the person's own.
-export const isPrivateName = (name, words) => words.length > 0 && words.includes(nameWord(name));
+// A trailing note in brackets is not part of the name: "נועה (המספרת)".
+export const isPrivateName = (name, names) =>
+  names.length > 0 && names.includes(nameWord(String(name ?? '').replace(/\s*\([^)]*\)\s*$/, '')));
+
+// Whether a cast entry is the person: the person's id, a label the cast reads as
+// the person ("אני", "המשתמש" — story.js), or the person's name as its label or id.
+export function isPersonEntry(id, entry, names) {
+  if (isSelf(id)) return true;
+  const label = typeof entry?.label === 'string' ? entry.label.trim() : '';
+  if (label && buildCast({ [id]: { label } })[0]?.label === SELF_ADDRESS) return true;
+  return isPrivateName(label, names) || isPrivateName(id, names);
+}
 
 // Every string in a value, keys included, with each private word withheld where it
-// stands as a word: alone, or behind Hebrew prefix letters ("ולנועה" → "ול—"). A
-// maqaf or a geresh ends a word; a letter or a vowel sign does not.
-const WORD_CHARS = 'A-Za-z0-9\\u05D0-\\u05EA\\u0591-\\u05BD';
+// stands as a word. A word of three characters or more is also caught behind
+// Hebrew prefix letters ("ולנועה" → "ול—"); a shorter one is not, or "בר" would
+// take "כבר" and "בן" would take "הבן". An apostrophe, a geresh or a typographic
+// quote inside a name match each other ("ג'ון", "ג׳ון"). Keys that become one
+// after the scrub keep apart: nothing in the value is overwritten.
+const WORD_CHARS = '\\p{L}\\p{M}\\p{N}';
+const APOSTROPHES = "['׳’`]";
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const pattern = (w) => escapeRegExp(w).replace(/['׳’`]/g, APOSTROPHES);
 export function withoutPrivateWords(value, words) {
-  if (!words?.length) return value;
-  const alternatives = [...words].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
-  const re = new RegExp(`(^|[^${WORD_CHARS}])([ובלמהשכ]{0,3})(${alternatives})(?=$|[^${WORD_CHARS}])`, 'gi');
-  const scrub = (s) => s.replace(re, (_, before, prefix) => `${before}${prefix}${WITHHELD}`);
+  const list = (words ?? []).filter((w) => typeof w === 'string' && w.length >= 2);
+  if (!list.length) return value;
+  const byLength = [...new Set(list)].sort((a, b) => b.length - a.length);
+  const long = byLength.filter((w) => [...w].length >= 3).map(pattern);
+  const short = byLength.filter((w) => [...w].length < 3).map(pattern);
+  const edge = `(^|[^${WORD_CHARS}])`;
+  const after = `(?=$|[^${WORD_CHARS}])`;
+  const res = [
+    long.length ? new RegExp(`${edge}([ובלמהשכ]{0,3})(${long.join('|')})${after}`, 'giu') : null,
+    short.length ? new RegExp(`${edge}()(${short.join('|')})${after}`, 'giu') : null,
+  ].filter(Boolean);
+  const scrub = (s) => res.reduce((t, re) => t.replace(re, (_, before, prefix) => `${before}${prefix}${WITHHELD}`), s);
   const walk = (v) => {
     if (typeof v === 'string') return scrub(v);
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [scrub(k), walk(x)]));
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const [k, x] of Object.entries(v)) {
+        let key = scrub(k);
+        for (let n = 2; key !== k && Object.prototype.hasOwnProperty.call(out, key); n++) key = `${scrub(k)}${n}`;
+        out[key] = walk(x);
+      }
+      return out;
+    }
     return v;
   };
   return walk(value);

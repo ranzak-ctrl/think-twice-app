@@ -69,7 +69,6 @@ import {
   recordGapObservation,
 } from './state.js';
 import { DEFAULT_PACK, castOf } from './pack.js';
-import { privateWords } from './intake.js';
 
 // The keys of a registrar report, and the stores they land in.
 const REPORT_LISTS = {
@@ -199,7 +198,7 @@ export function applyRegistrar(state, deltas, turn = 0, pack = DEFAULT_PACK) {
   // interview with no cast gate keeps the cast for the map and the account, and
   // derives nothing.
   if (deltas.actors?.length) {
-    next = mergeActorMap(next, deltas.actors, { selfWords: privateWords(next, pack) });
+    next = mergeActorMap(next, deltas.actors);
     const cast = castOf(pack);
     if (cast) {
       next = {
