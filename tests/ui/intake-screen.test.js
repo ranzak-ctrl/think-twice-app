@@ -97,3 +97,10 @@ describe('the readable export withholds the name (Ran, 16.12.2026)', () => {
     expect(app).toContain('map: shared === state ? map : interview.buildMap(shared),');
   });
 });
+
+describe('a file opened while a call is out (router-guard, 16.12.2026)', () => {
+  it('waits for confirmation, and the confirmation waits for the call', () => {
+    expect(app).toMatch(/if \(isDirty \|\| loading\) setPendingOpen\(opened\);/);
+    expect(app).toContain('onClick={() => applyOpened(pendingOpen)} disabled={loading}');
+  });
+});

@@ -621,8 +621,11 @@ export default function App({ onUnauthorized }) {
   };
 
   // Replacing a live interview with a file erases it, so it asks first.
+  // While a call is out, an opened file always waits for the person's confirmation:
+  // the call's answer would otherwise land on the file just opened (router-guard,
+  // 16.12.2026). The confirmation itself is held until the call has come back.
   const offerOpened = (opened) => {
-    if (isDirty) setPendingOpen(opened);
+    if (isDirty || loading) setPendingOpen(opened);
     else applyOpened(opened);
   };
 
@@ -869,7 +872,7 @@ export default function App({ onUnauthorized }) {
           onClose={() => setPendingOpen(null)}
           actions={
             <>
-              <button className="btn btn-primary" onClick={() => applyOpened(pendingOpen)}>
+              <button className="btn btn-primary" onClick={() => applyOpened(pendingOpen)} disabled={loading}>
                 <Upload />
                 לפתוח את הקובץ
               </button>
