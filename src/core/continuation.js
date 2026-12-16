@@ -18,7 +18,8 @@
 // that turn either way: the turn is scored and counted like any other, and a
 // registrar's question the yes puts off still counts as asked (session.js). The
 // question is put off once at most and asked the next time, so afterwards the
-// check can postpone a transition by a turn, and never bring one sooner.
+// check can postpone a transition by a turn for each question it put off, inside
+// rule 3's limit, and never bring one sooner.
 //
 // Portable like the rest of the core: the call is the injected `complete`.
 

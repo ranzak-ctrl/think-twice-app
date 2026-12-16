@@ -376,7 +376,7 @@ describe('the check can delay a transition, never hasten one', () => {
     expect(yes[1]).toMatchObject({ asked: true, note: false, ask: true });
   });
 
-  it('a "yes" on every message moves the stage at most one turn later than "no" on every message', async () => {
+  it('with one open question, a "yes" on every message moves the stage at most one turn later than "no" on every message', async () => {
     const at = (turns) => turns.findIndex((x) => x.stage !== 1) + 1;
     const no = await everyMessage(false);
     const yes = await everyMessage(true);
