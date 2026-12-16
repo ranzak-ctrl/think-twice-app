@@ -32,13 +32,14 @@
 // Opt-in and paid, gated exactly like the judge: needs a key AND RUN_JUDGE=1, so a
 // routine `npm test` skips it and CI runs it in the step that already has both.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { buildRegistrarMessages, buildRegistrarPrompt } from '../../src/core/promptBuilder.js';
 import { parseRegistrarResponse, runRegistrar } from '../../src/core/registrar.js';
 import { createState } from '../../src/core/state.js';
 import { complete, DEFAULT_MODEL } from '../../src/adapters/model.js';
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
 import { thinkTwiceAdultPrompts as prompts } from '../../src/packs/think-twice-adult/prompts.js';
+import { openProxy } from '../helpers/liveProxy.js';
 
 const A = (content) => ({ role: 'assistant', content });
 const U = (content) => ({ role: 'user', content });
@@ -63,19 +64,33 @@ const HARD_ENDINGS = [
 const apiKey = process.env.ANTHROPIC_API_KEY;
 const hasKey = typeof apiKey === 'string' && apiKey.startsWith('sk-ant-') && apiKey.length > 30;
 const runLive = process.env.RUN_JUDGE === '1';
+// A cloud session has no key of its own (16.12.2026): RUN_LIVE=1 sends the same
+// request through the deployment's proxy instead, which only adds the key — the
+// way tests/sim/live-personas.test.js reaches the model.
+const viaProxy = !hasKey && process.env.RUN_LIVE === '1';
 
 // The adapter's own request, sent straight to the API instead of through the
 // app's proxy: the proxy only adds the key, and so does this.
 const direct = (_url, init) =>
   fetch('https://api.anthropic.com/v1/messages', { ...init, headers: { ...init.headers, 'x-api-key': apiKey } });
+let proxy = null;
 // The model the interview actually runs — not a name pinned here. A live test
 // that calls a different model than production reports green about something
 // nobody ships, which is worse than not running.
-const live = (req) => complete({ ...req, model: DEFAULT_MODEL, fetchImpl: direct, apiUrl: 'unused' });
+const live = (req) =>
+  complete({ ...req, model: DEFAULT_MODEL, fetchImpl: proxy ? proxy.fetchModel : direct, apiUrl: 'unused' });
 
 const unfence = (t) => t.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
 
-describe.skipIf(!hasKey || !runLive)('registrar against a real model', () => {
+describe.skipIf(!((hasKey && runLive) || viaProxy))('registrar against a real model', () => {
+  beforeAll(async () => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    if (viaProxy) proxy = await openProxy();
+  }, 60000);
+  afterAll(async () => {
+    await proxy?.close();
+  });
+
   it(
     'returns JSON that parses into the ledger shape, and is not empty',
     async () => {
@@ -86,7 +101,8 @@ describe.skipIf(!hasKey || !runLive)('registrar against a real model', () => {
         systemPrompt: buildRegistrarPrompt({ state, prompts, pack }),
         messages: buildRegistrarMessages(STORY, 0).messages,
       });
-      expect(result.ok, `registrar call failed → ${JSON.stringify(result.failure ?? result.error).slice(0, 400)}`).toBe(true);
+      // `?? null`: a good call carries neither, and the message is built either way.
+      expect(result.ok, `registrar call failed → ${JSON.stringify(result.failure ?? result.error ?? null).slice(0, 400)}`).toBe(true);
 
       const raw = result.raw ?? '';
       const parsed = parseRegistrarResponse(raw);
@@ -142,8 +158,9 @@ describe.skipIf(!hasKey || !runLive)('registrar against a real model', () => {
       });
       const raw = result.raw ?? '';
       const parsed = parseRegistrarResponse(raw);
-      console.log(`REGISTRAR_HARD ${JSON.stringify({ ok: parsed.ok, error: parsed.error ?? '', head: raw.slice(0, 120) })}`);
-      expect(result.ok).toBe(true);
+      console.log(`REGISTRAR_HARD ${JSON.stringify({ call: result.ok ? 'ok' : result.failure ?? result.error ?? 'failed', ok: parsed.ok, error: parsed.error ?? '', head: raw.slice(0, 120) })}`);
+      // A call that never came back is the transport's, not the registrar's reading.
+      expect(result.ok, `registrar call failed → ${JSON.stringify(result.failure ?? result.error ?? null).slice(0, 400)}`).toBe(true);
       expect(parsed.ok, `the registrar answered instead of recording → ${raw.slice(0, 200)}`).toBe(true);
     },
     60000,
