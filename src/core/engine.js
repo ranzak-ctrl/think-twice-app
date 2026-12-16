@@ -73,6 +73,14 @@ export function createEngine({ pack, prompts, complete } = {}) {
   }
 
   const deps = { pack, prompts, complete };
+  // The words the testers' export withholds, once per state: the export passes
+  // every part of itself through them, the drawing word by word.
+  const exported = new WeakMap();
+  const wordsOf = (state) => {
+    if (!state || typeof state !== 'object') return exportWords(state, pack);
+    if (!exported.has(state)) exported.set(state, exportWords(state, pack));
+    return exported.get(state);
+  };
   return {
     pack,
     prompts,
@@ -97,7 +105,7 @@ export function createEngine({ pack, prompts, complete } = {}) {
     // Any other part of that file a model wrote (its replies, the drawing), with the
     // name withheld wherever it stands as a word. The person's own words are not
     // passed through this.
-    withoutPrivateWords: (value, state) => withoutPrivateWords(value, exportWords(state, pack)),
+    withoutPrivateWords: (value, state) => withoutPrivateWords(value, wordsOf(state)),
     // The two projections a shell shows, bound to this interview's pack: what the
     // map may draw and the account may recite depends on which slots the pack bars,
     // so a shell that drew through these cannot apply another interview's rules.

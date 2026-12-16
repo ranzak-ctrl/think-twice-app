@@ -84,7 +84,7 @@
 // than because it is good.
 
 import { buildCast, SELF_ADDRESS } from './story.js';
-import { intakeBackground, selfLabelFor, selfNames, isPrivateName, isPersonEntry, drawnAsPerson } from './intake.js';
+import { intakeBackground, selfLabelFor, selfNames, privateWords, isPrivateName, isPersonEntry, drawnAsPerson } from './intake.js';
 import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
@@ -287,30 +287,43 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // A model that entered the person in the cast by the name from the intake
   // entered the person (Ran, 16.12.2026: the name is kept in the person's file,
   // and the drawing names the person by the form of address). The state keeps
-  // what the model wrote; the drawing decides (router-guard, 16.12.2026, two
+  // what the model wrote; the drawing decides (router-guard, 16.12.2026, three
   // reviews):
   //   · who is the person: the person's id, a label that reads as the person, or
   //     the name — on an entry the model did not mark unclear (an unclear "דנה" is
-  //     a namesake the interview has not settled);
+  //     a namesake the interview has not settled, and keeps her own cube, her own
+  //     captions and her own arrows);
   //   · who is NAMED as the person: the same, but an entry under the person's id
-  //     with a label of its own keeps it (the parents' "את/ה");
+  //     with a label of its own keeps it (the parents' "את/ה") unless that label
+  //     carries the name;
   //   · the person is drawn once, under 'self' when there is such an entry, and
-  //     every reference to any of the person's ids — a caption, an arrow — goes
-  //     to that one cube. Every other character keeps its own cube.
+  //     every reference to any of the person's ids — a caption, an arrow, a box —
+  //     goes to that one cube. The person is decided before any other cube, so a
+  //     namesake with the same label never takes the person's place, nor the
+  //     person hers.
   const names = selfNames(state, pack);
-  const entries = Object.entries(state?.actorMap ?? {});
+  const words = privateWords(state, pack);
+  const actorMap = state?.actorMap ?? {};
+  const entries = Object.entries(actorMap);
   const personIds = new Set(entries.filter(([id, a]) => isPersonEntry(id, a, names)).map(([id]) => id));
-  const namedIds = new Set(entries.filter(([id, a]) => drawnAsPerson(id, a, names)).map(([id]) => id));
-  // The person, under any id: 'self' and its aliases, the name, or an entry of the
-  // cast that is the person under an id of its own.
-  const isPersonRef = (id) => isSelf(id) || isPrivateName(id, names) || personIds.has(id);
-  const built = buildCast(state?.actorMap).map((a) => ({
-    ...a,
-    person: personIds.has(a.id) || a.label === SELF_ADDRESS,
-    label: namedIds.has(a.id) || a.label === SELF_ADDRESS ? SELF : shorten(a.label),
-  }));
-  const drawnPerson = built.find((a) => a.person && isSelf(a.id)) ?? built.find((a) => a.person) ?? null;
-  const cast = built.filter((a) => !a.person || a === drawnPerson).map(({ person: _person, ...a }) => a);
+  // The person, under any id: 'self' and its aliases, an entry of the cast that is
+  // the person, or the name on a beat with no entry of its own.
+  const isPersonRef = (id) =>
+    isSelf(id) || personIds.has(id) || (!Object.prototype.hasOwnProperty.call(actorMap, id) && isPrivateName(id, names));
+  const personEntry = entries.find(([id]) => personIds.has(id) && isSelf(id)) ?? entries.find(([id]) => personIds.has(id)) ?? null;
+  const others = buildCast(Object.fromEntries(entries.filter(([id]) => !personIds.has(id))));
+  const othersById = new Map(others.map((a) => [a.id, a]));
+  const cast = [];
+  for (const [id, a] of entries) {
+    if (personEntry && id === personEntry[0]) {
+      const label = typeof a?.label === 'string' ? a.label.trim() : '';
+      cast.push({ id, label: drawnAsPerson(id, a, names, words) || !label ? SELF : shorten(label) });
+    } else if (othersById.has(id)) {
+      const other = othersById.get(id);
+      cast.push({ ...other, label: shorten(other.label) });
+    }
+  }
+  const drawnPerson = personEntry ? cast.find((a) => a.id === personEntry[0]) ?? null : null;
 
   // ── WHO DID WHAT, AND TO WHOM ──
   // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
@@ -323,7 +336,7 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // drawing is a thing to clear up, not a thing to hide (eventView.js does the same).
   const member = (id) => {
     if (typeof id !== 'string' || !id.trim()) return null;
-    if (isPersonRef(id)) return drawnPerson ? cast.find((a) => a.id === drawnPerson.id) ?? null : null;
+    if (isPersonRef(id)) return drawnPerson;
     return cast.find((a) => a.id === id) ?? null;
   };
   const nameFor = (id) => {
@@ -500,6 +513,9 @@ export function buildMap(state, pack = DEFAULT_PACK) {
     if (!e.confirmed || !['then', 'because', 'agent', 'echo'].includes(e.kind)) continue;
     if (drawnAsLink.has(e.id)) continue; // already the chain link between two neighbours
     if (!placedIds.has(e.from) || !placedIds.has(e.to)) continue;
+    // Two of the person's ids are one cube now: no arrow from the person to the
+    // person, and one arrow where two of the person's ids drew the same.
+    if (e.from === e.to || arcs.some((x) => x.from === e.from && x.to === e.to && x.kind === e.kind)) continue;
     arcs.push({ from: e.from, to: e.to, kind: e.kind });
   }
 
@@ -533,9 +549,12 @@ export function buildMap(state, pack = DEFAULT_PACK) {
     // Only what he confirmed. A box is a claim, and an unconfirmed one is a
     // clarification waiting to happen, not a thing to draw at him.
     if (!g.confirmed) continue;
-    const members = g.members.filter((m) => placedIds.has(m));
+    // The person's other ids are the one cube here too, and so is a perspective's
+    // owner: the person's own perspective is drawn as the person's.
+    const members = [...new Set(g.members.map(onePerson))].filter((m) => placedIds.has(m));
     if (members.length < 2) continue;
-    containers.push({ ...g, members });
+    const owner = typeof g.owner === 'string' && g.owner !== 'self' && isPersonRef(g.owner.replace(/^actor:/, '')) ? 'self' : g.owner;
+    containers.push({ ...g, members, ...(g.owner !== undefined ? { owner } : {}) });
   }
 
   const timeline = mapTimeline(pack);

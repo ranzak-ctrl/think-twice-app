@@ -207,7 +207,7 @@ export function withoutPrivateAnswers(state, pack) {
   // drawing built from this file draws the person where the screen did.
   if (rest.actorMap && typeof rest.actorMap === 'object') {
     rest.actorMap = Object.fromEntries(
-      Object.entries(rest.actorMap).map(([id, a]) => [id, drawnAsPerson(id, a, names) ? { ...a, label: 'אני' } : a]),
+      Object.entries(rest.actorMap).map(([id, a]) => [id, drawnAsPerson(id, a, names, words) ? { ...a, label: 'אני' } : a]),
     );
   }
   // The answers: the private ones withheld; the others as the person typed them,
@@ -220,57 +220,63 @@ export function withoutPrivateAnswers(state, pack) {
   return { ...withoutPrivateWords(rest, words), intake: { ...state.intake, answers: kept } };
 }
 
-// The words, lower-cased so a name in Latin letters matches however it is
-// written. Letters, marks and digits of any script make a word (Cyrillic, Arabic,
-// accented Latin), so a name in any of them is a name. Compared without vowel
-// points and in one Unicode form, so "דָּנָה" and "דנה" are one name.
+// ── WHAT THE NAME IS ──
+// The words are compared lower-cased, without vowel points, in one Unicode form,
+// with an apostrophe and a geresh as one and a hyphen and a maqaf as one, so
+// "דָּנָה" is "דנה" and "ג׳ון" is "ג'ון". Letters, marks and digits of any script
+// make a word (Cyrillic, Arabic, accented Latin).
 //
-// What an answer to "איך קוראים לך?" holds (router-guard, 16.12.2026, second
-// review): an opening that only introduces the name ("קוראים לי", "שמי", "my name
-// is"), then the name. Every word after the opening is the name — "לי", "שלום",
-// "טוב" are names too — unless there are more than three of them, which is a
-// sentence, not a name: then only the answer as a whole is withheld. A word that
-// is only a function word ("את", "של") is never a name on its own, nor a number.
+// What an answer to "איך קוראים לך?" holds (router-guard, 16.12.2026, three
+// reviews): words that only lead in ("אז", "אה", "היי"; "שלום" only when the
+// answer marks it, "שלום, אני דנה" — "שלום לוי" is Shalom), an opening that only
+// introduces the name, found among its first words ("קוראים לי", "תקראי לי",
+// "שמי", "my name is"; "אני" only first), then the name: every word after the
+// opening, "לי" and "טוב" too. More than three such words are a sentence, not a
+// name, and an answer that declines ("לא משנה", "מעדיפה לא להגיד") holds none:
+// then only the answer as a whole is withheld. A function word is never a name on
+// its own, nor a number, and a part across a hyphen counts from three letters.
 const POINTS = /[֑-ׇֽֿׁׂׅׄ]/g;
-const INTROS = ['קוראים לי', 'השם שלי', 'שמי', 'אני', 'my name is', 'my name', "i'm", 'i am', 'im', 'call me']
+const OPENINGS = ['קוראים לי', 'תקראי לי', 'תקרא לי', 'תקראו לי', 'השם שלי', 'שמי', 'my name is', 'call me', "i'm", 'i am']
   .map((phrase) => phrase.split(' '))
   .sort((a, b) => b.length - a.length);
-// A greeting opens the answer only when the answer says so — a comma or a stop
-// after it, or an opening after it ("שלום, אני דנה", "היי קוראים לי דנה"). Without
-// that, "שלום לוי" is a name: Shalom.
-const GREETINGS = new Set(['שלום', 'היי', 'הי', 'hi', 'hello', 'hey']);
+const FIRST_ONLY = [['אני'], ['im']];
+const LEAD_INS = new Set(['אז', 'טוב', 'אה', 'אממ', 'אמממ', 'אוקיי', 'אוקי', 'היי', 'הי', 'כן', 'נו', 'hi', 'hello', 'hey', 'so', 'ok', 'okay', 'well', 'um', 'uh']);
 const NOT_A_NAME = new Set([
   'את', 'של', 'על', 'עם', 'זה', 'זו', 'הוא', 'היא', 'אני', 'לא', 'כן', 'גם', 'אבל', 'או', 'אם', 'כי', 'מה', 'מי',
   'איך', 'למה', 'כל', 'יש', 'אין', 'אז', 'עוד', 'רק', 'the', 'and', 'or', 'of', 'a', 'an', 'is', 'my', 'name',
-  // The words of an answer that declines to give one ("לא משנה", "מעדיפה לא להגיד").
-  'משנה', 'רוצה', 'להגיד', 'לענות', 'פשוט', 'בלי', 'שם', 'סתם', 'מעדיף', 'מעדיפה', 'אנונימי', 'אנונימית', 'בסדר',
 ]);
+const NEGATIONS = new Set(['לא', 'אין', 'בלי', 'no', "don't", 'dont', 'not', 'rather']);
 const NAME_EDGE = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
-const nameWord = (s) =>
-  String(s ?? '').normalize('NFC').replace(POINTS, '').replace(/\s+/g, ' ').trim().replace(NAME_EDGE, '').toLowerCase();
+const canon = (s) => String(s ?? '').normalize('NFC').replace(POINTS, '').replace(/[׳’`]/g, "'").replace(/־/g, '-');
+const nameWord = (s) => canon(s).replace(/\s+/g, ' ').trim().replace(NAME_EDGE, '').toLowerCase();
 const isNamePart = (w) => [...w].length >= 2 && !NOT_A_NAME.has(w) && !/^\p{N}+$/u.test(w);
-// The name an answer holds: the words after its opening, and their parts across
-// a hyphen or a maqaf ("Jean-Pierre", "בת־אל").
+const namey = (w) => Boolean(w) && (w.includes(' ') || isNamePart(w));
 function nameOf(text) {
   const whole = nameWord(text);
-  const raw = String(text ?? '').normalize('NFC').replace(POINTS, '').trim().split(/\s+/);
-  let words = raw.map(nameWord).filter(Boolean);
-  const opensWith = (i) => INTROS.some((intro) => intro.every((w, k) => words[i + k] === w));
-  if (words.length > 1 && GREETINGS.has(words[0]) && (/[,.!:;،]$/.test(raw[0]) || opensWith(1))) words = words.slice(1);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const intro of INTROS) {
-      if (words.length > intro.length && intro.every((w, i) => words[i] === w)) {
-        words = words.slice(intro.length);
-        changed = true;
+  const tokens = canon(text).trim().split(/\s+/).map((raw) => ({ raw, w: nameWord(raw) })).filter((t) => t.w);
+  const words = tokens.map((t) => t.w);
+  const none = { whole, rest: '', parts: [] };
+  if (!words.length || words.some((w) => NEGATIONS.has(w))) return none;
+  const opensAt = (i, list) => list.find((o) => o.every((w, k) => words[i + k] === w));
+  let i = 0;
+  const greets = (k) => words[k] === 'שלום' && (/[,.!:;،]$/.test(tokens[k].raw) || Boolean(opensAt(k + 1, [...OPENINGS, ...FIRST_ONLY])));
+  while (i < words.length - 1 && (LEAD_INS.has(words[i]) || greets(i))) i++;
+  let from = i;
+  const first = opensAt(i, [...OPENINGS, ...FIRST_ONLY]);
+  if (first) from = i + first.length;
+  else {
+    for (let k = i + 1; k <= i + 2 && k < words.length; k++) {
+      const later = opensAt(k, OPENINGS);
+      if (later) {
+        from = k + later.length;
         break;
       }
     }
   }
-  const rest = words.join(' ');
-  if (!words.length || words.length > 3) return { whole, rest: '', parts: [] };
-  const parts = words.flatMap((w) => [w, ...(/[-־]/.test(w) ? w.split(/[-־]+/).map(nameWord) : [])]).filter(isNamePart);
-  return { whole, rest, parts: [...new Set(parts)] };
+  const name = words.slice(from);
+  if (!name.length || name.length > 3) return none;
+  const parts = name.flatMap((w) => [w, ...(/-/.test(w) ? w.split(/-+/).map(nameWord).filter((p) => [...p].length >= 3) : [])]);
+  return { whole, rest: name.join(' '), parts: [...new Set(parts.filter(isNamePart))] };
 }
 function privateAnswerTexts(state, pack) {
   const intake = intakeOf(pack);
@@ -285,47 +291,50 @@ function privateAnswerTexts(state, pack) {
 
 // What the export withholds: the answer as typed, the name it holds, and each
 // word of that name. Wide on purpose: a word left in is the name leaving the
-// person's file. Never a lone function word or a number ("לא", "12").
+// person's file.
 export function privateWords(state, pack) {
   const out = new Set();
   for (const text of privateAnswerTexts(state, pack)) {
     const { whole, rest, parts } = nameOf(text);
-    if (isNamePart(whole) || whole.includes(' ')) out.add(whole);
-    if (rest && (isNamePart(rest) || rest.includes(' '))) out.add(rest);
-    for (const part of parts) out.add(part);
+    for (const w of [whole, rest, ...parts]) if (namey(w)) out.add(w);
   }
   return [...out];
 }
 
-// Who is the person in the cast: the answer, the name it holds, and the first
-// word of that name. Narrow on purpose (router-guard, 16.12.2026): with every
-// word, "יוסי לוי" made a commander labelled "לוי" the person.
+// Who is the person in the cast: the answer, the name it holds, and the name's
+// first word. Narrow on purpose (router-guard, 16.12.2026): with every word,
+// "יוסי לוי" made a commander labelled "לוי" the person.
 export function selfNames(state, pack) {
   const out = new Set();
   for (const text of privateAnswerTexts(state, pack)) {
     const { whole, rest, parts } = nameOf(text);
-    if (isNamePart(whole) || whole.includes(' ')) out.add(whole);
-    if (rest && (isNamePart(rest) || rest.includes(' '))) out.add(rest);
-    if (parts.length) out.add(parts[0]);
+    for (const w of [whole, rest, parts[0]]) if (namey(w)) out.add(w);
   }
   return [...out];
 }
 
+// A label without a trailing note in brackets.
+const bare = (label) => String(label ?? '').replace(/\s*\([^)]*\)\s*$/, '');
+
 // Everything the testers' export withholds for this state: the private words, and
-// the ids under which the cast keeps the person — a registrar that keys the person
-// "noa" has written the name in Latin letters, in the key and in every beat that
-// names it (router-guard, 16.12.2026). Not an id that is a generic word for the
-// person ("עצמי", "narrator") or a number-bearing one ("p1"): those hold no name.
-// Nothing when nothing is private.
-const GENERIC_IDS = new Set(['narrator', 'person', 'speaker', 'interviewee', 'protagonist', 'client', 'patient']);
+// the ids under which the cast keeps the person or anyone under the person's name
+// — a registrar that keys the person "noa" or "dana1" has written the name in
+// Latin letters, in the key and in every beat that names it. Wide like the words:
+// an entry marked unclear, or noted in brackets, gives its id up too. Not an id
+// that holds nothing but a number and a letter ("p1"), or a generic word for the
+// person ("עצמי", "narrator"). Nothing when nothing is private.
+const GENERIC_IDS = new Set(['narrator', 'person', 'speaker', 'interviewee', 'protagonist', 'client', 'patient', 'user', 'me', 'self']);
 export function exportWords(state, pack) {
   const words = privateWords(state, pack);
   if (!words.length) return [];
   const names = selfNames(state, pack);
   const ids = Object.entries(state?.actorMap ?? {})
-    .filter(([id, a]) => !isSelf(id) && isPersonEntry(id, a, names))
+    .filter(([id, a]) => !isSelf(id) && (isPersonEntry(id, a, names) || names.includes(nameWord(bare(a?.label))) || names.includes(nameWord(id))))
     .map(([id]) => nameWord(id))
-    .filter((w) => isNamePart(w) && !/\p{N}/u.test(w) && !GENERIC_IDS.has(w) && !readsAsPerson(w));
+    .filter((w) => {
+      const letters = w.replace(/[\p{N}_-]/gu, '');
+      return [...letters].length >= 2 && !GENERIC_IDS.has(w) && !readsAsPerson(w);
+    });
   return [...new Set([...words, ...ids])];
 }
 
@@ -335,18 +344,20 @@ const readsAsPerson = (label) => Boolean(label) && buildCast({ x: { label } })[0
 // Whether a name a model wrote (a cast label, an actor id) is the person's own. A
 // trailing note in brackets is not part of the name only when it says the person
 // ("דנה (המספרת)"); "דנה (הגיסה)" is another Dana.
-const PERSON_NOTES = new Set(['המספר', 'המספרת', 'המרואיין', 'המרואיינת', 'עצמה', 'עצמו', 'אני', 'המשתמש', 'המשתמשת', 'narrator']);
+const PERSON_NOTES = new Set(['המספר', 'המספרת', 'המרואיין', 'המרואיינת', 'עצמה', 'עצמו', 'אני', 'את', 'אתה', 'המשתמש', 'המשתמשת', 'narrator']);
 export const isPrivateName = (name, names) => {
   if (!names.length) return false;
   const raw = String(name ?? '');
   const note = raw.match(/\(([^)]*)\)\s*$/);
-  const bare = note && PERSON_NOTES.has(nameWord(note[1])) ? raw.slice(0, note.index) : raw;
-  return names.includes(nameWord(bare));
+  return names.includes(nameWord(note && PERSON_NOTES.has(nameWord(note[1])) ? raw.slice(0, note.index) : raw));
 };
 
-// Whether a cast entry is the person: the person's id, a label the cast reads as
-// the person, or — for an entry the model did not mark unclear — the person's name
-// as its label or id. An unclear entry under the name is a question the interview
+// Whether a text says one of these words as a word.
+export const mentions = (text, words) => typeof text === 'string' && words.length > 0 && withoutPrivateWords(text, words) !== text.normalize('NFC');
+
+// Whether a cast entry is the person: the person's id, a label that reads as the
+// person, or — for an entry the model did not mark unclear — the person's name as
+// its label or id. An unclear entry under the name is a question the interview
 // has not settled; it is not taken for the person (router-guard, 16.12.2026).
 export function isPersonEntry(id, entry, names) {
   if (isSelf(id)) return true;
@@ -356,15 +367,17 @@ export function isPersonEntry(id, entry, names) {
   return isPrivateName(label, names) || isPrivateName(id, names);
 }
 
-// Whether the drawing names a cast entry as the person: a label that reads as the
-// person, or the person's name (on an entry not marked unclear). An entry under
-// the person's id with a label of its own keeps it — the parents' registrar
-// labels the parent "את/ה" until it knows more (router-guard, 16.12.2026).
-export function drawnAsPerson(id, entry, names) {
+// Whether the drawing names a cast entry as the person, in the form of address:
+// a label that reads as the person, or the person's name on an entry not marked
+// unclear. The person's own id keeps a label of its own — the parents' registrar
+// labels the parent "את/ה" until it knows more — unless that label carries the
+// name ("נועה (את)", "אני, נועה"): the person's id is never a namesake.
+export function drawnAsPerson(id, entry, names, words = names) {
   const label = typeof entry?.label === 'string' ? entry.label.trim() : '';
   if (readsAsPerson(label)) return true;
+  if (isSelf(id)) return mentions(label, words);
   if (entry?.clear === false) return false;
-  return isPrivateName(label, names) || (!isSelf(id) && isPrivateName(id, names));
+  return isPrivateName(label, names) || isPrivateName(id, names);
 }
 
 // Every string in a value, keys included, with each private word withheld where it
@@ -373,9 +386,10 @@ export function drawnAsPerson(id, entry, names) {
 // a name is also a word's ending ("אלה" takes "שאלה"; the testers' export pays it,
 // the name does not leave). A shorter one is not, or "בר" would take "כבר". Vowel
 // points, an apostrophe or a geresh, and a hyphen or a maqaf do not hide a name.
-// The values of keys that hold the record's own vocabulary (a kind, a source, a
-// slot id) are left alone: "said" is a kind of question, whoever is called Said.
-// Keys that become one after the scrub keep apart; nothing is overwritten.
+// A value that is a word of the code's own vocabulary under a key that holds one
+// (a kind, a source, a slot) is left alone: "said" is a kind of question,
+// whoever is called Said. Keys that become one after the scrub keep apart;
+// nothing is overwritten.
 const WORD_CHARS = '\\p{L}\\p{M}\\p{N}';
 const POINT_CLASS = '[\\u0591-\\u05BD\\u05BF\\u05C1\\u05C2\\u05C4\\u05C5\\u05C7]*';
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -388,11 +402,13 @@ const pattern = (w) =>
       return escapeRegExp(ch);
     })
     .join('');
-const VOCABULARY_KEYS = new Set(['about', 'kind', 'type', 'scale', 'source', 'pace', 'mode', 'decision', 'reason', 'slot', 'stage', 'status', 'address', 'role_kind']);
-export function withoutPrivateWords(value, words) {
-  const list = [...new Set((words ?? []).filter((w) => typeof w === 'string').map(nameWord))].filter((w) => [...w].length >= 2);
-  if (!list.length) return value;
-  const byLength = list.sort((a, b) => [...b].length - [...a].length);
+const VOCABULARY_KEYS = new Set(['about', 'kind', 'type', 'scale', 'source', 'pace', 'mode', 'decision', 'reason', 'slot', 'stage', 'status', 'address']);
+const CODE_WORD = /^[a-z][a-z0-9_.]*$/;
+const compiled = new Map();
+function scrubberFor(list) {
+  const key = list.join('\u0000');
+  if (compiled.has(key)) return compiled.get(key);
+  const byLength = [...list].sort((a, b) => [...b].length - [...a].length);
   const long = byLength.filter((w) => [...w].length >= 3).map(pattern);
   const short = byLength.filter((w) => [...w].length < 3).map(pattern);
   const edge = `(^|[^${WORD_CHARS}])`;
@@ -402,6 +418,14 @@ export function withoutPrivateWords(value, words) {
     short.length ? new RegExp(`${edge}()(${short.join('|')})${after}`, 'giu') : null,
   ].filter(Boolean);
   const scrub = (s) => res.reduce((t, re) => t.replace(re, (_, before, prefix) => `${before}${prefix}${WITHHELD}`), s.normalize('NFC'));
+  if (compiled.size > 32) compiled.clear();
+  compiled.set(key, scrub);
+  return scrub;
+}
+export function withoutPrivateWords(value, words) {
+  const list = [...new Set((words ?? []).filter((w) => typeof w === 'string').map(nameWord))].filter((w) => [...w].length >= 2).sort();
+  if (!list.length) return value;
+  const scrub = scrubberFor(list);
   const walk = (v) => {
     if (typeof v === 'string') return scrub(v);
     if (Array.isArray(v)) return v.map(walk);
@@ -415,7 +439,8 @@ export function withoutPrivateWords(value, words) {
           for (let n = 2; taken.has(key) || originals.has(key); n++) key = `${scrub(k)}${n}`;
         }
         taken.add(key);
-        entries.push([key, VOCABULARY_KEYS.has(k) && typeof x === 'string' ? x : walk(x)]);
+        const vocabulary = VOCABULARY_KEYS.has(k) && typeof x === 'string' && CODE_WORD.test(x);
+        entries.push([key, vocabulary ? x : walk(x)]);
       }
       return Object.fromEntries(entries);
     }
