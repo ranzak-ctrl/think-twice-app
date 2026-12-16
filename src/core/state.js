@@ -107,7 +107,8 @@ export function createState(pack = DEFAULT_PACK) {
 
     // Clarifications (מה לא ברור לרשם) — what the REGISTRAR could not settle from
     // the transcript, keyed by its own stable id. Each: { id, question, about,
-    // settled, askedTurn, seq }. Ran, 8.12.2026: the registrar is responsible for a
+    // settled, askedTurn, askedStage, seq } — `askedStage` (16.12.2026) is the stage
+    // it was asked in, for the per-kind bound (nextClarification). Ran, 8.12.2026: the registrar is responsible for a
     // complete understanding of the story — when and in what order, who did what,
     // what was promised, done, said — and when something is unclear it takes
     // command and the interviewer asks in its name, outside the stage's goal of the

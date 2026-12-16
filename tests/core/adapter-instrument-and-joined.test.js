@@ -84,6 +84,18 @@ describe('withoutInstrumentTalk', () => {
   it('leaves a clean message alone', () => {
     expect(withoutInstrumentTalk('מה קרה אחר כך?')).toEqual({ text: 'מה קרה אחר כך?', cut: 0 });
   });
+
+  it('a word the person said is theirs, not the instrument’s', () => {
+    const q = 'כשהמנהל צעק על הפרומפט ששברת, מה הרגשת?';
+    expect(withoutInstrumentTalk(q, 'המנהל צעק עליי שהפרומפט שלי שבר את המערכת')).toEqual({ text: q, cut: 0 });
+    expect(withoutInstrumentTalk(q, 'המנהל צעק עליי').cut).toBe(1);
+  });
+
+  it('matches "פלט" as a Hebrew word, and not inside another word', () => {
+    expect(withoutInstrumentTalk('זה הפלט שלי. מה קרה?').cut).toBe(1);
+    expect(withoutInstrumentTalk('קיבלתי פלט חדש. מה קרה?').cut).toBe(1);
+    expect(withoutInstrumentTalk('חיפשת מפלט מהצעקות. מה עשית אז?').cut).toBe(0);
+  });
 });
 
 describe('the adapter, on the network path', () => {
@@ -132,6 +144,35 @@ describe('the adapter, on the network path', () => {
     expect(result.ok).toBe(true);
     expect(result.message).toBe('מי היה במטבח?');
     expect(result.failure.kind).toBe('instrument_leak');
+  });
+
+  it('a reply that is nothing but talk about the format is never shown — not even as a fallback', async () => {
+    // router-guard, 16.12.2026: the live case of 8.12 with nothing else in it.
+    const fetchStub = makeFetch(['רק פרוזה', turn('הבנתי, אני מחזיר עכשיו רק את אובייקט ה-JSON.'), 'שוב פרוזה']);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(false);
+    expect(result.message).not.toContain('JSON');
+    expect(result.rawReplies.map((r) => r.error)).toContain('instrument_leak');
+  });
+
+  it('an all-format reply is asked for once more, and a clean repair is the turn', async () => {
+    const fetchStub = makeFetch([turn('אני מחזיר עכשיו רק את אובייקט ה-JSON.'), turn('מי היה במטבח?')]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete(ARGS);
+    expect(result.ok).toBe(true);
+    expect(result.message).toBe('מי היה במטבח?');
+    expect(lastNote(fetchStub, 1)).toContain('מדבר על הפורמט');
+  });
+
+  it('the person’s own word in the question is kept, and the turn is not sent back', async () => {
+    const q = 'כשהמנהל צעק על הפרומפט ששברת, מה הרגשת?';
+    const fetchStub = makeFetch([turn(q)]);
+    vi.stubGlobal('fetch', fetchStub);
+    const result = await complete({ ...ARGS, messages: [{ role: 'user', content: 'המנהל צעק עליי שהפרומפט שלי שבר הכול' }] });
+    expect(result.message).toBe(q);
+    expect(result.failure).toBeUndefined();
+    expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 
   it('every repair note says it is from the system and that the message is the person’s to read', async () => {

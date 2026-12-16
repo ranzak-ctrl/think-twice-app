@@ -728,12 +728,21 @@ export const countQuestions = (text) => {
 // the reply is shown, when what remains still asks its question; otherwise the
 // reply goes back once, like a second question. Matched on words no interview
 // about a person's day uses.
-const INSTRUMENT_TALK = /JSON|ג'ייסון|ג׳ייסון|פורמט|אובייקט|\bפלט\b|הפלט|evaluation|code fence|פרומפט|prompt/i;
-export function withoutInstrumentTalk(text) {
+// A word the person said is theirs to be asked about: "המנהל צעק עליי על הפרומפט"
+// makes "הפרומפט" part of the story, and an anchored question that repeats it is
+// not the instrument talking (router-guard, 16.12.2026). So a sentence is cut only
+// for a word the person's own messages in this request do not carry. The repair
+// notes are not the person's words and are never counted as such.
+// No lookbehind: older Safari cannot parse it (tests/core/browser-support.test.js),
+// so a bare "פלט" is found after the start or a non-letter, captured on its own.
+const INSTRUMENT_TALK = () => /(JSON|ג['׳]ייסון|פורמט|אובייקט|הפלט|evaluation|code fence|פרומפט|prompt)|(?:^|[^\p{L}])(פלט)(?!\p{L})/giu;
+export function withoutInstrumentTalk(text, said = '') {
   const s = String(text ?? '');
-  if (!INSTRUMENT_TALK.test(s)) return { text: s, cut: 0 };
+  const theirs = String(said ?? '').toLowerCase();
+  const talks = (x) => [...x.matchAll(INSTRUMENT_TALK())].some((m) => !theirs.includes((m[1] ?? m[2]).toLowerCase()));
+  if (!talks(s)) return { text: s, cut: 0 };
   const sentences = s.match(/[^.!?؟…\n]+[.!?؟…]*["'”’»]?\s*|\n+/g) ?? [s];
-  const kept = sentences.filter((x) => !INSTRUMENT_TALK.test(x));
+  const kept = sentences.filter((x) => !talks(x));
   return { text: kept.join('').trim(), cut: sentences.length - kept.length };
 }
 const INSTRUMENT_NUDGE =
@@ -970,6 +979,10 @@ async function call(
   let overflow = null;
   // Set when this attempt's message had a sentence about the format cut from it.
   let cutInstrument = false;
+  // The person's own words in this request: a word they said is never cut as the
+  // instrument's (withoutInstrumentTalk). Only the request's own messages — the
+  // repair notes added below are the system's, not the person's.
+  const personSaid = (messages ?? []).filter((m) => m?.role === 'user' && typeof m.content === 'string').map((m) => m.content).join('\n');
   // The reply kept while a shape repair was tried (two questions, or a long
   // preamble). If the repair call itself fails — network, HTTP, a refusal, a cut
   // reply — the turn is that kept reply, with the fact on record: a usable reply
@@ -1163,15 +1176,25 @@ async function call(
     let leak = false;
     cutInstrument = false;
     if (parsed.ok && (mode ?? 'turn') === 'turn') {
-      const clean = withoutInstrumentTalk(parsed.message);
+      const clean = withoutInstrumentTalk(parsed.message, personSaid);
+      if (clean.cut && !clean.text) {
+        // Nothing but talk about the format: there is no reply here to show, not
+        // even as the fallback of a repair (router-guard, 16.12.2026). It is an
+        // unusable reply, like one that did not parse — asked for once more, and
+        // at the end salvaged from the first reply or lost, never shown.
+        lastFailure = { ok: false, error: 'instrument_leak' };
+        trace.replies.push({ attempt, error: 'instrument_leak', raw });
+        attemptMessages = [
+          ...attemptMessages,
+          { role: 'assistant', content: raw },
+          { role: 'user', content: INSTRUMENT_NUDGE },
+        ];
+        continue;
+      }
       if (clean.cut) {
-        if (clean.text && (countMarks(clean.text) > 0 || !requireQuestion)) {
-          parsed = { ...parsed, message: clean.text };
-          cutInstrument = true;
-        } else {
-          leak = true;
-          if (clean.text) parsed = { ...parsed, message: clean.text };
-        }
+        parsed = { ...parsed, message: clean.text };
+        if (countMarks(clean.text) > 0 || !requireQuestion) cutInstrument = true;
+        else leak = true;
       }
     }
     if (parsed.ok && (mode ?? 'turn') === 'turn') {

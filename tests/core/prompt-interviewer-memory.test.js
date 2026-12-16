@@ -81,14 +81,27 @@ describe('the questions the interviewer asked before what it can see', () => {
     expect(questionSentence('אין כאן שאלה.')).toBe('');
   });
 
-  it('are the ones older than the messages it reads, newest last, and none while everything is in view', () => {
+  it('are the ones older than the messages it reads, newest last', () => {
     const history = conversation(6);
     const inView = formatHistory(history).filter((m) => m.role === 'assistant').map((m) => questionSentence(m.content));
     const earlier = earlierQuestions(history);
-    expect(earlier).toEqual(['שאלה מספר 1?', 'שאלה מספר 2?', 'שאלה מספר 3?']);
+    expect(earlier).toEqual(['שאלה מספר 1?', 'שאלה מספר 2?', 'שאלה מספר 3?', 'שאלה מספר 4?']);
     for (const q of earlier) expect(inView).not.toContain(q);
-    expect(earlierQuestions(conversation(2))).toEqual([]);
+    // The opening question is never in what it reads (formatHistory starts at the
+    // person's first turn), so it is listed even in a short conversation.
+    expect(earlierQuestions(conversation(2))).toEqual(['שאלה מספר 1?']);
     expect(earlierQuestions(null)).toEqual([]);
+  });
+
+  it('together with what it reads, cover every question it asked — none falls between the two', () => {
+    // router-guard, 16.12.2026: the window starts at the person's first turn in
+    // the last six, so the interviewer line just before it was in neither list.
+    for (const n of [3, 4, 5, 6, 7, 9]) {
+      const history = conversation(n);
+      const inView = formatHistory(history).filter((m) => m.role === 'assistant').map((m) => questionSentence(m.content));
+      const all = history.filter((m) => m.role === 'assistant').map((m) => questionSentence(m.content));
+      expect([...earlierQuestions(history), ...inView]).toEqual(all);
+    }
   });
 
   it('are bounded, and a question asked twice in a row is listed once', () => {
@@ -99,7 +112,7 @@ describe('the questions the interviewer asked before what it can see', () => {
       { role: 'assistant', content: 'מי היה שם?' },
       ...conversation(4),
     ];
-    expect(earlierQuestions(twice)).toEqual(['מי היה שם?', 'שאלה מספר 1?']);
+    expect(earlierQuestions(twice)).toEqual(['מי היה שם?', 'שאלה מספר 1?', 'שאלה מספר 2?']);
   });
 
   it('a notice of a lost turn is not a question of the interviewer’s', () => {

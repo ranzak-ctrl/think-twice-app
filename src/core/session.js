@@ -241,7 +241,15 @@ export async function runTurn(state, history, userText, deps) {
   // answer is asked about at once. `meta.registrarAsk` is this turn's instruction
   // and nothing else: set here every turn, to the question or to null.
   const streak = probeState.meta.registrarAskStreak ?? 0;
-  const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < REGISTRAR_ASK_MAX_STREAK
+  // The stage's own load guard caps the streak too (router-guard, 16.12.2026): a
+  // stage of the parents' interview ends on its guard after four or five
+  // questions, and a streak of four would leave it without one question of the
+  // interviewer's own — the load guard as the only way out, which it must never
+  // be. So the streak ends two questions before the guard, and at least one turn
+  // of every stage is the interviewer's. Think Twice's guards (15, 20) leave four.
+  const guard = stageAt(pack, stage)?.loadGuard ?? pack.routing.loadGuard;
+  const maxStreak = Math.max(1, Math.min(REGISTRAR_ASK_MAX_STREAK, guard - 2));
+  const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < maxStreak
     ? nextClarification(probeState, { stage, maxPerKind: REGISTRAR_ASKS_PER_KIND })
     : null;
   const commanded = wanted ? { id: wanted.id, question: wanted.question, about: wanted.about } : null;
@@ -515,7 +523,8 @@ export async function runTurn(state, history, userText, deps) {
   // not count, because neither is evidence that the stage is exhausted:
   //   · a turn the registrar commanded (header) — it asked about the story, not the
   //     stage, so bringing the stage nothing new says nothing about the stage. The
-  //     freeze is bounded by the streak cap (at most two of every three turns), and
+  //     freeze is bounded by the streak cap (at most four of every five turns, and
+  //     two before a stage's own load guard), and
   //     the question count still grows, so the load guard is untouched: the
   //     registrar can delay a saturation, never hasten one (router-guard,
   //     8.12.2026; the exception is written into the protocol);

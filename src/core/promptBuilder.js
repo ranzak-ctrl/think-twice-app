@@ -325,7 +325,13 @@ export function earlierQuestions(history) {
   const said = (history ?? []).filter(
     (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
   );
-  const older = said.slice(0, Math.max(0, said.length - LAST_K_TURNS));
+  // The same boundary as formatHistory: its window starts at the first of the
+  // person's turns among the last LAST_K_TURNS, so an interviewer line before
+  // that turn is out of view and belongs here (router-guard, 16.12.2026).
+  const recent = said.slice(-LAST_K_TURNS);
+  const firstUser = recent.findIndex((m) => m.role === 'user');
+  const start = firstUser === -1 ? said.length : said.length - recent.length + firstUser;
+  const older = said.slice(0, start);
   const out = [];
   for (const m of older) {
     if (m.role !== 'assistant') continue;

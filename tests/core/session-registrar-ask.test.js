@@ -207,6 +207,35 @@ describe('the registrar hands the interviewer a question, and the code makes it 
       expect(moved).toBe(2 * (REGISTRAR_ASK_MAX_STREAK + 1));
     });
 
+    // router-guard, 16.12.2026: the parents' stages end on guards of 4 and 5. A
+    // streak of four there would leave a stage without one question of the
+    // interviewer's own, with the load guard as its only way out.
+    it('on a stage whose own guard is short, the streak stops two questions before it: the interviewer always has a turn', async () => {
+      const kinds = ['order', 'actor', 'promised', 'done', 'said', 'other'];
+      const varied = Array.from({ length: 14 }, (_, i) => ({ clarifications: [{ id: `hole${i}`, question: `שאלה ${i}?`, about: kinds[i % kinds.length] }] }));
+      const short = { ...lax, stages: [{ ...lax.stages[0], loadGuard: 4 }, ...lax.stages.slice(1)] };
+      const seen = [];
+      let r = 0;
+      const complete = async (req) => {
+        if (req.mode === 'registrar') return { ok: true, raw: JSON.stringify(varied[Math.min(r++, varied.length - 1)]), message: null, evaluation: null, usage: null };
+        if (req.mode === 'summary') return { ok: true, message: 'אז הבנתי ש…', evaluation: null, usage: null };
+        if (req.mode === 'opener') return { ok: true, message: 'ומה חשבת?', evaluation: null, usage: null };
+        seen.push(req);
+        return { ...parseResponse(JSON.stringify({ message: 'ש', evaluation: { new_info: true, slots: {} } })), usage: null };
+      };
+      const e = createEngine({ pack: short, prompts: texts, complete });
+      let run = { state: e.createState(), history: [] };
+      const stages = [];
+      for (let n = 1; n <= 4; n += 1) {
+        run = await talk(e, run, `תשובה ${n}`);
+        stages.push(run.state.meta.currentStage);
+      }
+      // Guard 4 → a streak of at most two; turn 3 is the interviewer's own; the
+      // guard moves the stage on turn 4.
+      expect(seen.slice(0, 3).map((q) => q.systemPrompt.volatile.includes(DIRECTIVE))).toEqual([true, true, false]);
+      expect(stages).toEqual([1, 1, 1, 2]);
+    });
+
     it('the load guard forces the move on a commanded turn like any other', async () => {
       const atTheGuard = (e) => { const s = e.createState(); return { ...s, meta: { ...s.meta, questionCount: lax.routing.loadGuard - 2 } }; };
       const { stages } = await stagesBy(everyTurnAHole, atTheGuard);
