@@ -140,6 +140,19 @@ function requireDeps(deps, who) {
 // What a called-off turn returns: the state it began with, and nothing else.
 const calledOff = (state) => ({ nextState: state, reply: null, aborted: true, decision: null });
 
+// The person's last message asked something: it ends in a question mark, past a
+// closing bracket, an exclamation mark, a smiley or an emoji (Ran, 16.12.2026: a
+// question from the person is never left without an answer). Not past a closing
+// quote: a message that ends on a quoted question ("היא אמרה 'מה אתה רוצה?'") is the
+// story, as the adapter reads it too (QUESTION_MARK) — answering it would be taking
+// a position on the story (router-guard, 16.12.2026). A question in the middle of a
+// story does not count either. The emoji are code-point ranges, not a Unicode
+// property: `\p{Extended_Pictographic}` is newer than the browsers the app supports.
+const TRAILING = /[?؟][\s!)\]:;\-\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]*$/u;
+export function asksBack(text) {
+  return TRAILING.test(String(text ?? '').trim());
+}
+
 // A clarification as it was before a continued answer put it off (`deferredTurn`
 // is present only once it was — mergeClarifications).
 const withoutDeferral = ({ deferredTurn: _put, ...c }) => c;
@@ -389,6 +402,9 @@ export async function runTurn(state, history, userText, deps) {
     requireQuestion: !hasComponent(stageAt(pack, stage), 'decision'),
     // And the adapter sends a reply that asks it in the same words back once.
     ...(typeof returnTo === 'string' ? { notSameAs: returnTo } : {}),
+    // The person asked something: the reply answers it before its own question,
+    // and the adapter sends a bare one back once (Ran, 16.12.2026).
+    ...(asksBack(userText) ? { answerFirst: true } : {}),
   });
   usage = addUsage(usage, result.usage);
   for (const r of result.rawReplies ?? []) failedReplies.push({ mode: 'turn', stage, turn, ...r });

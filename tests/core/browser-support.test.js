@@ -41,7 +41,9 @@ describe('no regex lookbehind in anything the browser runs', () => {
 // with no reply and no "נסה שוב". These have the same floor (Safari 15.4, Chrome
 // 92–98, Firefox 90–104), above Vite's default target, and nothing polyfills them.
 describe('no method newer than the browsers the app supports', () => {
-  const NEWER = [/\.at\(/, /\.findLast(Index)?\(/, /Object\.hasOwn\(/, /\.to(Sorted|Reversed|Spliced)\(/, /structuredClone\(/];
+  // And regex Unicode properties added after ES2018's first set: one unknown to the
+  // browser is a SyntaxError when the module parses, and the app never loads.
+  const NEWER = [/\.at\(/, /\.findLast(Index)?\(/, /Object\.hasOwn\(/, /\.to(Sorted|Reversed|Spliced)\(/, /structuredClone\(/, /\\p\{(Extended_Pictographic|RGI_|Basic_Emoji)/];
   for (const file of walk(join(ROOT, 'src'))) {
     it(relative(ROOT, file), () => {
       for (const re of NEWER) expect(code(file)).not.toMatch(re);

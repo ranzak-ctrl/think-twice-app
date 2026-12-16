@@ -843,3 +843,60 @@ describe('adapter complete() — the question returned to, in new words', () => 
     expect(none).toHaveBeenCalledTimes(1);
   });
 });
+
+// Ran, 16.12.2026: "אי אפשר להשאיר את המרואיין בלי מענה". With the texts alone the
+// interviewer answered 8 of 16 live questions; 7 of the 8 misses were its previous
+// question, bare. When the person's last message asked something, a reply with no
+// sentence before its question is sent back once.
+describe('adapter complete() — a question from the person is answered first', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const bodyOf = (stub, i) => JSON.parse(stub.mock.calls[i][1].body);
+  const BARE = JSON.stringify({ message: 'מה קרה מיד אחרי שיצאת מהחדר?', evaluation: { slots: {} } });
+  const ANSWERED = JSON.stringify({ message: 'אני שואל כדי להבין את הסדר של מה שקרה. מה קרה מיד אחרי שיצאת מהחדר?', evaluation: { slots: {} } });
+
+  it('a bare question is asked once more, to answer first', async () => {
+    const fetchStub = makeFetch([BARE, ANSWERED]);
+    vi.stubGlobal('fetch', fetchStub);
+    const r = await complete({ ...ARGS, answerFirst: true });
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+    expect(r.message).toBe('אני שואל כדי להבין את הסדר של מה שקרה. מה קרה מיד אחרי שיצאת מהחדר?');
+    expect(r.failure).toBeUndefined();
+    expect(bodyOf(fetchStub, 1).messages.at(-1)).toEqual({ role: 'user', content: expect.stringContaining('המרואיין שאל אותך שאלה') });
+  });
+
+  it('still bare after the one repair: kept, with the fact on record; an answer, or no question asked, goes through', async () => {
+    const twice = makeFetch([BARE, BARE]);
+    vi.stubGlobal('fetch', twice);
+    const r = await complete({ ...ARGS, answerFirst: true });
+    expect(twice).toHaveBeenCalledTimes(2);
+    expect(r.failure).toMatchObject({ kind: 'unanswered_question', mode: 'turn' });
+
+    const answered = makeFetch([ANSWERED]);
+    vi.stubGlobal('fetch', answered);
+    expect((await complete({ ...ARGS, answerFirst: true })).failure).toBeUndefined();
+    expect(answered).toHaveBeenCalledTimes(1);
+
+    const notAsked = makeFetch([BARE]);
+    vi.stubGlobal('fetch', notAsked);
+    expect((await complete(ARGS)).failure).toBeUndefined();
+    expect(notAsked).toHaveBeenCalledTimes(1);
+  });
+
+  // router-guard, 16.12.2026: the only repair that fires on a reply that passed
+  // every hard check must not trade it for a worse one.
+  it('a repair that comes back worse keeps the first reply', async () => {
+    const TWO = JSON.stringify({ message: 'אני שואל כדי להבין. מה קרה אז? ומי היה שם?', evaluation: { slots: {} } });
+    const worse = makeFetch([BARE, TWO]);
+    vi.stubGlobal('fetch', worse);
+    const r = await complete({ ...ARGS, answerFirst: true });
+    expect(worse).toHaveBeenCalledTimes(2);
+    expect(r.message).toBe('מה קרה מיד אחרי שיצאת מהחדר?');
+    expect(r.failure).toMatchObject({ kind: 'unanswered_question' });
+  });
+});

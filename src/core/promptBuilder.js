@@ -362,6 +362,26 @@ function renderEarlierQuestions(earlier) {
   return ['## שאלות ששאלת קודם בשיחה (hidden from user)', ...earlier.map((q) => `- ${q}`)].join('\n');
 }
 
+// The interview's path in words — what we did, where we are, what is ahead — for
+// the interviewer's own turn prompt only (`interview_path:` in summarizeState).
+// Ran, 16.12.2026: asked "ומה עכשיו?" about the interview, the interviewer says
+// where we are and what is next, and on request the whole process. Built from the
+// stages' `label` (the words the person sees), never their `name` (internal). The
+// Router never reads it.
+export function interviewPath(pack, current) {
+  const stages = pack?.stages ?? [];
+  const label = (st) => String(st?.label ?? '').trim();
+  const at = Math.max(1, Math.min(stages.length, Number(current) || 1));
+  const done = stages.slice(0, at - 1).map(label).filter(Boolean);
+  const now = label(stages[at - 1]);
+  const ahead = stages.slice(at).map(label).filter(Boolean);
+  return [
+    ...(done.length ? [`עברנו — ${done.join(' · ')}`] : []),
+    ...(now ? [`עכשיו — ${now}`] : []),
+    ...(ahead.length ? [`אחר כך — ${ahead.join(' · ')}`] : []),
+  ].join(' | ');
+}
+
 // ── THE SLOT THAT HOLDS THE STAGE (16.12.2026) ──
 // A stage moves on only when every one of its slots has been touched (router.js,
 // evaluateStage: `missingSlots`, a slot at 0). On the live run of 8.12.2026 five
@@ -678,9 +698,15 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   // reads it; the interviewer's turn and the registrar also get what an answer
   // already told in full.
   const background = renderIntake(state, pack, { full: full || registrar });
+  // The interview's path in words, for the interviewer's own turn (Ran, 16.12.2026:
+  // asked "ומה עכשיו?" about the interview, it explains where we are and what comes
+  // next, and on request the whole process — what we did, where we are, what is
+  // ahead). Built from the pack's stage labels, so it is always the interview being
+  // run. The Router never reads it.
+  const pathLine = correction ? `\ninterview_path: ${interviewPath(pack, meta.currentStage)}` : '';
 
   return `${background ? `${background}\n\n` : ''}${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
-stage: ${meta.currentStage}
+stage: ${meta.currentStage}${pathLine}
 questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}
 question_aperture: ${meta.questionAperture}

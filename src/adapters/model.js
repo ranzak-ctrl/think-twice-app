@@ -807,6 +807,16 @@ export const plainQuestion = (raw) => {
   return text;
 };
 
+// A question from the person, left without an answer (Ran, 16.12.2026: "אי אפשר
+// להשאיר את המרואיין בלי מענה"). The texts say to answer it first, by its kind
+// (super.md @person-asks), and on Haiku 5.5 the interviewer still answered 8 of 16
+// live; 7 of the 8 misses were its previous question again, word for word, with
+// nothing before it. So when the person's last message ends in a question
+// (`answerFirst`, session.js), a reply with no sentence before its question is
+// sent back once; a reply still bare after that is kept, with the fact on record.
+const ANSWER_FIRST_NUDGE =
+  'המרואיין שאל אותך שאלה, והתשובה הקודמת לא ענתה עליה. לפני השאלה שלך, ענה עליה במשפט אחד, ' +
+  'לפי הסוג שלה כמו ב"כשהמרואיין שואל אותך" — ואז שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 // The question returned to, asked again in the very words already said (16.12.2026).
 // On a turn whose message continued the person's previous answer, the interviewer
 // is handed the question it asked and told to return to it in new words
@@ -849,9 +859,12 @@ const sameQuestion = (reply, asked) => {
 // on record. Counted on a turn's message only. A sentence is what ends in a
 // period, an exclamation mark, an ellipsis or a line break, before the sentence
 // that carries the question itself.
+// It asks for two sentences at most, the limit itself, and keeps the one that
+// answers the person (router-guard, 16.12.2026: "one at most — or nothing" made
+// dropping that answer a correct repair, which Ran ruled out the same day).
 const PREAMBLE_NUDGE =
-  'בתשובה הקודמת יש הקדמה ארוכה לפני השאלה. החזר את אותה שאלה בדיוק, ולפניה משפט אחד ' +
-  'לכל היותר — או כלום. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+  'בתשובה הקודמת יש הקדמה ארוכה לפני השאלה. החזר את אותה שאלה בדיוק, ולפניה שני משפטים ' +
+  'לכל היותר. אם המרואיין שאל אותך משהו, המשפט שעונה לו נשאר. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 export const PREAMBLE_MAX = 2;
 export const preambleSentences = (text) => {
   const s = String(text ?? '');
@@ -1018,6 +1031,9 @@ async function call(
     // The question a turn returns to after a continued answer (session.js): a
     // reply that asks it again in the same words is sent back once.
     notSameAs = null,
+    // The person's last message asked something (session.js): a reply with no
+    // sentence before its question is sent back once, to answer it first.
+    answerFirst = false,
     // An AbortSignal: the shell called the turn off (a message sent while the model
     // was working replaces it — src/ui/gather.js). An aborted call answers
     // `aborted: true` and nothing else: it is not a failure of the model, it goes
@@ -1304,14 +1320,15 @@ async function call(
       const noQuestion = requireQuestion && questions === 0;
       const longPreamble = preambleSentences(parsed.message) > PREAMBLE_MAX;
       const repeated = typeof notSameAs === 'string' && questions > 0 && sameQuestion(parsed.message, notSameAs);
-      if (leak || twoQuestions || noQuestion || longPreamble || repeated) {
+      const unanswered = answerFirst && questions > 0 && preambleSentences(parsed.message) === 0;
+      if (leak || twoQuestions || noQuestion || longPreamble || repeated || unanswered) {
         // Two questions in one turn, none at all, or three sentences before the one
         // question: the reply is kept as the fallback, and the model is asked once
         // more — once — to fix the shape. A reply still off after that, or one that
         // arrives with no attempt left, is returned with the fact on record: an
         // interviewer that talks too much, or forgot to ask, is not a reason to
         // lose the turn.
-        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : longPreamble ? 'long_preamble' : 'same_question';
+        const kind = leak ? 'instrument_leak' : twoQuestions ? 'two_questions' : noQuestion ? 'no_question' : longPreamble ? 'long_preamble' : repeated ? 'same_question' : 'unanswered_question';
         const what = leak
           ? 'turn spoke about the format to the person'
           : twoQuestions
@@ -1320,8 +1337,21 @@ async function call(
               ? 'turn asked no question'
               : longPreamble
                 ? 'turn opened with a long preamble'
-                : 'turn asked the question it returned to in the same words';
-        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : longPreamble ? PREAMBLE_NUDGE : SAME_QUESTION_NUDGE;
+                : repeated
+                  ? 'turn asked the question it returned to in the same words'
+                  : 'turn left the person\'s question without an answer';
+        const nudge = leak ? INSTRUMENT_NUDGE : twoQuestions ? ONE_QUESTION_NUDGE : noQuestion ? NO_QUESTION_NUDGE : longPreamble ? PREAMBLE_NUDGE : repeated ? SAME_QUESTION_NUDGE : ANSWER_FIRST_NUDGE;
+        // The one repair that fires on a reply that already passed every hard
+        // check: if what comes back is worse — two questions, none, a long
+        // preamble, a leak, the same words — the first reply is the turn
+        // (router-guard, 16.12.2026). Only "still unanswered" keeps the new one.
+        if (overflow?.kind === 'unanswered_question' && (leak || twoQuestions || noQuestion || longPreamble || repeated)) {
+          return {
+            ...overflow.parsed,
+            usage,
+            failure: { kind: 'unanswered_question', status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `${overflow.what}; the repair came back worse, the first reply was kept` },
+          };
+        }
         if (!overflow && attempt < MAX_ATTEMPTS) {
           overflow = { parsed, kind, what };
           attemptMessages = [
