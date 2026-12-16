@@ -660,8 +660,8 @@ const REPAIR_NUDGE =
 // אתה רוצה?'") is the person's words, not a question of ours, and is not counted.
 const ONE_QUESTION_NUDGE =
   'בתשובה הקודמת יש יותר משאלה אחת. החזר את אותו תוכן, אבל עם שאלה אחת בלבד — ' +
-  'הראשונה מביניהן. השאלה השנייה תישאר לתור הבא. גם משפט אחד שמחבר שתי שאלות בפסיק ' +
-  'או ב-ו\' ("מתי זה היה, ומי היה שם?") הוא שתי שאלות. אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+  'הראשונה מביניהן. השאלה השנייה תישאר לתור הבא. גם משפט אחד שמחבר שתי שאלות ' +
+  'ב-ו\' ("מתי זה היה, ומי היה שם?") הוא שתי שאלות. אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 const QUESTION_MARK = /[?؟](?!["'”’»])/g;
 const countMarks = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).length;
 
@@ -670,44 +670,35 @@ const countMarks = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).len
 // marks passed it as one (the orange card after v1.11.0). On the live run of
 // 8.12.2026 a dozen of seventy turns were shaped like that: "מה קרה בבוקר ההוא,
 // מתי הגיעה המשלוח ומה ראית בבשר?". So inside each sentence that ends in a
-// counted mark, every question word that OPENS a clause is a question — at the
-// sentence's start, after a comma, joined by ו', or after "אז" / "ואז" / "ואחר כך"
-// / "עכשיו". What it does not count:
-//   · a question word after a dash ("ואיך אתה מבין את זה — מה זה אומר עליך?"):
-//     the same question said again, narrower;
-//   · a frame and then one question ("כשהוא צעק, מה הרגשת?"): one opening word;
-//   · a question word inside a clause ("מה עשית אחרי שהבנת מה קרה?", "כשהמנהל
-//     שאל מה קורה, …"): reported, not asked;
+// counted mark, a question word JOINED to an earlier one — by ו', or after "ואז"
+// / "ואחר כך" — is one more question. What it does not count:
+//   · a question word after a comma or a dash alone ("ומה קרה עם הבשר בסוף, איפה
+//     הוא עומד עכשיו?", "ואיך אתה מבין את זה — מה זה אומר עליך?"): the same
+//     question said again, narrower. The live run of 16.12.2026 sent that shape
+//     back three times in one persona, and the model kept it each time, rightly;
+//   · a frame and then one question ("כשהוא צעק, מה הרגשת?");
+//   · a question word inside a clause ("מה עשית אחרי שהבנת מה קרה?");
 //   · a relative "ומה ש…" / "ומי ש…" ("ספר לי על הוויכוח ומה שקרה אחריו"):
 //     a thing to tell, not a question;
 //   · alternatives ("לפני שזרקת, או אחרי?"): one question with two answers.
 const QUESTION_WORDS = new Set(['מה', 'מי', 'מתי', 'איפה', 'היכן', 'איך', 'כיצד', 'למה', 'מדוע', 'כמה', 'לאן', 'מאיפה', 'האם', 'איזה', 'איזו', 'אילו']);
-const OPENERS = new Set(['אז', 'ואז', 'עכשיו', 'ובכן', 'רגע']);
 const bareWord = (w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
 function questionsInSentence(sentence) {
   const words = sentence.split(/\s+/).filter(Boolean);
-  let opened = 0;
+  let seen = false;
+  let extra = 0;
   for (let i = 0; i < words.length; i += 1) {
     const w = bareWord(words[i]);
     const joinedByVav = w.length > 1 && w[0] === 'ו' && QUESTION_WORDS.has(w.slice(1));
     if (!QUESTION_WORDS.has(w) && !joinedByVav) continue;
     // "מה ש…", "ומי ש…": relative, not asked.
     if (/^ש/.test(bareWord(words[i + 1] ?? ''))) continue;
-    // Where the clause starts: the first word that carries a letter, a comma
-    // before it, a joining ו', or a word that opens a question.
-    const before = words.slice(0, i);
-    const lettered = before.filter((x) => /\p{L}/u.test(x));
-    const prev = before[before.length - 1] ?? '';
-    const prevBare = bareWord(prev);
-    const opens =
-      lettered.length === 0 ||
-      joinedByVav ||
-      /[,،;]$/.test(prev) ||
-      OPENERS.has(prevBare) ||
-      (prevBare === 'כך' && /^ו?אחר$/.test(bareWord(before[before.length - 2] ?? '')));
-    if (opens) opened += 1;
+    const prev = bareWord(words[i - 1] ?? '');
+    const afterThen = prev === 'ואז' || (prev === 'כך' && /^ו?אחר$/.test(bareWord(words[i - 2] ?? '')));
+    if (seen && (joinedByVav || afterThen)) extra += 1;
+    seen = true;
   }
-  return Math.max(1, opened);
+  return 1 + extra;
 }
 export const countQuestions = (text) => {
   const s = String(text ?? '');

@@ -37,13 +37,13 @@ describe('countQuestions — the question words that open a clause', () => {
     ['מה קרה?', 1],
     ['מה קרה? ואיפה?', 2],
     ['מתי זה היה, ומי היה שם?', 2],
-    ['מה קרה בדיוק בבוקר ההוא, מתי הגיעה המשלוח ומה ראית בבשר?', 3],
+    ['מה קרה בדיוק בבוקר ההוא, מתי הגיעה המשלוח ומה ראית בבשר?', 2],
     ['מי התקשר לספק בפועל, ואז מי ענה לך שזה כבר סוכם?', 2],
-    ['כשזה קורה לך, איך זה נראה בדרך כלל, מה אתה עושה ברגע הראשון?', 2],
     ['איזה רגע היה הכי קשה, ולמה?', 2],
     ['אז מה קרה, ומי היה שם?', 2],
     ['מה קרה — ומה הוא אמר?', 2],
     ['עכשיו, כשהמנהל שאל מה קורה ולא עניתה לו, מה קרה אחרי זה, ואיפה הדברים עומדים היום?', 2],
+    ['מה קרה בבוקר, ומה ראית בבשר?', 2],
   ])('%s → %i', (text, n) => {
     expect(countQuestions(text)).toBe(n);
   });
@@ -60,9 +60,15 @@ describe('countQuestions — the question words that open a clause', () => {
     ['"ואחר כך"', 'ואחר כך מה קרה?'],
     ['quoted speech', 'כשאמרה "מה אתה רוצה?" — מה ענית?'],
     ['the same question said again after a dash', 'ואיך אתה מבין את זה — מה זה אומר עליך, בעיניך?'],
+    ['the same question said again after a comma (live, 16.12.2026)', 'ומה קרה עם הבשר בסוף, איפה הוא עומד עכשיו?'],
+    ['a list after a comma, no ו', 'כשזה קורה לך, איך זה נראה בדרך כלל, מה אתה עושה ברגע הראשון?'],
     ['a frame after a dash', 'לפני שזרקת את הארגזים — מה קרה בדיוק?'],
   ])('one question: %s', (_why, text) => {
     expect(countQuestions(text)).toBe(1);
+  });
+
+  it('a question word joined after an embedded one is still a second question', () => {
+    expect(countQuestions('ספר לי מה הוא אמר ומה היא ענתה?')).toBe(2);
   });
 
   it('a salvaged plain question is still read by its marks: a joined one beats a lost turn', () => {
