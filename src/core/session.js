@@ -140,6 +140,10 @@ function requireDeps(deps, who) {
 // What a called-off turn returns: the state it began with, and nothing else.
 const calledOff = (state) => ({ nextState: state, reply: null, aborted: true, decision: null });
 
+// A clarification as it was before a continued answer put it off (`deferredTurn`
+// is present only once it was — mergeClarifications).
+const withoutDeferral = ({ deferredTurn: _put, ...c }) => c;
+
 // The person's messages this turn answers: those after the interviewer's last
 // message — a batch the shell gathered, or the words before and after a lost turn
 // (a notice is the shell's and is passed over) — and the one the turn was called
@@ -298,7 +302,12 @@ export async function runTurn(state, history, userText, deps) {
   // that returned to the registrar's previous question as the registrar's, and
   // then the check alone decided whether that turn moved saturation — and whether
   // the stage advanced on it).
-  const deferred = Boolean(wanted) && continuation.continuation;
+  // A question is put off once at most (router-guard, 16.12.2026): a person who
+  // went on adding to an answer on every message would otherwise keep it off for
+  // good — never asked, and every one of those turns the registrar's. The second
+  // time, it is asked on a "yes" too, and the interviewer is not also told to
+  // return to its own question (two questions to return to would be two).
+  const deferred = Boolean(wanted) && continuation.continuation && wanted.deferredTurn == null;
   // Read by the deviation mark below, which the Router never reads: a turn that
   // returns to the registrar's question earns no correction for being off-stage.
   const returningToRegistrar = continuation.continuation && Boolean(state.meta.registrarAsk);
@@ -310,7 +319,9 @@ export async function runTurn(state, history, userText, deps) {
     meta: { ...probeState.meta, registrarAsk: commanded, registrarAskStreak: nextStreak },
     ...(commanded
       ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, askedTurn: turn, askedStage: stage } } }
-      : {}),
+      : deferred
+        ? { clarifications: { ...probeState.clarifications, [wanted.id]: { ...wanted, deferredTurn: turn } } }
+        : {}),
   };
   // What could not be used, as the model wrote it — see the note on runTurn.
   const failedReplies = (registrar.failedReplies ?? []).map((r) => ({ mode: 'registrar', stage, turn, ...r }));
@@ -360,7 +371,8 @@ export async function runTurn(state, history, userText, deps) {
       prompts,
       pack,
       history: currentHistory,
-      continuation: continuation.continuation,
+      // Not beside a registrar's question: that one is the turn's question then.
+      continuation: continuation.continuation && !commanded,
     }),
     messages,
     // Every turn ends in one question (turn-lint), and the adapter sends a reply
@@ -425,6 +437,12 @@ export async function runTurn(state, history, userText, deps) {
     if (commanded) {
       const prev = lostState.clarifications?.[commanded.id];
       if (prev) lostState = { ...lostState, clarifications: { ...lostState.clarifications, [commanded.id]: { ...prev, askedTurn: null, askedStage: null } } };
+    }
+    // A question put off on a lost turn was not put off: the same words, sent
+    // again, find it as they found it.
+    if (deferred) {
+      const prev = lostState.clarifications?.[wanted.id];
+      if (prev) lostState = { ...lostState, clarifications: { ...lostState.clarifications, [wanted.id]: withoutDeferral(prev) } };
     }
     return {
       nextState: lostState,
@@ -867,12 +885,16 @@ export async function runTurn(state, history, userText, deps) {
   // same: it counted as asked in the streak, so the streak goes back the same way,
   // and a transition leaves "yes" and "no" with the same streak (router-guard,
   // 16.12.2026).
+  // The mark of the put-off goes the same way: the person saw neither question,
+  // and the clarification is as "no" would have left it.
   if ((commanded || deferred) && !(result.ok && reply === result.message)) {
-    const prev = commanded ? nextState.clarifications?.[commanded.id] : null;
+    const id = (commanded ?? wanted).id;
+    const prev = nextState.clarifications?.[id];
+    const reopened = prev && (commanded ? { ...prev, askedTurn: null, askedStage: null } : withoutDeferral(prev));
     nextState = {
       ...nextState,
       meta: { ...nextState.meta, registrarAsk: null, registrarAskStreak: streak },
-      ...(prev ? { clarifications: { ...nextState.clarifications, [commanded.id]: { ...prev, askedTurn: null, askedStage: null } } } : {}),
+      ...(prev ? { clarifications: { ...nextState.clarifications, [id]: reopened } } : {}),
     };
   }
 

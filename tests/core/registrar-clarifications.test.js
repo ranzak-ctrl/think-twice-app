@@ -61,6 +61,18 @@ describe('mergeClarifications — the code owns the bookkeeping', () => {
     expect(s.clarifications.q1).toMatchObject({ question: 'מי יצא קודם?', about: 'actor', settled: true });
   });
 
+  // The turn a continued answer put it off (session.js; router-guard, 16.12.2026):
+  // the registrar never writes it, a later report keeps it, and a clarification
+  // that was never put off has no such field at all, as in every older file.
+  it('keeps the mark of a question put off, and adds none to one that was not', () => {
+    let s = mergeClarifications(createState(), [one()]);
+    expect(s.clarifications.q1).not.toHaveProperty('deferredTurn');
+    s = { ...s, clarifications: { q1: { ...s.clarifications.q1, deferredTurn: 4 } } };
+    s = mergeClarifications(s, [one({ deferredTurn: null, settled: false })]);
+    expect(s.clarifications.q1.deferredTurn).toBe(4);
+    expect(mergeClarifications(createState(), [one({ deferredTurn: 9 })]).clarifications.q1).not.toHaveProperty('deferredTurn');
+  });
+
   it('keeps the kinds to a closed list and reads anything else as other', () => {
     expect(CLARIFICATION_KINDS).toEqual(['order', 'actor', 'promised', 'done', 'said', 'other']);
     const s = mergeClarifications(createState(), [one({ id: 'x', about: 'the_story_in_a_key' }), one({ id: 'y', question: 'מי נכנס אחרון?', about: undefined })]);

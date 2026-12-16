@@ -108,8 +108,9 @@ export function createState(pack = DEFAULT_PACK) {
 
     // Clarifications (מה לא ברור לרשם) — what the REGISTRAR could not settle from
     // the transcript, keyed by its own stable id. Each: { id, question, about,
-    // settled, askedTurn, askedStage, seq } — `askedStage` (16.12.2026) is the stage
-    // it was asked in, for the per-kind bound (nextClarification). Ran, 8.12.2026: the registrar is responsible for a
+    // settled, askedTurn, askedStage, deferredTurn, seq } — `askedStage` (16.12.2026)
+    // is the stage it was asked in, for the per-kind bound (nextClarification), and
+    // `deferredTurn` (16.12.2026) the turn a continued answer put it off, once at most. Ran, 8.12.2026: the registrar is responsible for a
     // complete understanding of the story — when and in what order, who did what,
     // what was promised, done, said — and when something is unclear it takes
     // command and the interviewer asks in its name, outside the stage's goal of the
@@ -760,6 +761,10 @@ export function mergeClarifications(state, reported) {
       // The stage it was asked in, for the per-kind bound (nextClarification).
       askedStage: prev?.askedStage ?? null,
       seq: prev?.seq ?? ++seq,
+      // The turn a continued answer put it off (session.js): it is put off once at
+      // most. Present only once it was: absent — in every file from before it, too
+      // — is never put off, and a clarification keeps the shape it always had.
+      ...(prev?.deferredTurn != null ? { deferredTurn: prev.deferredTurn } : {}),
     };
   }
   return { ...state, clarifications: byId };

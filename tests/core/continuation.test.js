@@ -338,6 +338,66 @@ describe('the check can delay a transition, never hasten one', () => {
     }
   });
 
+  // router-guard, 16.12.2026 (the third review): nothing stopped the same question
+  // being put off again, so a person who added to their answer on every message
+  // kept it off for good — never asked, and every such turn the registrar's. It is
+  // put off once at most, and the second time it is the turn's question.
+  const everyMessage = async (continued, turns = 6) => {
+    const { thinkTwiceAdult: adult } = await import('../../src/packs/think-twice-adult/pack.js');
+    const { thinkTwiceAdultPrompts: adultTexts } = await import('../../src/packs/think-twice-adult/prompts.js');
+    const prompts = [];
+    const complete = async (req) => {
+      if (req.mode === 'continuation') return { ok: true, raw: JSON.stringify({ continuation: continued }) };
+      if (req.mode === 'registrar') return { ok: true, raw: JSON.stringify({ clarifications: [{ id: 'c1', question: 'מי עוד היה שם?', about: 'actor', settled: false }] }) };
+      if (req.mode) return { ok: true, message: 'סיכום.', evaluation: null };
+      prompts.push(`${req.systemPrompt?.stable ?? ''}\n${req.systemPrompt?.volatile ?? ''}`);
+      return { ok: true, message: 'ומה עשית אז?', evaluation: { slots: {}, new_info: false } };
+    };
+    const e = createEngine({ pack: adult, prompts: adultTexts, complete });
+    const s0 = e.createState();
+    const first = adult.stages[0];
+    const ids = first.slots.map((sl) => sl.id);
+    let state = { ...s0, intake: null, coverage: { ...s0.coverage, [first.key]: Object.fromEntries(ids.map((id, i) => [id, i === ids.length - 1 ? 1 : 2])) } };
+    let history = [Q1, A1, Q2];
+    const turnsSeen = [];
+    for (let t = 1; t <= turns && state.meta.currentStage === 1; t++) {
+      const text = `ועוד משהו ${t}`;
+      const out = await e.runTurn(state, history, text);
+      state = out.nextState;
+      history = [...history, { role: 'user', content: text }, { role: 'assistant', content: out.reply }];
+      turnsSeen.push({ asked: Boolean(state.meta.registrarAsk), stage: state.meta.currentStage, note: prompts.at(-1).includes(HEADING), ask: prompts.at(-1).includes('מי עוד היה שם?') });
+    }
+    return turnsSeen;
+  };
+
+  it('a question is put off once at most: the second time, it is the turn\'s question, and the note gives way', async () => {
+    const yes = await everyMessage(true);
+    expect(yes[0]).toMatchObject({ asked: false, note: true, ask: false });
+    expect(yes[1]).toMatchObject({ asked: true, note: false, ask: true });
+  });
+
+  it('a "yes" on every message moves the stage at most one turn later than "no" on every message', async () => {
+    const at = (turns) => turns.findIndex((x) => x.stage !== 1) + 1;
+    const no = await everyMessage(false);
+    const yes = await everyMessage(true);
+    expect(at(no)).toBeGreaterThan(0);
+    expect(at(yes)).toBeGreaterThanOrEqual(at(no));
+    expect(at(yes)).toBeLessThanOrEqual(at(no) + 1);
+  });
+
+  it('a lost turn does not count as putting the question off', async () => {
+    const complete = async (req) => {
+      if (req.mode === 'continuation') return { ok: true, raw: JSON.stringify({ continuation: true }) };
+      if (req.mode === 'registrar') return { ok: true, raw: JSON.stringify({ clarifications: [{ id: 'c1', question: 'מי עוד היה שם?', about: 'actor', settled: false }] }) };
+      return { ok: false, message: 'בעיית תקשורת.', evaluation: null, failure: { kind: 'network', status: null } };
+    };
+    const e = createEngine({ pack: four, prompts: texts, complete });
+    const out = await e.runTurn(e.createState(), [Q1, A1, Q2], 'ועצב');
+    expect(out.lost).toBe(true);
+    expect(out.nextState.clarifications.c1).toBeDefined();
+    expect(out.nextState.clarifications.c1).not.toHaveProperty('deferredTurn');
+  });
+
   it('a deferred question\'s streak goes back on a transition, as an asked one\'s does', async () => {
     const opts = { streak: 3, registrar: { clarifications: [{ id: 'c1', question: 'מי עוד היה שם?', about: 'actor', settled: false }] } };
     const { thinkTwiceAdult: adult } = await import('../../src/packs/think-twice-adult/pack.js');
