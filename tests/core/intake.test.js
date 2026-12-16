@@ -379,3 +379,119 @@ describe('the name stays in the person’s file (Ran, 16.12.2026)', () => {
     expect(withoutPrivateAnswers(state, withIntake)).toBe(state);
   });
 });
+
+// On the QA link (16.12.2026) a model entered the person in the cast by the name
+// from the intake, though every text says the name is never written: the drawing
+// said "נועה" where it says "את", and the testers' export carried the name. The
+// code decides: a cast entry named by the name is the person, and the testers'
+// export withholds the name wherever a model wrote it as a word.
+describe('the name stays out of what the models wrote (16.12.2026)', () => {
+  const priv = { ...withIntake, intake: { ...intake, questions: intake.questions.map((q) => (q.id === 'name' ? { ...q, private: true } : q)) } };
+  const withName = async (name) => {
+    const e = createEngine({ pack: priv, prompts: texts, complete: scripted().complete });
+    const { state } = await answerAll(e, e.createState(), [{ value: name }, ...DANA.slice(1)]);
+    return { e, state };
+  };
+
+  it('the words: the name as typed, and each word of a short answer but those that only introduce it', async () => {
+    const { privateWords } = await import('../../src/core/intake.js');
+    const words = async (name, pack = priv) => privateWords((await withName(name)).state, pack);
+    expect(await words('דנה')).toEqual(['דנה']);
+    expect(await words('דנה כהן')).toEqual(['דנה כהן', 'דנה', 'כהן']);
+    expect(await words('קוראים לי דנה')).toEqual(['קוראים לי דנה', 'דנה']);
+    expect(await words('Dana.')).toEqual(['dana']);
+    // A sentence is not a name: only the whole of it. One letter is not a name.
+    expect(await words('אני לא רוצה להגיד את השם')).toEqual(['אני לא רוצה להגיד את השם']);
+    expect(await words('ד')).toEqual([]);
+    // Nothing private, nothing withheld; and nothing before the question is answered.
+    expect(await words('דנה', withIntake)).toEqual([]);
+    expect(privateWords(createState(priv), priv)).toEqual([]);
+  });
+
+  it('withholds a word where it stands as a word, behind prefix letters too, never inside another word', async () => {
+    const { withoutPrivateWords } = await import('../../src/core/intake.js');
+    expect(withoutPrivateWords('שאלתי את דנה, ולדנה לא היה מה לומר; עדנה הגיעה; דנה־כהן; Dana said', ['דנה', 'dana']))
+      .toBe('שאלתי את —, ול— לא היה מה לומר; עדנה הגיעה; —־כהן; — said');
+    const value = { a: ['דנה צעקה'], b: { 'דנה': 'דנה', n: 3, t: true, z: null } };
+    expect(withoutPrivateWords(value, ['דנה'])).toEqual({ a: ['— צעקה'], b: { '—': '—', n: 3, t: true, z: null } });
+    // No words, the value itself.
+    expect(withoutPrivateWords(value, [])).toBe(value);
+  });
+
+  it('the cast: an entry a model named by the name is the person, whoever reported it', async () => {
+    const { privateWords } = await import('../../src/core/intake.js');
+    const { mergeActorMap } = await import('../../src/core/state.js');
+    const { state } = await withName('דנה');
+    const merged = mergeActorMap(
+      state,
+      [
+        { label: 'דנה', role: 'המספרת', clear: true },
+        { id: 'p_dana', label: 'דנה.', clear: true },
+        { id: 'bro', label: 'האח', clear: true },
+      ],
+      { selfWords: privateWords(state, priv) },
+    );
+    expect(merged.actorMap.self).toMatchObject({ label: 'אני', role: 'המספרת' });
+    expect(merged.actorMap.p_dana.label).toBe('אני');
+    expect(merged.actorMap.bro.label).toBe('האח');
+    expect(JSON.stringify(merged.actorMap)).not.toContain('דנה');
+    // Without the name, as before.
+    expect(mergeActorMap(state, [{ label: 'דנה' }]).actorMap['דנה'].label).toBe('דנה');
+  });
+
+  it('the registrar’s cast goes through the same door', async () => {
+    const { applyRegistrar } = await import('../../src/core/registrar.js');
+    const { state } = await withName('דנה');
+    const next = applyRegistrar(state, { actors: [{ id: 'dana', label: 'דנה', clear: true }, { id: 'bro', label: 'האח', clear: true }] }, 1, priv);
+    expect(next.actorMap.dana.label).toBe('אני');
+    expect(next.actorMap.bro.label).toBe('האח');
+  });
+
+  it('the drawing names the person by the form of address, never by the name — in a state recorded before too', async () => {
+    const { mergeBeats } = await import('../../src/core/eventRecord.js');
+    const { state } = await withName('דנה'); // female → "את"
+    const older = {
+      ...state,
+      actorMap: {
+        self: { label: 'אני', role: '', relation: '', clear: true, actions: [] },
+        dana: { label: 'דנה', role: '', relation: '', clear: true, actions: [] },
+        bro: { label: 'האח', role: '', relation: '', clear: true, actions: [] },
+      },
+      eventRecord: mergeBeats(state.eventRecord, [
+        { id: 'yell', slot: 'stage1.event', actor: 'dana', toward: 'bro', text: 'צעקתי עליו', label: 'צעקתי עליו' },
+        { id: 'said', slot: 'stage1.event', actor: 'bro', toward: 'דנה', text: 'אמר שאני מאחרת', label: 'אמר שאני מאחרת' },
+      ], priv),
+      // A slot is drawn once it holds something.
+      coverage: { ...state.coverage, stage1: { ...state.coverage.stage1, event: 2 } },
+    };
+    const map = buildMap(older, priv);
+    // One person, one cube, in the form of address.
+    expect(map.cast.map((a) => a.label)).toEqual(['את', 'האח']);
+    const who = Object.fromEntries(map.stations.map((n) => [n.id, n.who]));
+    expect(who['beat:yell']).toBe('את → האח');
+    expect(who['beat:said']).toBe('האח → את');
+    // Nothing drawn says the name (the raw ids under a cube are never drawn).
+    const drawn = [...map.cast.map((a) => a.label), ...map.stations.flatMap((n) => [n.label, n.who])];
+    expect(drawn.join(' ')).not.toContain('דנה');
+    // The heading above the drawing still shows the name: that is the screen.
+    expect(map.background.self).toEqual(['דנה', '34']);
+  });
+
+  it('the testers’ export: the cast goes out as the person, and the name nowhere a model wrote it', async () => {
+    const { mergeBeats } = await import('../../src/core/eventRecord.js');
+    const { e, state } = await withName('דנה');
+    const recorded = {
+      ...state,
+      actorMap: { dana: { label: 'דנה', role: '', relation: '', clear: true, actions: ['דנה צעקה'] } },
+      eventRecord: mergeBeats(state.eventRecord, [{ id: 'yell', slot: 'stage1.event', actor: 'dana', text: 'דנה צעקה על אחיה', label: 'צעקה' }], priv),
+    };
+    const shared = e.withoutPrivate(recorded);
+    expect(JSON.stringify(shared)).not.toContain('דנה');
+    expect(Object.values(shared.actorMap).map((a) => a.label)).toEqual(['אני']);
+    expect(buildMap(shared, priv).cast.map((a) => a.label)).toEqual(['את']);
+    // What else a model wrote, through the same engine call.
+    expect(e.withoutPrivateWords([{ role: 'assistant', content: 'דנה, מה קרה?' }], recorded)).toEqual([{ role: 'assistant', content: '—, מה קרה?' }]);
+    // The person's own state keeps everything.
+    expect(recorded.actorMap.dana.label).toBe('דנה');
+  });
+});

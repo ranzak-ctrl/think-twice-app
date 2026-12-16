@@ -36,7 +36,8 @@ describe('a reply the model could not be used for', () => {
   it('goes into the readable export of guide mode', () => {
     const body = handler('handleExportPlain');
     expect(body).toContain('buildSessionExport({');
-    expect(body).toMatch(/\bfailedReplies,/);
+    // With the intake's name withheld from them (16.12.2026; intake-screen.test.js).
+    expect(body).toMatch(/\bfailedReplies: unnamed\(failedReplies\),/);
     expect(body).toContain('model: { configured: chooseModel(), served: servedModels }');
   });
 

@@ -96,6 +96,15 @@ describe('the readable export withholds the name (Ran, 16.12.2026)', () => {
     expect(app).toContain('state: shared,');
     expect(app).toContain('map: shared === state ? map : interview.buildMap(shared),');
   });
+
+  // 16.12.2026: a model wrote the name where the texts say it never does. What
+  // the models wrote goes out without it; the person's own words go out as said.
+  it('withholds it from what a model wrote — messages, the drawing, raw replies — and not from the person’s words', () => {
+    expect(app).toContain('const unnamed = (value) => interview.withoutPrivateWords(value, state);');
+    expect(app).toContain("history: history.map((m) => (m.role === 'user' ? m : unnamed(m))),");
+    expect(app).toContain('mapSvg: unnamed(mapSvg),');
+    expect(app).toContain('failedReplies: unnamed(failedReplies),');
+  });
 });
 
 describe('a file opened while a call is out (router-guard, 16.12.2026)', () => {

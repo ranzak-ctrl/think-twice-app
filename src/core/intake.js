@@ -184,9 +184,76 @@ export function withoutPrivateAnswers(state, pack) {
   if (!intake || !answers) return state;
   const hidden = intake.questions.filter((q) => q.private && answers[q.id]).map((q) => q.id);
   if (!hidden.length) return state;
+  // What the models wrote goes out without the name too (below). The state holds
+  // no words of the person's own: the chat is not in it. A cast entry a model named
+  // by the name is the person, and goes out as the person ("אני"), so the drawing
+  // built from this file draws the person where the screen did.
+  const words = privateWords(state, pack);
+  const { intake: _intake, ...rest } = state;
+  if (rest.actorMap && typeof rest.actorMap === 'object') {
+    rest.actorMap = Object.fromEntries(
+      Object.entries(rest.actorMap).map(([id, a]) => [id, a && isPrivateName(a.label, words) ? { ...a, label: 'אני' } : a]),
+    );
+  }
   const kept = { ...answers };
   for (const id of hidden) kept[id] = { value: null, text: WITHHELD, withheld: true };
-  return { ...state, intake: { ...state.intake, answers: kept } };
+  return { ...withoutPrivateWords(rest, words), intake: { ...state.intake, answers: kept } };
+}
+
+// ── …AND OUT OF WHAT THE MODELS WROTE (16.12.2026) ──
+// Every model is told the name is background and is never written. On the QA link
+// one wrote it anyway, as the person's own entry in the cast: the drawing said
+// "נועה" where it says "את", and the testers' export carried the name. The code
+// decides: a cast entry named by the name is the person (mergeActorMap in
+// state.js, and the drawing in storyMap.js), and the testers' export withholds the
+// name wherever a model wrote it as a word. The person's own words in the chat are
+// not touched.
+//
+// The words: the private answer as typed, and, for an answer of two or three words
+// ("נועה כהן", "קוראים לי נועה"), each of them but the words that only introduce a
+// name. Lower-cased, so a name in Latin letters matches however it is written.
+const NAME_FILLER = new Set(['אני', 'שמי', 'קוראים', 'לי', 'השם', 'שלי', 'זה', 'זו', 'שם', 'my', 'name', 'is', 'i', 'am', "i'm", 'im', 'me']);
+const NAME_EDGE = /^[^A-Za-z0-9א-ת]+|[^A-Za-z0-9א-ת]+$/g;
+const nameWord = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().replace(NAME_EDGE, '').toLowerCase();
+export function privateWords(state, pack) {
+  const intake = intakeOf(pack);
+  const answers = state?.intake?.answers;
+  if (!intake || !answers) return [];
+  const out = new Set();
+  for (const q of intake.questions) {
+    const a = answers[q.id];
+    if (!q.private || !a || a.withheld || typeof a.text !== 'string') continue;
+    const whole = nameWord(a.text);
+    if (whole.length >= 2) out.add(whole);
+    const parts = whole.split(' ');
+    if (parts.length < 2 || parts.length > 3) continue;
+    for (const part of parts.map(nameWord)) {
+      if (part.length >= 2 && !NAME_FILLER.has(part)) out.add(part);
+    }
+  }
+  return [...out];
+}
+
+// Whether a name a model wrote (a cast label, an actor id) is the person's own.
+export const isPrivateName = (name, words) => words.length > 0 && words.includes(nameWord(name));
+
+// Every string in a value, keys included, with each private word withheld where it
+// stands as a word: alone, or behind Hebrew prefix letters ("ולנועה" → "ול—"). A
+// maqaf or a geresh ends a word; a letter or a vowel sign does not.
+const WORD_CHARS = 'A-Za-z0-9\\u05D0-\\u05EA\\u0591-\\u05BD';
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function withoutPrivateWords(value, words) {
+  if (!words?.length) return value;
+  const alternatives = [...words].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const re = new RegExp(`(^|[^${WORD_CHARS}])([ובלמהשכ]{0,3})(${alternatives})(?=$|[^${WORD_CHARS}])`, 'gi');
+  const scrub = (s) => s.replace(re, (_, before, prefix) => `${before}${prefix}${WITHHELD}`);
+  const walk = (v) => {
+    if (typeof v === 'string') return scrub(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [scrub(k), walk(x)]));
+    return v;
+  };
+  return walk(value);
 }
 
 // What the intake agent answers: { details, point }. Anything else is read as

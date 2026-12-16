@@ -38,6 +38,7 @@ import {
   nextClarification,
 } from './state.js';
 import { preCheck } from '../safety/index.js';
+import { privateWords } from './intake.js';
 
 const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
 
@@ -474,7 +475,9 @@ export async function runTurn(state, history, userText, deps) {
   // interviewer still reports a cast too; once `actor_map` leaves evaluator.md,
   // this block goes with it.
   const cast = castOf(pack);
-  if (cast && stage === cast.stage && ev.actorMap) nextState = mergeActorMap(nextState, ev.actorMap);
+  if (cast && stage === cast.stage && ev.actorMap) {
+    nextState = mergeActorMap(nextState, ev.actorMap, { selfWords: privateWords(nextState, pack) });
+  }
 
   // The derivation runs on EVERY turn once a cast exists, whoever reported it and
   // whatever the stage — not only on a turn that carried an actor_map. The model

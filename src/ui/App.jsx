@@ -490,21 +490,24 @@ export default function App({ onUnauthorized }) {
     // Opens with which interview and which app version (Ran, 9.10.2026).
     // The name from the intake stays in the person's own file only (Ran,
     // 16.12.2026): this export carries the state, and the map built from it,
-    // with it withheld.
+    // with it withheld — and with it withheld from whatever a model wrote: the
+    // interviewer's messages, the drawing, the raw replies. The person's own
+    // words in the chat go out as they were said.
     const shared = interview.withoutPrivate(state);
+    const unnamed = (value) => interview.withoutPrivateWords(value, state);
     const payload = buildSessionExport({
       pack: interview.pack,
       appVersion: APP_VERSION,
       bundle: bundleName(),
       exportedAt: new Date().toISOString(),
-      history,
+      history: history.map((m) => (m.role === 'user' ? m : unnamed(m))),
       state: shared,
       revisions,
       map: shared === state ? map : interview.buildMap(shared),
-      mapSvg,
+      mapSvg: unnamed(mapSvg),
       model: { configured: chooseModel(), served: servedModels },
       failures,
-      failedReplies,
+      failedReplies: unnamed(failedReplies),
       notices: registrarNotices,
     });
     const json = URL.createObjectURL(

@@ -84,7 +84,7 @@
 // than because it is good.
 
 import { buildCast, SELF_ADDRESS } from './story.js';
-import { intakeBackground, selfLabelFor } from './intake.js';
+import { intakeBackground, selfLabelFor, privateWords, isPrivateName } from './intake.js';
 import { isSelf } from './eventRecord.js';
 // What the map may draw and where it puts it are the interview's: the pack's barred
 // slots, its narrative order and its timeline slot (pack.js, `map`).
@@ -284,7 +284,24 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   // The person, named the way they chose to be addressed (intake.js; "אתה" for
   // an interview with no intake, as before).
   const SELF = selfLabelFor(state, pack, SELF_ADDRESS);
-  const cast = buildCast(state?.actorMap).map((a) => ({ ...a, label: a.label === SELF_ADDRESS ? SELF : shorten(a.label) }));
+  // A model that entered the person by the name from the intake entered the
+  // person (Ran, 16.12.2026: the name is kept in the person's file, and the
+  // drawing names the person by the form of address). mergeActorMap stores such an
+  // entry as the person; this also covers a state recorded before it did. One
+  // person, one cube: the first entry for the person stands.
+  const selfWords = privateWords(state, pack);
+  const isPersonEntry = (id) => {
+    const entry = state?.actorMap?.[id];
+    const [one] = entry ? buildCast({ [id]: entry }) : [];
+    return Boolean(one) && (one.label === SELF_ADDRESS || isPrivateName(one.label, selfWords));
+  };
+  // The person, under any id: 'self' and its aliases, the name, or an entry of the
+  // cast that is the person under an id of its own (drawn once, under the first).
+  const isPersonRef = (id) => isSelf(id) || isPrivateName(id, selfWords) || isPersonEntry(id);
+  const seenLabels = new Set();
+  const cast = buildCast(state?.actorMap)
+    .map((a) => ({ ...a, label: a.label === SELF_ADDRESS || isPrivateName(a.label, selfWords) ? SELF : shorten(a.label) }))
+    .filter((a) => (seenLabels.has(a.label) ? false : seenLabels.add(a.label)));
 
   // ── WHO DID WHAT, AND TO WHOM ──
   // Ran, 8.12.2026, reading his own run: "בציור לא מיוצג הקשר בין הדמות לפעולה —
@@ -298,13 +315,13 @@ export function buildMap(state, pack = DEFAULT_PACK) {
   const isCastSelf = (a) => isSelf(a.id) || a.label === SELF;
   const member = (id) => {
     if (typeof id !== 'string' || !id.trim()) return null;
-    return (isSelf(id) ? cast.find(isCastSelf) : cast.find((a) => a.id === id)) ?? null;
+    return (isPersonRef(id) ? cast.find(isCastSelf) : cast.find((a) => a.id === id)) ?? null;
   };
   const nameFor = (id) => {
     if (typeof id !== 'string' || !id.trim()) return '';
     const a = member(id);
     if (a) return a.label;
-    return isSelf(id) ? SELF : shorten(id);
+    return isPersonRef(id) ? SELF : shorten(id);
   };
   const whoOf = (n) => {
     const a = nameFor(n.actor);
