@@ -112,4 +112,7 @@ export const thinkTwiceAdultMigrations = {
   // answer is written under its instruction — a text and the line that carries
   // it. Nothing in a saved interview changed shape.
   9: (session) => session,
+  // 10 → 11 (16.12.2026): how a question from the person is answered, by its kind
+  // (Ran) — texts only. Nothing in a saved interview changed shape.
+  10: (session) => session,
 };

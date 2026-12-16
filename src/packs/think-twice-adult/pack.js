@@ -78,8 +78,19 @@ export const thinkTwiceAdult = {
   // 10 (16.12.2026, the same day, after a live probe): the interviewer returned to
   // its question on 4 of 9 continued answers, so the question itself is written
   // under the instruction (continuation-note v2; promptBuilder renderContinuation).
-  // Nothing saved changed shape (migrations.js, step 9).
-  version: 10,
+  // Nothing saved changed shape (migrations.js, step 9). 11 (16.12.2026, Ran's
+  // three rulings of that day): a question from the person is never left without
+  // an answer, given before the next question by its kind — the process ("ומה
+  // עכשיו?" included: where we are and what is next, or the whole path on request,
+  // from the new `interview_path:` line), the question asked, an opinion or advice
+  // (understanding, never a position; for advice, the hope that they will find
+  // their own way), the world (no such knowledge), "was I understood" (a reflection
+  // to confirm or correct, the turn's question), frustration (empathy) — even when
+  // it may be avoidance: a closed question comes after the answer, not instead of
+  // it. In super.md @person-asks and @untouched-slots, the adult @echo and
+  // @checklist, and resistance.md. Nothing saved changed shape (migrations.js,
+  // step 10).
+  version: 11,
 
   // ── THE INTAKE (Ran, 16.12.2026; src/core/intake.js) ──
   // Asked before stage 1, one question at a time, each alone in the grey box with
