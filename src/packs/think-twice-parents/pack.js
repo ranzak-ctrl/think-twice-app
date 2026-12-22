@@ -81,6 +81,21 @@ export const thinkTwiceParents = {
     loadGuard: 20,
   },
 
+  // ── EVERY SLOT IS A STEP (22.12.2026) ──
+  // The interviewer now reads what the record already holds under its own topics
+  // (src/core/stagePicture.js), and a slot that is not marked `step` is scored
+  // from what the parent said BEFORE its stage. Which of this interview's topics
+  // may be taken from an earlier answer and which are moves the stage must make
+  // is a clinical question, and Natali has not approved this structure yet. So
+  // until she does, every slot here is a step: what was said earlier is shown as
+  // background, and each topic is still asked in its own stage — the behaviour
+  // this interview had before, and the safe side of the doubt (pack.js: "the
+  // cost of asking once more is a repeated question; the cost of not asking is a
+  // move the interview never made"). Without the marks the practice stage could
+  // close on its first turn, on things said in passing five stages earlier
+  // (router-guard, 22.12.2026). Not the barred slot and not the code's own —
+  // validatePack refuses the mark on both. tests/core/parents-pack.test.js pins it.
+  //
   // Barred, as in the adult pack, means stored, scored and probed but never drawn
   // or recited: `parent_self` is "which parent am I", which only the parent may
   // word — the interviewer never phrases it, reflects it or confronts them with it
@@ -91,13 +106,13 @@ export const thinkTwiceParents = {
       name: 'אירוע',
       label: 'מה קרה',
       slots: [
-        { id: 'context' },
-        { id: 'demand' },
-        { id: 'child_behavior' },
-        { id: 'parent_response' },
-        { id: 'ending' },
+        { id: 'context', step: true },
+        { id: 'demand', step: true },
+        { id: 'child_behavior', step: true },
+        { id: 'parent_response', step: true },
+        { id: 'ending', step: true },
         // Sleep, hunger, the school day, the medication hour. U is a fine answer.
-        { id: 'setting_events' },
+        { id: 'setting_events', step: true },
       ],
       loadGuard: 7,
     },
@@ -106,7 +121,7 @@ export const thinkTwiceParents = {
       name: 'התנהגות',
       label: 'מה ראינו',
       signpost: 'עכשיו נסתכל רגע על מה שהוא עשה שם — מה בדיוק הוא עשה?',
-      slots: [{ id: 'behavior_label' }, { id: 'coping_frame', mental: true }],
+      slots: [{ id: 'behavior_label', step: true }, { id: 'coping_frame', mental: true, step: true }],
       // A short stage: three to four questions.
       loadGuard: 4,
     },
@@ -115,7 +130,7 @@ export const thinkTwiceParents = {
       name: 'מאפיין',
       label: 'מאיפה זה בא',
       signpost: 'נראה עכשיו מאיפה זה מגיע אצלו — מה היה קשה לו באותו רגע?',
-      slots: [{ id: 'trait_link', mental: true }, { id: 'parent_ownership', mental: true }],
+      slots: [{ id: 'trait_link', mental: true, step: true }, { id: 'parent_ownership', mental: true, step: true }],
       loadGuard: 5,
     },
     {
@@ -123,7 +138,7 @@ export const thinkTwiceParents = {
       name: 'צורך',
       label: 'מה הוא היה צריך',
       signpost: 'ננסה עכשיו להסתכל על הרגע הזה מהצד שלו — מה הוא היה צריך באותו רגע?',
-      slots: [{ id: 'child_need', mental: true }, { id: 'child_feeling', mental: true }],
+      slots: [{ id: 'child_need', mental: true, step: true }, { id: 'child_feeling', mental: true, step: true }],
       // The hardest step, so the tightest ceiling.
       loadGuard: 5,
     },
@@ -133,12 +148,12 @@ export const thinkTwiceParents = {
       label: 'איפה זה פגש אותי',
       signpost: 'עכשיו נסתכל על מה שקרה בך באותו רגע — מה הרגשת כשזה קרה?',
       slots: [
-        { id: 'parent_emotion', mental: true },
-        { id: 'parent_thought_then', mental: true },
-        { id: 'prognosis', mental: true },
+        { id: 'parent_emotion', mental: true, step: true },
+        { id: 'parent_thought_then', mental: true, step: true },
+        { id: 'prognosis', mental: true, step: true },
         { id: 'parent_self', mental: true, barred: true },
-        { id: 'coping_style' },
-        { id: 'gap_insight', mental: true },
+        { id: 'coping_style', step: true },
+        { id: 'gap_insight', mental: true, step: true },
       ],
       loadGuard: 6,
       // The emotion's intensity at the time of the event. One measure only: the
@@ -153,7 +168,7 @@ export const thinkTwiceParents = {
       signpost: 'יש לנו תמונה רחבה יותר. נחשוב מה אפשר לעשות ברגע כזה — מה האפשרות הראשונה שעולה לך?',
       // The parent proposes first; then the interviewer adds tools from the
       // trait → need → tool table, and the parent chooses (Natali, question 4).
-      slots: [{ id: 'alternatives' }, { id: 'need_match' }],
+      slots: [{ id: 'alternatives', step: true }, { id: 'need_match', step: true }],
       loadGuard: 8,
       components: [{ type: 'collector' }],
     },
@@ -163,10 +178,10 @@ export const thinkTwiceParents = {
       label: 'מה אעשה ברגע הבא',
       signpost: 'יש אפשרויות על השולחן. הגיע הזמן לבחור — מה היית רוצה שיקרה בפעם הבאה?',
       slots: [
-        { id: 'goal', mental: true },
+        { id: 'goal', mental: true, step: true },
         { id: 'board_presented' },
-        { id: 'sharp_decision' },
-        { id: 'package_test' },
+        { id: 'sharp_decision', step: true },
+        { id: 'package_test', step: true },
       ],
       // No `requires`: see the header — stage 6 could never be left.
       components: [{ type: 'decision' }],
@@ -177,11 +192,11 @@ export const thinkTwiceParents = {
       label: 'מה אתרגל',
       signpost: 'נחשוב עכשיו על הפעם הבאה, ועל מה אפשר להכין מראש — באיזה מצב זה חוזר בדרך כלל?',
       slots: [
-        { id: 'recurring_situation' },
-        { id: 'prevention_step' },
-        { id: 'parent_practice' },
-        { id: 'implementation' },
-        { id: 'feasibility' },
+        { id: 'recurring_situation', step: true },
+        { id: 'prevention_step', step: true },
+        { id: 'parent_practice', step: true },
+        { id: 'implementation', step: true },
+        { id: 'feasibility', step: true },
       ],
       loadGuard: 6,
       // The interview ends here: when this stage is covered, on its summary

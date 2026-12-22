@@ -229,6 +229,59 @@ describe("Think Twice's clinical rules, pinned", () => {
       'עובדות', 'פרשנות', 'רגש', 'תגובה', 'פרשנות חלופית', 'חלופות', 'הכרעה',
     ]);
   });
+
+  // The two notes on a slot (22.12.2026) are not read by the Router, and they
+  // are clinical all the same: `step` decides which topics are asked in their
+  // stage whatever was said earlier (limit 2; the interim list is Natali's to
+  // correct, questions-for-natali §28), and `also` decides which interviewer is
+  // shown what the person said under another stage's topic. Written out by hand,
+  // so that a change to either list is a change somebody made on purpose.
+  const notes = (field) =>
+    Object.fromEntries(
+      thinkTwiceAdult.stages.flatMap((st) => st.slots.filter((sl) => sl[field] !== undefined).map((sl) => [`${st.key}.${sl.id}`, sl[field]]))
+    );
+
+  it('asks exactly these topics in their stage, whatever was said before it', () => {
+    expect(notes('step')).toEqual({
+      'stage3.intensity': true,
+      'stage5.alt_formulation': true,
+      'stage5.re_emotion': true,
+      'stage6.alternatives': true,
+      'stage6.zero_action': true,
+      'stage6.alt_from_transform': true,
+      'stage7.goal': true,
+      'stage7.sharp_decision': true,
+      'stage7.package_test': true,
+    });
+  });
+
+  it('shows each of these topics what was filed under the topics it shares a subject with', () => {
+    expect(notes('also')).toEqual({
+      'stage1.auto_reaction': ['stage4.auto_reaction'],
+      'stage3.emotion': ['stage3.intensity'],
+      'stage3.intensity': ['stage3.emotion'],
+      'stage4.auto_reaction': ['stage1.auto_reaction'],
+      'stage5.re_emotion': ['stage3.emotion', 'stage3.intensity'],
+      'stage6.alternatives': ['stage4.planned_reaction', 'stage4.auto_reaction', 'stage1.auto_reaction'],
+      'stage6.alt_from_transform': ['stage5.alt_formulation'],
+    });
+  });
+
+  it('nothing that was said before the options stage counts as an option gathered there', () => {
+    // The basket, and so the decision board, is filled only from what is said in
+    // stage 6 — Natali's open question (§28, 3). Every topic of stage 6 is a
+    // step, so none of them is scored from the record.
+    const six = thinkTwiceAdult.stages[5];
+    expect(six.key).toBe('stage6');
+    expect(six.slots.every((sl) => sl.step === true)).toBe(true);
+  });
+
+  it('stage 2 carries neither note: its two hidden topics are never fed, never feed, and are not steps', () => {
+    const two = thinkTwiceAdult.stages[1];
+    expect(two.slots.filter((sl) => sl.step !== undefined || sl.also !== undefined)).toEqual([]);
+    const fedFromTwo = Object.values(notes('also')).flat().filter((ref) => ref.startsWith('stage2.'));
+    expect(fedFromTwo).toEqual([]);
+  });
 });
 
 // The reference grammar replaced /^stage([1-7])\.(.+)$/ in nine places. On Think

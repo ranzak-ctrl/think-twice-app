@@ -89,8 +89,19 @@ export const thinkTwiceAdult = {
   // it may be avoidance: a closed question comes after the answer, not instead of
   // it. In super.md @person-asks and @untouched-slots, the adult @echo and
   // @checklist, and resistance.md. Nothing saved changed shape (migrations.js,
-  // step 10).
-  version: 11,
+  // step 10). 12 (22.12.2026, Ran's ruling of that day): at the start of every turn
+  // the interviewer has, beside the whole story, what the record already holds
+  // under the topics of its own stage and what the last answer added
+  // (core/stagePicture.js), so nothing already told is asked again and the next
+  // question rests on what is known. For that the slots below say two things about
+  // themselves: `also` — another slot whose recorded material is the same topic —
+  // and `step` — a move the stage makes whatever was said before it. The texts
+  // say what the interviewer does with both, and hold the next question to two
+  // tests (the person hears they were listened to; it draws what the story still
+  // needs). The registrar files content, never a score: the stage's interviewer
+  // still scores each slot and the Router still decides. Nothing saved changed
+  // shape (migrations.js, step 11). No stage, slot, threshold or dependency moved.
+  version: 12,
 
   // ── THE INTAKE (Ran, 16.12.2026; src/core/intake.js) ──
   // Asked before stage 1, one question at a time, each alone in the grey box with
@@ -182,7 +193,12 @@ export const thinkTwiceAdult = {
         { id: 'timeline' },
         { id: 'actors' },
         { id: 'status' },
-        { id: 'auto_reaction' },
+        // The same topic as stage 4's, and the registrar files a reaction under
+        // one of the two whatever stage the interview is in (a saved live run of a
+        // fictional interview has four under each). Each stage's interviewer
+        // reads the other's: it must not ask for the reaction because the
+        // registrar filed it as the other stage's.
+        { id: 'auto_reaction', also: ['stage4.auto_reaction'] },
       ],
       // No advance on a muddled cast; the code derives `actors` from its clarity.
       components: [{ type: 'castClarity', slot: 'actors' }],
@@ -204,7 +220,18 @@ export const thinkTwiceAdult = {
       name: 'רגש',
       label: 'מה הרגשת',
       signpost: 'הבנו איך אתה רואה את זה. עכשיו בוא נראה מה הרגשת — מה עלה בך באותו רגע?',
-      slots: [{ id: 'emotion', mental: true }, { id: 'intensity' }, { id: 'past_echo', mental: true }],
+      // `intensity` is a step: it is the baseline the stage-5 measure is read
+      // against, taken here whatever number came up while telling the story. An
+      // interim, and the safe side of a doubt (questions-for-natali §28, 2א).
+      // The two read each other: an emotion is one entity that carries its name
+      // and its number, filed under one of the two (a saved live run of a
+      // fictional interview has the word under `intensity`), and the interviewer
+      // must not ask for the one because the registrar filed it as the other.
+      slots: [
+        { id: 'emotion', mental: true, also: ['stage3.intensity'] },
+        { id: 'intensity', step: true, also: ['stage3.emotion'] },
+        { id: 'past_echo', mental: true },
+      ],
       // The baseline of the emotion delta (רף הקבלה: "דלתא רגש נרשמת בכל ראיון מלא").
       components: [{ type: 'intensity' }],
     },
@@ -213,7 +240,7 @@ export const thinkTwiceAdult = {
       name: 'תגובה',
       label: 'איך הגבת',
       signpost: 'זיהינו את הרגש. עכשיו בוא נדבר על התגובה — מה רצית לעשות באותו רגע?',
-      slots: [{ id: 'auto_reaction' }, { id: 'planned_reaction', mental: true }],
+      slots: [{ id: 'auto_reaction', also: ['stage1.auto_reaction'] }, { id: 'planned_reaction', mental: true }],
     },
     {
       key: 'stage5',
@@ -223,8 +250,11 @@ export const thinkTwiceAdult = {
       slots: [
         { id: 'perspective', mental: true },
         { id: 'intention', mental: true },
-        { id: 'alt_formulation', mental: true },
-        { id: 're_emotion', mental: true },
+        // Two moves of this stage (Ran's limit 2, 22.12.2026): the other reading
+        // as a sentence that starts "הוא/היא", and the emotion measured again after
+        // the other side was seen — read against what stage 3 heard.
+        { id: 'alt_formulation', mental: true, step: true },
+        { id: 're_emotion', mental: true, step: true, also: ['stage3.emotion', 'stage3.intensity'] },
       ],
       requires: ['stage2'],
       loadGuard: 15, // TEMPORARY backstop — placeholder, questions-for-natali §1
@@ -236,7 +266,21 @@ export const thinkTwiceAdult = {
       name: 'חלופות',
       label: 'מה אפשר לעשות',
       signpost: 'יש לנו תמונה רחבה יותר. בוא נחשוב מה עוד אפשר לעשות — מה האפשרות הראשונה שעולה לך?',
-      slots: [{ id: 'alternatives' }, { id: 'zero_action' }, { id: 'alt_from_transform' }],
+      slots: [
+        // A step, as an interim (router-guard, 22.12.2026): what the person
+        // already said they are weighing (stage 4), and what they did on the
+        // spot, is BACKGROUND for this stage's question. The stage still asks for
+        // the options, and the basket is filled only from what is said here, as
+        // before. Without the mark the slot would be scored from what was said
+        // earlier, the stage could close with an empty basket, and the board
+        // would be built on nothing. Whether an option told before this stage
+        // reaches the board without being said again is Natali's to answer
+        // (questions-for-natali §28, 3).
+        { id: 'alternatives', step: true, also: ['stage4.planned_reaction', 'stage4.auto_reaction', 'stage1.auto_reaction'] },
+        // Checked explicitly, and born of the other reading: two moves.
+        { id: 'zero_action', step: true },
+        { id: 'alt_from_transform', step: true, also: ['stage5.alt_formulation'] },
+      ],
       components: [{ type: 'collector' }],
     },
     {
@@ -245,10 +289,12 @@ export const thinkTwiceAdult = {
       label: 'מה תבחר',
       signpost: 'יש לנו אפשרויות על השולחן. הגיע הזמן לבחור — מה אתה רוצה שיקרה בסוף?',
       slots: [
-        { id: 'goal', mental: true },
+        // The decision's own moves: the goal is asked before the board whatever
+        // the person wanted earlier, and the choice and its test are made here.
+        { id: 'goal', mental: true, step: true },
         { id: 'board_presented' },
-        { id: 'sharp_decision' },
-        { id: 'package_test' },
+        { id: 'sharp_decision', step: true },
+        { id: 'package_test', step: true },
       ],
       // The goal gates the board, not entry here — it is this stage's first question.
       requires: ['stage6'],

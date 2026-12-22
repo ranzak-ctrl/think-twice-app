@@ -79,6 +79,17 @@ describe('the parents’ pack', () => {
     expect(p.stages.map((s) => s.loadGuard ?? null)).toEqual([7, 4, 5, 5, 6, 8, null, 6]);
   });
 
+  // 22.12.2026, router-guard: with no note on any slot, every topic of this
+  // interview would be scored from whatever was said before its stage, and the
+  // practice stage — the one Natali put AFTER the decision — could close on its
+  // first turn. Until she approves the structure, every topic is asked in its
+  // own stage; what was said earlier is the background of the question.
+  it('asks every topic in its own stage: each slot is a step, but the hidden one and the code’s own', () => {
+    const notStep = p.stages.flatMap((st) => st.slots.filter((sl) => sl.step !== true).map((sl) => `${st.key}.${sl.id}`));
+    expect(notStep).toEqual(['stage5.parent_self', 'stage7.board_presented']);
+    expect(p.stages.flatMap((st) => st.slots).filter((sl) => sl.also !== undefined)).toEqual([]);
+  });
+
   it('requires nothing — a dependency here would strand the parent (pack header)', () => {
     expect(p.stages.filter((s) => s.requires)).toEqual([]);
   });

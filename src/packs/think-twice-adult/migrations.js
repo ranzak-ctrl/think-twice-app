@@ -115,4 +115,9 @@ export const thinkTwiceAdultMigrations = {
   // 10 → 11 (16.12.2026): how a question from the person is answered, by its kind
   // (Ran) — texts only. Nothing in a saved interview changed shape.
   10: (session) => session,
+  // 11 → 12 (22.12.2026, Ran): the interviewer reads what the record holds under
+  // its own stage's topics and what the last answer added — two blocks built from
+  // the record a saved interview already carries, the slots' `also` and `step` in
+  // pack.js, and texts. Nothing in a saved interview changed shape.
+  11: (session) => session,
 };

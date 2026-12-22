@@ -596,3 +596,31 @@ describe('adult step 10 → 11: a version-10 file is a version-11 file', () => {
     expect(importState(JSON.stringify(out.session)).intake.done).toBe(true);
   });
 });
+
+// Version 12 (22.12.2026, Ran): the interviewer reads what the record holds under
+// its own stage's topics and what the last answer added. Two blocks built from the
+// record a saved interview already carries, two notes on the pack's slots, and
+// texts: the step is the identity.
+describe('adult step 11 → 12: a version-11 file is a version-12 file', () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(name, fixturesDir), 'utf8'));
+
+  it('changes nothing, and a version-12 file opens on the chat', () => {
+    const v11 = read('think-twice-adult.v11.format1.json');
+    expect(interviewMigrations[11](v11)).toEqual(v11);
+    const saved = read('think-twice-adult.v12.format1.json');
+    expect(saved.interview.version).toBe(12);
+    const out = upgradeSession(saved, pack, interviewMigrations);
+    expect(out.ok).toBe(true);
+    expect(importState(JSON.stringify(out.session)).intake.done).toBe(true);
+  });
+
+  it('a file of every earlier version still climbs to the pack on disk', () => {
+    expect(pack.version).toBe(12);
+    for (let v = 1; v <= 11; v++) {
+      const saved = read(`think-twice-adult.v${v}.format1.json`);
+      const out = upgradeSession(saved, pack, interviewMigrations);
+      expect(out.ok, `v${v}`).toBe(true);
+      expect(out.session.interview.version, `v${v}`).toBe(12);
+    }
+  });
+});
