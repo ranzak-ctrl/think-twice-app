@@ -51,7 +51,14 @@ export function buildSessionExport({
     // First by key order, so they are the first lines of the file.
     interview: interviewHeader(pack),
     app: { version: appVersion, bundle: bundle ?? null },
-    model: { configured: model?.configured ?? null, served: model?.served ?? [] },
+    // `configured` is the interviewer's model; `support` the one the registrar,
+    // the continuation check and the intake agent were sent to, written when the
+    // build names it (on the QA link it is another model — model.js, chooseModel).
+    model: {
+      configured: model?.configured ?? null,
+      ...(model?.support ? { support: model.support } : {}),
+      served: model?.served ?? [],
+    },
     format: SESSION_FORMAT,
     exportedAt,
     history,

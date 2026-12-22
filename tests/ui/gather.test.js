@@ -216,7 +216,7 @@ describe('the shell is wired to it', () => {
 
   it('a turn that was called off answers into nothing', () => {
     expect(app).toContain('const current = () => seq === undefined || gatherer.isCurrent(seq);');
-    expect(app).toMatch(/await interview\.runTurn\(state, base, text, \{ signal \}\);\s*if \(!current\(\)\) return;/);
+    expect(app).toMatch(/await interview\.runTurn\(state, base, text, \{ signal, baseline: lostFrom\.current \}\);\s*if \(!current\(\)\) return;/);
     expect(app).toContain('if (current()) setLoading(false);');
   });
 

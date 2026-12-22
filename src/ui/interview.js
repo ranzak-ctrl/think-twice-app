@@ -22,6 +22,7 @@
 
 import { createEngine } from '../core/engine.js';
 import { complete } from '../adapters/model.js';
+import { onProductionHost, PREVIEW_BUILD } from '../adapters/deployment.js';
 import { thinkTwiceAdult } from '../packs/think-twice-adult/pack.js';
 import { thinkTwiceAdultPrompts } from '../packs/think-twice-adult/prompts.js';
 import { thinkTwiceAdultMigrations } from '../packs/think-twice-adult/migrations.js';
@@ -81,13 +82,9 @@ const ALIASES = { adult: thinkTwiceAdult.id, parents: thinkTwiceParents.id };
 // (vite.config.js); anywhere it is not set, the parents' interview is not offered.
 // And, belt and braces, never on the production address itself — in case a
 // Preview bundle were ever promoted without being rebuilt.
-const PRODUCTION_HOSTS = ['think-twice-nine.vercel.app'];
-const onProductionHost = () =>
-  typeof window !== 'undefined' && PRODUCTION_HOSTS.includes(window.location?.hostname);
-const PARENTS_ALLOWED =
-  !onProductionHost() &&
-  (import.meta.env.MODE !== 'production' ||
-    (typeof __PREVIEW_DEPLOYMENT__ !== 'undefined' && __PREVIEW_DEPLOYMENT__ === true));
+// (The two facts live in src/adapters/deployment.js, which the model adapter
+// reads as well.)
+const PARENTS_ALLOWED = !onProductionHost() && (import.meta.env.MODE !== 'production' || PREVIEW_BUILD);
 
 // The short name an address asks for, or null.
 const askedIn = (search) => {

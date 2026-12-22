@@ -27,7 +27,7 @@ const MAIL = { available: mailAvailable, send: sendInterviewMail };
 import { APP_VERSION } from '../adapters/appVersion.js';
 import { chooseModel } from '../adapters/model.js';
 import { rewriteTurn, buildRevision } from './rewriteTurn.js';
-import { withoutTrailingNotice, retryTarget } from './lostTurn.js';
+import { withoutTrailingNotice, retryTarget, keptAfter } from './lostTurn.js';
 import { createGatherer, pendingTurn } from './gather.js';
 
 // The notice under messages that never reached the interviewer (a file saved
@@ -142,9 +142,30 @@ export default function App({ onUnauthorized }) {
   // What the registrar did on the last turn — ran, failed, how many things it
   // recorded — shown in guide mode. Counts only, like the failures.
   const [lastRegistrar, setLastRegistrar] = useState(null);
+  // What the last turn's "what the last answer added" was taken against
+  // (core/stagePicture.js), as the engine returned it — so guide mode shows the
+  // list the interviewer read. The interview itself, held in the tab's memory
+  // like `state` and nowhere else; null when there was no list.
+  const [turnFrom, setTurnFrom] = useState(null);
+  // What a lost turn returned as its `since` — the state it started from and
+  // what its registrar pass knew — handed back to the engine on the turn after
+  // it: the registrar wrote on the lost turn, the interviewer never read it, and
+  // without this the next turn's list would leave it out (session.js,
+  // `baseline`; lostTurn.js, keptAfter). In memory only, cleared by any turn
+  // that goes through and by opening a file.
+  const lostFrom = useRef(null);
   // Whether the last turn's message continued the answer before the last question
   // (src/core/continuation.js), for guide mode.
   const [lastContinued, setLastContinued] = useState(false);
+  // Which of the two strategies the interviewer chose for its last question
+  // (Ran, 22.12.2026), for guide mode: 'deepen' (מיצוי), 'broaden' (הרחבה), or
+  // null when the question was set for it. In memory only.
+  const [lastStrategy, setLastStrategy] = useState(null);
+  // The same, for every question of this visit: the choice behind each one, by
+  // the time its message carries, so guide mode can name it beside the question.
+  // Kept BESIDE the transcript and never in it — `history` is what the person's
+  // file and the readable export hold, and a strategy is in neither.
+  const [strategies, setStrategies] = useState({});
   // The text of model replies that could not be used — a registrar reply that was
   // not a report, a turn that did not parse (fix plan א7, 8.12.2026). THIS IS
   // INTERVIEW CONTENT, unlike the failures above: it stays in the tab's memory
@@ -324,11 +345,14 @@ export default function App({ onUnauthorized }) {
           continuationFailure,
           failedReplies: unusable,
           model,
-        } = await interview.runTurn(state, base, text, { signal });
+          since,
+          strategy,
+        } = await interview.runTurn(state, base, text, { signal, baseline: lostFrom.current });
         if (!current()) return;
         if (seq !== undefined) gatherer.settled(seq);
         setState(nextState);
         setLastContinued(Boolean(continuation));
+        setLastStrategy(strategy ?? null);
         if (unusable?.length) {
           const at = new Date().toISOString();
           setFailedReplies((kept) =>
@@ -339,6 +363,10 @@ export default function App({ onUnauthorized }) {
         // A turn that never reached the registrar (a safety stop, a locked door)
         // clears the line rather than leaving an earlier turn's status on it.
         setLastRegistrar(registrar ?? null);
+        setTurnFrom(since ?? null);
+        // A turn that was lost keeps what it returned to compare with; a locked
+        // door changes nothing; any other turn went through (lostTurn.js).
+        lostFrom.current = keptAfter(lostFrom.current, { lost, unauthorized, since });
         if (registrar?.keys) {
           const at = new Date().toISOString();
           setRegistrarNotices((kept) => [...kept, { at, ...registrar.keys }].slice(-FAILED_REPLIES_KEPT));
@@ -373,7 +401,9 @@ export default function App({ onUnauthorized }) {
           setHistory((h) => [...withoutTrailingNotice(h), { role: 'notice', content: reply, kind: failure?.kind ?? null, at: Date.now() }]);
           return;
         }
-        setHistory((h) => [...withoutTrailingNotice(h), { role: 'assistant', content: reply, at: Date.now() }]);
+        const at = Date.now();
+        if (strategy) setStrategies((seen) => ({ ...seen, [at]: strategy }));
+        setHistory((h) => [...withoutTrailingNotice(h), { role: 'assistant', content: reply, at }]);
       } finally {
         if (current()) setLoading(false);
       }
@@ -589,7 +619,7 @@ export default function App({ onUnauthorized }) {
       revisions: revisions.map((r) => ({ ...unnamed(r), discarded: (r.discarded ?? []).map(said) })),
       map: shared === state ? map : interview.buildMap(shared),
       mapSvg: drawing,
-      model: { configured: chooseModel(), served: servedModels },
+      model: { configured: chooseModel(), support: chooseModel({ mode: 'registrar' }), served: servedModels },
       failures,
       failedReplies: unnamed(failedReplies),
       notices: registrarNotices,
@@ -690,8 +720,12 @@ export default function App({ onUnauthorized }) {
     // Messages waiting to go belonged to the interview this one replaces.
     gatherer.cancel();
     setLastContinued(false);
+    setLastStrategy(null);
+    setStrategies({}); // they named the questions of the interview this one replaces
     setState(importState(JSON.stringify(session)));
     setLastRegistrar(null); // the status belonged to the interview this one replaces
+    setTurnFrom(null);
+    lostFrom.current = null;
     // So did what the model failed to say about it: another interview's content
     // must not ride out in this one's export.
     setFailedReplies([]);
@@ -901,6 +935,7 @@ export default function App({ onUnauthorized }) {
             board={state.board}
             sessionComplete={state.meta.sessionComplete}
             feedbackEnabled={guideOpen}
+            strategies={guideOpen ? strategies : null}
             onFeedback={handleFeedback}
             onRewrite={handleRewrite}
             onSend={handleUserMessage}
@@ -943,6 +978,8 @@ export default function App({ onUnauthorized }) {
             account={interview.renderEvent}
             lastRegistrar={lastRegistrar}
             lastContinued={lastContinued}
+            lastStrategy={lastStrategy}
+            since={turnFrom}
             width={guideWidth}
             revisions={revisions}
             notes={history

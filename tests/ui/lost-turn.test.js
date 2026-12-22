@@ -4,10 +4,11 @@
 // need beyond what the pure helpers decide.
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import Chat from '../../src/ui/Chat.jsx';
-import { isNotice, withoutTrailingNotice, retryTarget } from '../../src/ui/lostTurn.js';
+import { isNotice, withoutTrailingNotice, retryTarget, keptAfter } from '../../src/ui/lostTurn.js';
 
 const A = (content) => ({ role: 'assistant', content, at: 1 });
 const U = (content) => ({ role: 'user', content, at: 2 });
@@ -87,5 +88,62 @@ describe('the pure helpers', () => {
     expect(retryTarget([A('מה קרה?'), U('קרה משהו'), N('שגיאה'), U('שוב')])).toBeNull();
     expect(retryTarget([A('מה קרה?'), N('שגיאה')])).toBeNull();
     expect(retryTarget([])).toBeNull();
+  });
+});
+
+// What the shell keeps of a lost turn for the turn after it (router-guard,
+// 22.12.2026): the engine works "what the last answer added" from it, so what the
+// registrar wrote on the lost turn is still on the list the interviewer finally
+// reads. One rule, shared by App.jsx and the test harness (tests/sim/harness.js).
+describe('keptAfter: the comparison point across a lost turn', () => {
+  const since = { state: { meta: {} }, recorded: true, caughtUp: 0 };
+  const earlier = { state: { meta: {} }, recorded: false, caughtUp: 0 };
+
+  it('a lost turn keeps what it returned', () => {
+    expect(keptAfter(null, { lost: true, since })).toBe(since);
+    // a second lost turn in a row replaces the first's
+    expect(keptAfter(earlier, { lost: true, since })).toBe(since);
+  });
+
+  it('a lost turn that returned none keeps what was kept before it', () => {
+    expect(keptAfter(earlier, { lost: true, since: null })).toBe(earlier);
+    expect(keptAfter(earlier, { lost: true })).toBe(earlier);
+    expect(keptAfter(null, { lost: true })).toBeNull();
+    expect(keptAfter(undefined, { lost: true })).toBeNull();
+  });
+
+  it('a locked door changes nothing: the turn never ran', () => {
+    expect(keptAfter(earlier, { unauthorized: true, since })).toBe(earlier);
+    expect(keptAfter(null, { unauthorized: true, since })).toBeNull();
+  });
+
+  it('a turn that went through keeps nothing, whatever it returned', () => {
+    expect(keptAfter(earlier, { since })).toBeNull();
+    expect(keptAfter(earlier, {})).toBeNull();
+    expect(keptAfter(earlier)).toBeNull();
+  });
+
+  it('lost wins over a locked door when a turn reports both', () => {
+    expect(keptAfter(earlier, { lost: true, unauthorized: true, since })).toBe(since);
+  });
+});
+
+// The helper decides; these pin where the shell asks it (router-guard, 22.12.2026:
+// the two lines were unpinned — dropping either one changes what the turn after a
+// lost one tells the interviewer, with every test above still green).
+describe('the shell keeps the comparison point where the helper says', () => {
+  const app = readFileSync(new URL('../../src/ui/App.jsx', import.meta.url), 'utf8');
+
+  it('after every turn, from what the turn returned', () => {
+    expect(app).toMatch(/lostFrom\.current = keptAfter\(lostFrom\.current, \{ lost, unauthorized, since \}\);/);
+  });
+
+  it('hands it to the engine as the next turn’s baseline', () => {
+    expect(app).toMatch(/interview\.runTurn\(state, base, text, \{ signal, baseline: lostFrom\.current \}\)/);
+  });
+
+  it('and drops it when another interview is opened in its place', () => {
+    const opened = app.slice(app.indexOf('const applyOpened = '));
+    expect(opened.slice(0, opened.indexOf('\n  };'))).toMatch(/lostFrom\.current = null;/);
   });
 });

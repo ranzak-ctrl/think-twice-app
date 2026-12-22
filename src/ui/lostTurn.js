@@ -30,3 +30,21 @@ export function retryTarget(history) {
   if (idx < 0 || spoken[idx].role !== 'user') return null;
   return { before: spoken.slice(0, idx), text: spoken[idx].content };
 }
+
+// What the shell keeps of a lost turn for the turn after it (engine.js, the
+// `baseline` of runTurn): the `since` the lost turn returned — the state it
+// started from, and what its registrar pass knew. The engine works the next
+// turn's "what the last answer added" from it, so that what the registrar wrote
+// on the lost turn is still on the list the interviewer finally reads.
+//   · a turn that was lost keeps what it returned; when it returned none (no
+//     list was worked out: a file opened with a lost turn pending, a pack with
+//     no registrar), what was kept before it stays;
+//   · a locked door changes nothing: the turn never ran;
+//   · any other turn went through, and nothing is kept.
+// Opening a file drops it too (App.jsx, applyOpened): it belonged to the
+// interview the file replaces. In memory only, like everything of the interview.
+export function keptAfter(kept, { lost = false, unauthorized = false, since = null } = {}) {
+  if (lost) return since ?? kept ?? null;
+  if (unauthorized) return kept ?? null;
+  return null;
+}

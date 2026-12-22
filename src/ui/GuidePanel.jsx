@@ -4,9 +4,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { formatSelfOther } from '../core/kpi.js';
 import { castOf, intensityStages, intensityKey } from '../core/pack.js';
+import { renderStagePicture, renderDelta, recordedUnscored } from '../core/stagePicture.js';
 import { Close } from './icons.jsx';
 import { DEFAULT_MODEL, chooseModel } from '../adapters/model.js';
 import { APP_VERSION } from '../adapters/appVersion.js';
+import { STRATEGY_TEXT } from './strategyText.js';
 
 // The stages, their working names, the cast's slot and where intensity is measured
 // are the interview's — read from its pack, so the panel shows whichever interview
@@ -99,21 +101,53 @@ function rates(modelId) {
 const CACHE_WRITE_MULTIPLIER = 1.25;
 const CACHE_READ_MULTIPLIER = 0.1;
 
-function sessionCostUsd(usage, modelId) {
+// One tally at one model's rates.
+function costAt(usage, modelId) {
   const { in: rIn, out: rOut } = rates(modelId);
   const m = 1e6;
   return (
-    (usage.inputTokens / m) * rIn +
+    ((usage.inputTokens ?? 0) / m) * rIn +
     ((usage.cacheWriteTokens ?? 0) / m) * rIn * CACHE_WRITE_MULTIPLIER +
     ((usage.cacheReadTokens ?? 0) / m) * rIn * CACHE_READ_MULTIPLIER +
-    (usage.outputTokens / m) * rOut
+    ((usage.outputTokens ?? 0) / m) * rOut
   );
 }
+function uncachedAt(usage, modelId) {
+  const { in: rIn, out: rOut } = rates(modelId);
+  const cached = (usage.cacheWriteTokens ?? 0) + (usage.cacheReadTokens ?? 0);
+  return ((usage.inputTokens ?? 0) / 1e6) * rIn + (cached / 1e6) * rIn + ((usage.outputTokens ?? 0) / 1e6) * rOut;
+}
+
+// The tally split by the model each call was sent to (session.js, addUsage). One
+// interview's calls may go to different models — on the QA link the interviewer's
+// to one, the registrar's to another (model.js, chooseModel) — and each is priced
+// at its own rate. What the split does not cover is priced at `fallbackId`, as the
+// whole tally always was: a file from before the split, or a call whose usage
+// named no model.
+const TALLY = ['inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'calls'];
+export function usageByModel(usage, fallbackId) {
+  if (!usage) return [];
+  const parts = Object.entries(usage.byModel ?? {}).map(([id, u]) => ({ id, usage: u }));
+  const rest = Object.fromEntries(
+    TALLY.map((k) => [k, Math.max(0, (usage[k] ?? 0) - parts.reduce((n, p) => n + (p.usage[k] ?? 0), 0))])
+  );
+  if (!parts.length || TALLY.some((k) => rest[k] > 0)) {
+    const same = parts.find((p) => p.id === fallbackId);
+    if (same) same.usage = Object.fromEntries(TALLY.map((k) => [k, (same.usage[k] ?? 0) + rest[k]]));
+    else parts.push({ id: fallbackId, usage: rest });
+  }
+  return parts;
+}
+
+export function sessionCostUsd(usage, modelId) {
+  return usageByModel(usage, modelId).reduce((usd, p) => usd + costAt(p.usage, p.id), 0);
+}
+
+const usdText = (usd) => '$' + usd.toFixed(4) + ' (≈ ' + (usd * ILS_PER_USD).toFixed(2) + ' ₪)';
 
 function formatCost(usage, modelId) {
   if (!usage || !usage.calls) return '—';
-  const usd = sessionCostUsd(usage, modelId);
-  return `$${usd.toFixed(4)} (≈ ${(usd * ILS_PER_USD).toFixed(2)} ₪)`;
+  return usdText(sessionCostUsd(usage, modelId));
 }
 
 // What the same tokens would have cost with no caching — every cached token
@@ -121,14 +155,10 @@ function formatCost(usage, modelId) {
 function formatCacheSaving(usage, modelId) {
   const cached = (usage?.cacheWriteTokens ?? 0) + (usage?.cacheReadTokens ?? 0);
   if (!cached) return null;
-  const { in: rIn, out: rOut } = rates(modelId);
-  const uncachedUsd =
-    (usage.inputTokens / 1e6) * rIn +
-    (cached / 1e6) * rIn +
-    (usage.outputTokens / 1e6) * rOut;
+  const uncachedUsd = usageByModel(usage, modelId).reduce((usd, p) => usd + uncachedAt(p.usage, p.id), 0);
   const saved = uncachedUsd - sessionCostUsd(usage, modelId);
   if (saved <= 0) return null;
-  return `$${saved.toFixed(4)} (${Math.round((saved / uncachedUsd) * 100)}%)`;
+  return '$' + saved.toFixed(4) + ' (' + Math.round((saved / uncachedUsd) * 100) + '%)';
 }
 
 // `account` is the interview's own renderEvent (engine.js), bound to its pack, so
@@ -199,6 +229,44 @@ export const clarificationKindText = (about) => CLARIFICATION_KIND_HE[about] ?? 
 export const openClarifications = (state) =>
   Object.values(state?.clarifications ?? {}).filter((c) => c && !c.settled).length;
 
+// What the interviewer has in front of it beside the whole story (Ran,
+// 22.12.2026): what the record holds under the topics of the stage it is in, which
+// of them it has not scored yet, and what the last turn added to the record. The
+// same text the interviewer reads (core/stagePicture.js), without each block's own
+// heading — the section carries it. A barred topic shows a count here as it does
+// there, never its words.
+const blockBody = (text) => text.split('\n').slice(1).join('\n');
+export function knownToInterviewer(state, pack, since = null) {
+  return {
+    picture: blockBody(renderStagePicture(state, { stage: state.meta.currentStage, pack, full: true })),
+    unscored: recordedUnscored(state, pack),
+    // What the turn that just ended added. Null before the first turn, on an
+    // interview with no registrar, and on a turn the registrar was not called for.
+    fresh: since
+      ? blockBody(renderDelta(since.state, state, { pack, recorded: since.recorded !== false, caughtUp: since.caughtUp ?? 0 }))
+      : null,
+  };
+}
+
+function Known({ state, pack, since }) {
+  const { picture, unscored, fresh } = knownToInterviewer(state, pack, since);
+  const pre = { whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.6, margin: 0 };
+  const head = { fontSize: 11, fontWeight: 'bold', color: '#555', margin: '6px 0 2px' };
+  return (
+    <Section title="מה המראיין יודע בתחילת התור">
+      {fresh !== null && (
+        <>
+          <div style={{ ...head, marginTop: 0 }}>מה התחדש בתור האחרון</div>
+          <pre style={pre}>{fresh}</pre>
+        </>
+      )}
+      <div style={fresh !== null ? head : { ...head, marginTop: 0 }}>מה כבר רשום בנושאים של השלב</div>
+      {picture ? <pre style={pre}>{picture}</pre> : <div style={{ fontSize: 11, opacity: 0.6 }}>טרם נרשם דבר בנושאי השלב</div>}
+      {unscored.length > 0 && <Row label="רשום ועוד לא נוקד" value={unscored.join(' · ')} />}
+    </Section>
+  );
+}
+
 function RegistrarAlert({ run }) {
   const text = registrarBehindText(run);
   if (!text) return null;
@@ -237,9 +305,19 @@ function RegistrarStatus({ run }) {
   return <div style={{ ...style, color: '#2e7d4f' }}>{notes.join(' · ')}</div>;
 }
 
-export default function GuidePanel({ state, pack, account, lastRegistrar = null, lastContinued = false, width = 320, notes = [], revisions = [], onClose, onExportPlain }) {
+// The two strategies of the next question (strategyText.js), for the row under
+// the stage's title.
+export { STRATEGY_TEXT };
+
+export default function GuidePanel({ state, pack, account, lastRegistrar = null, lastContinued = false, lastStrategy = null, since = null, width = 320, notes = [], revisions = [], onClose, onExportPlain }) {
+  // The interviewer's model on this build, and the one the registrar, the
+  // continuation check and the intake agent go to — the same one everywhere but
+  // the QA link (model.js, chooseModel).
   const modelId = chooseModel();
+  const supportId = chooseModel({ mode: 'registrar' });
+  const models = supportId === modelId ? [modelId] : [modelId, supportId];
   const { coverage, meta } = state;
+  const perModel = usageByModel(meta.usage, modelId);
   const eventText = account(state);
   const cast = castOf(pack);
   const measured = intensityStages(pack);
@@ -304,6 +382,9 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
             (src/core/continuation.js): the interviewer was told to take it in and
             return to its question. */}
         {lastContinued && <Row label="המשך לתשובה" value="ההודעה האחרונה המשיכה את התשובה הקודמת" />}
+        {/* Which of the two strategies the interviewer chose for its last question
+            (Ran, 22.12.2026). Absent when the question was set for it. */}
+        {Object.prototype.hasOwnProperty.call(STRATEGY_TEXT, lastStrategy ?? '') && <Row label="אסטרטגיית השאלה" value={STRATEGY_TEXT[lastStrategy]} />}
         {openClarifications(state) > 0 && (
           <Row label="שאלות פתוחות של הרשם" value={openClarifications(state) === 1 ? 'אחת' : String(openClarifications(state))} />
         )}
@@ -432,8 +513,9 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
       </Section>
 
       {/* Token / cost meter — real-API usage this session (display only).
-          Title carries the live model id so it cannot drift from the adapter. */}
-      <Section title={`עלות (${modelId})`}>
+          Title carries the live model ids so it cannot drift from the adapter:
+          the interviewer's, and the registrar's when it is another. */}
+      <Section title={'עלות (' + models.join(' · ') + ')'}>
         <Row label="קריאות API" value={meta.usage?.calls ?? 0} />
         <Row label="input tokens" value={(meta.usage?.inputTokens ?? 0).toLocaleString()} />
         <Row label="output tokens" value={(meta.usage?.outputTokens ?? 0).toLocaleString()} />
@@ -449,6 +531,12 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
             value={(meta.usage.cacheReadTokens).toLocaleString()}
           />
         )}
+        {/* One row a model once the calls went to more than one: each at its
+            own rate, and how many calls it took. */}
+        {perModel.length > 1 &&
+          perModel.map((p) => (
+            <Row key={p.id} label={p.id} value={'$' + costAt(p.usage, p.id).toFixed(4) + ' · ' + (p.usage.calls ?? 0) + ' קריאות'} />
+          ))}
         <Row label="עלות מצטברת" value={formatCost(meta.usage, modelId)} />
         {formatCacheSaving(meta.usage, modelId) && (
           <Row label="נחסך במטמון" value={formatCacheSaving(meta.usage, modelId)} />
@@ -579,6 +667,10 @@ export default function GuidePanel({ state, pack, account, lastRegistrar = null,
           ? <pre style={{ whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.6, margin: 0 }}>{eventText}</pre>
           : <div style={{ fontSize: 11, opacity: 0.6 }}>טרם נאסף</div>}
       </Section>
+
+      {/* Under the whole story, the two things the interviewer reads beside it
+          (Ran, 22.12.2026): its own stage's topics, and what the last turn added. */}
+      <Known state={state} pack={pack} since={since} />
 
       {/* KPIs */}
       <Section title="KPIs">

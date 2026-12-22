@@ -38,7 +38,7 @@ describe('a reply the model could not be used for', () => {
     expect(body).toContain('buildSessionExport({');
     // With the intake's name withheld from them (16.12.2026; intake-screen.test.js).
     expect(body).toMatch(/\bfailedReplies: unnamed\(failedReplies\),/);
-    expect(body).toContain('model: { configured: chooseModel(), served: servedModels }');
+    expect(body).toContain("model: { configured: chooseModel(), support: chooseModel({ mode: 'registrar' }), served: servedModels }");
   });
 
   it('never into the error report or the line sent to the server log', () => {

@@ -3,6 +3,7 @@ import DecisionBoard from './DecisionBoard.jsx';
 import Preamble from './Preamble.jsx';
 import { Mark, Send, ArrowDown, Note, Trash } from './icons.jsx';
 import { mergeNote } from './rewriteTurn.js';
+import { strategyName } from './strategyText.js';
 
 // Treat the reader as "at the bottom" within this many pixels — the standard
 // chat rule: auto-scroll only while they are following the live conversation.
@@ -19,6 +20,9 @@ export default function Chat({
   board,
   sessionComplete,
   feedbackEnabled,
+  // Guide mode only (App.jsx hands null otherwise): which of the two strategies
+  // stood behind each question, by the time its message carries.
+  strategies = null,
   onFeedback,
   onRewrite,
   onSend,
@@ -135,6 +139,7 @@ export default function Chat({
                 at={msg.at}
                 grouped={i > 0 && history[i - 1].role === msg.role}
                 feedback={msg.feedback}
+                strategy={strategies ? strategies[msg.at] : null}
                 feedbackEnabled={feedbackEnabled}
                 onFeedback={onFeedback}
                 onRewrite={onRewrite}
@@ -234,6 +239,7 @@ function Message({
   at,
   grouped,
   feedback,
+  strategy = null,
   feedbackEnabled,
   onFeedback,
   onRewrite,
@@ -242,6 +248,9 @@ function Message({
   trailing = 0,
 }) {
   const isAssistant = role === 'assistant';
+  // Instrumentation for testers, like the notes below: the interviewer's own
+  // questions only, and only what the closed list names.
+  const chosen = isAssistant ? strategyName(strategy) : null;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [rewriteDraft, setRewriteDraft] = useState('');
@@ -334,6 +343,7 @@ function Message({
             scanning back is looking for, and stamping only those makes them
             findable. */}
         {at && !isAssistant ? <div className="stamp">{TIME_FMT.format(at)}</div> : null}
+        {chosen ? <div className="stamp strategy">אסטרטגיה: {chosen}</div> : null}
 
         {canAnnotate && editing && (
           <div className="note-edit">

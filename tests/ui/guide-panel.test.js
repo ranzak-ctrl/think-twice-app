@@ -8,7 +8,8 @@
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import GuidePanel, { clarificationKindText } from '../../src/ui/GuidePanel.jsx';
+import GuidePanel, { clarificationKindText, knownToInterviewer, STRATEGY_TEXT } from '../../src/ui/GuidePanel.jsx';
+import { createEventRecord, mergeBeats, mergeStances } from '../../src/core/eventRecord.js';
 import { interview } from '../../src/ui/interview.js';
 import { createEngine } from '../../src/core/engine.js';
 import { mergeActorMap } from '../../src/core/state.js';
@@ -150,5 +151,114 @@ describe('the guide panel shows the registrar’s question', () => {
     const html = render(interview);
     expect(html).not.toContain('הרשם שאל');
     expect(html).not.toContain('שאלות פתוחות של הרשם');
+  });
+});
+
+// What the interviewer has beside the whole story (Ran, 22.12.2026): what is on
+// record under its own stage's topics, which of them it has not scored, and what
+// the last turn added — the same text it reads (core/stagePicture.js).
+describe('the guide panel shows which strategy the interviewer chose', () => {
+  // Ran, 22.12.2026: every turn the interviewer chooses between מיצוי and הרחבה.
+  // The turn hands the choice back (session.js) and the shell passes it here.
+  it('names מיצוי for a question that stays on the context at hand', () => {
+    const html = render(interview, {}, { lastStrategy: 'deepen' });
+    expect(html).toContain('אסטרטגיית השאלה');
+    expect(html).toContain(STRATEGY_TEXT.deepen);
+    expect(STRATEGY_TEXT.deepen).toMatch(/^מיצוי/);
+  });
+
+  it('names הרחבה for a question that turns to a new topic of the stage', () => {
+    const html = render(interview, {}, { lastStrategy: 'broaden' });
+    expect(html).toContain(STRATEGY_TEXT.broaden);
+    expect(STRATEGY_TEXT.broaden).toMatch(/^הרחבה/);
+  });
+
+  it('shows no row when the question was set for the interviewer, or the value is not one of the two', () => {
+    expect(render(interview)).not.toContain('אסטרטגיית השאלה');
+    expect(render(interview, {}, { lastStrategy: null })).not.toContain('אסטרטגיית השאלה');
+    expect(render(interview, {}, { lastStrategy: 'toString' })).not.toContain('אסטרטגיית השאלה');
+  });
+});
+
+describe('the guide panel shows what the interviewer knows in its own area', () => {
+  const WOUND = 'אני פשוט לא שווה כלום';
+  const record = () => {
+    let r = createEventRecord();
+    r = mergeBeats(r, [{ id: 'b2', slot: 'stage1.auto_reaction', actor: 'self', text: 'יצאת מהחדר בלי מילה', camera: true }]);
+    r = mergeStances(r, [
+      { id: 's1', slot: 'stage4.planned_reaction', type: 'want', actor: 'self', text: 'חלק ממך רוצה להתפטר', source: 'stated' },
+      { id: 's2', slot: 'stage2.wound', type: 'reading', actor: 'self', text: WOUND, source: 'stated' },
+    ]);
+    return r;
+  };
+
+  it('the stage’s topics as the interviewer reads them, and the ones it has not scored', () => {
+    const html = render(interview, { eventRecord: record(), meta: { currentStage: 4 } });
+    expect(html).toContain('מה המראיין יודע בתחילת התור');
+    expect(html).toContain('- auto_reaction: גם תחת stage1.auto_reaction: יצאת מהחדר בלי מילה');
+    expect(html).toContain('רשום ועוד לא נוקד');
+    expect(html).toContain('auto_reaction · planned_reaction');
+    // The block's own heading is the section's, not printed twice.
+    expect(html).not.toContain('hidden from user');
+  });
+
+  it('a barred topic is a count there too, never its words', () => {
+    const known = knownToInterviewer({ ...interview.createState(), eventRecord: record(), meta: { ...interview.createState().meta, currentStage: 2 } }, interview.pack);
+    expect(known.picture).toContain('- wound: נאמר (1), הטקסט לא מוצג כאן');
+    expect(known.picture).not.toContain(WOUND);
+    expect(known.unscored).toEqual([]);
+  });
+
+  it('says so when nothing is on record under the stage’s topics, and shows no new-this-turn block before a turn', () => {
+    const html = render(interview);
+    expect(html).toContain('טרם נרשם דבר בנושאי השלב');
+    expect(html).not.toContain('מה התחדש בתור האחרון');
+    expect(html).not.toContain('רשום ועוד לא נוקד');
+  });
+
+  it('what the last turn added, from the state the turn opened with', () => {
+    const before = interview.createState();
+    const html = render(interview, { eventRecord: record(), meta: { currentStage: 1 } }, { since: { state: before, recorded: true } });
+    expect(html).toContain('מה התחדש בתור האחרון');
+    expect(html).toContain('- חדש · stage1.auto_reaction: יצאת מהחדר בלי מילה');
+    // Outside the barred topic's own stage the line names no topic, as the
+    // interviewer of that stage reads it; in stage 2 it names it.
+    expect(html).toContain('- חדש: נאמר (1), הטקסט לא מוצג כאן');
+    expect(html).not.toContain('stage2.wound');
+    expect(html).not.toContain(WOUND);
+    const inTwo = render(interview, { eventRecord: record(), meta: { currentStage: 2 } }, { since: { state: before, recorded: true } });
+    expect(inTwo).toContain('- חדש · stage2.wound: נאמר, הטקסט לא מוצג כאן');
+    expect(inTwo).not.toContain(WOUND);
+    const failed = render(interview, {}, { since: { state: before, recorded: false } });
+    expect(failed).toContain('התשובה האחרונה לא נרשמה');
+    // a pass that caught up on earlier answers says so, as the interviewer read it
+    const late = render(interview, { eventRecord: record(), meta: { currentStage: 1 } }, { since: { state: before, recorded: true, caughtUp: 2 } });
+    expect(late).toContain('הרשימה כוללת גם דברים מתשובות קודמות, שנרשמו רק עכשיו.');
+  });
+
+  it('a four-stage interview shows its own topics', () => {
+    const engine = createEngine({ pack: four, prompts, complete: async () => ({ ok: true }) });
+    const r = mergeBeats(createEventRecord(), [{ id: 'b1', slot: 'stage1.event', actor: 'self', text: 'צעקת עליה במסדרון', camera: true }]);
+    const html = render(engine, { eventRecord: r });
+    expect(html).toContain('- event: צעקת עליה במסדרון');
+  });
+
+  // router-guard, 22.12.2026 (G2): "what the last turn added" is read with the
+  // interview's own pack. With the default one this interview's slots do not
+  // parse and every line comes out as "said, not shown"; this case fails when
+  // `pack` is dropped from the call in GuidePanel.jsx.
+  it('and what its last turn added, under its own topics — the hidden one a count, never its words', () => {
+    const engine = createEngine({ pack: four, prompts, complete: async () => ({ ok: true }) });
+    const before = engine.createState();
+    let r = mergeBeats(createEventRecord(), [{ id: 'b1', slot: 'stage1.event', actor: 'self', text: 'צעקת עליה במסדרון', camera: true }], four);
+    r = mergeStances(r, [{ id: 'h1', slot: 'stage2.hidden_hurt', type: 'reading', actor: 'self', text: 'אני לא שווה כלום', source: 'stated' }], four);
+    const state = { ...before, eventRecord: r, meta: { ...before.meta, currentStage: 2 } };
+    const known = knownToInterviewer(state, four, { state: before, recorded: true });
+    expect(known.fresh).toContain('- חדש · stage1.event: צעקת עליה במסדרון');
+    expect(known.fresh).toContain('- חדש · stage2.hidden_hurt: נאמר, הטקסט לא מוצג כאן');
+    expect(known.fresh).not.toContain('אני לא שווה כלום');
+    const html = render(engine, { eventRecord: r, meta: { currentStage: 2 } }, { since: { state: before, recorded: true } });
+    expect(html).toContain('- חדש · stage1.event: צעקת עליה במסדרון');
+    expect(html).not.toContain('אני לא שווה כלום');
   });
 });

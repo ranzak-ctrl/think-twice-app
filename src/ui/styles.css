@@ -835,6 +835,11 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* Guide mode only: which of the two strategies stood behind a question. */
+.stamp.strategy {
+  letter-spacing: 0.02em;
+}
+
 /* ---------------------------------------------------- tester feedback -- */
 
 /* Shown only in guide mode — this is instrumentation for Natali and testers,
