@@ -3,68 +3,68 @@
 exports[`prompt fingerprints — parents > the probe prompt, every stage, empty and rich 1`] = `
 {
   "stage1.fresh": {
-    "stable": "20593:7dc4732b8576df16",
-    "volatile": "1915:0aa25478c1448b36",
+    "stable": "24544:cea9106800c81f4d",
+    "volatile": "3098:7ff096a868d2d2e3",
   },
   "stage1.rich": {
-    "stable": "20593:7dc4732b8576df16",
-    "volatile": "3049:02946b5b8d5c4f82",
+    "stable": "24544:cea9106800c81f4d",
+    "volatile": "4359:7eded1da70c04e6d",
   },
   "stage2.fresh": {
-    "stable": "19986:b6fd126b5d163644",
-    "volatile": "1923:4fc9df753f8fcafd",
+    "stable": "23937:65ebc1578caaf9c1",
+    "volatile": "3106:252dc8a811a0cdc5",
   },
   "stage2.rich": {
-    "stable": "19986:b6fd126b5d163644",
-    "volatile": "3000:06ed61a90d86bf0d",
+    "stable": "23937:65ebc1578caaf9c1",
+    "volatile": "4235:867159f617a6f1f8",
   },
   "stage3.fresh": {
-    "stable": "26645:864762a4575b25d5",
-    "volatile": "1923:7b834bb47002a106",
+    "stable": "30596:a3bee468b5d75077",
+    "volatile": "3106:eeb76ee455d2dfb0",
   },
   "stage3.rich": {
-    "stable": "26645:864762a4575b25d5",
-    "volatile": "3000:bd7f9f3ebcb8cdca",
+    "stable": "30596:a3bee468b5d75077",
+    "volatile": "4235:c292af483bdc644b",
   },
   "stage4.fresh": {
-    "stable": "26500:d44f75b4bea59739",
-    "volatile": "1923:733f8142923a7842",
+    "stable": "30451:79ce42c3cb40306e",
+    "volatile": "3106:53807dc7c5510a66",
   },
   "stage4.rich": {
-    "stable": "26500:d44f75b4bea59739",
-    "volatile": "3000:d732aae52483f4d5",
+    "stable": "30451:79ce42c3cb40306e",
+    "volatile": "4344:c47f28713c8f20de",
   },
   "stage5.fresh": {
-    "stable": "20897:f64289034690a012",
-    "volatile": "1923:0239e8d31687d12e",
+    "stable": "24848:30771492ad716326",
+    "volatile": "3106:88ed2b2f8ae72d7f",
   },
   "stage5.rich": {
-    "stable": "20897:f64289034690a012",
-    "volatile": "3083:27837922343364c6",
+    "stable": "24848:30771492ad716326",
+    "volatile": "4461:3c92e477b4e220db",
   },
   "stage6.fresh": {
-    "stable": "26591:1462e405ac960ff5",
-    "volatile": "1923:9c8aa7c38576a03a",
+    "stable": "30542:3aea407ddd398aee",
+    "volatile": "3191:d7a794a52f5a043c",
   },
   "stage6.rich": {
-    "stable": "26591:1462e405ac960ff5",
-    "volatile": "3000:5ffa89ef38cbdb2a",
+    "stable": "30542:3aea407ddd398aee",
+    "volatile": "4355:d55d2c930665efde",
   },
   "stage7.fresh": {
-    "stable": "20484:6d9d5df4f2827f6d",
-    "volatile": "1923:c3a47c9a890a5971",
+    "stable": "24661:b190fd65562ee243",
+    "volatile": "3106:55683128f75593a7",
   },
   "stage7.rich": {
-    "stable": "20484:6d9d5df4f2827f6d",
-    "volatile": "3000:2e2331c1feecac81",
+    "stable": "24661:b190fd65562ee243",
+    "volatile": "4183:3fe7316ae4695faf",
   },
   "stage8.fresh": {
-    "stable": "26593:3f7063b94453176d",
-    "volatile": "1914:304997c18bf6c386",
+    "stable": "30544:42c8495a2a471aff",
+    "volatile": "3097:16125b3c12284423",
   },
   "stage8.rich": {
-    "stable": "26593:3f7063b94453176d",
-    "volatile": "2991:88df311e28f63bd2",
+    "stable": "30544:42c8495a2a471aff",
+    "volatile": "4283:428d3f40888632b7",
   },
 }
 `;
@@ -72,11 +72,11 @@ exports[`prompt fingerprints — parents > the probe prompt, every stage, empty 
 exports[`prompt fingerprints — parents > the registrar prompt 1`] = `
 {
   "fresh": {
-    "stable": "53277:39d74b9aea41e3b9",
+    "stable": "53984:e35bd7073d70547a",
     "volatile": "722:56ac6ff9e50810ff",
   },
   "rich": {
-    "stable": "53277:39d74b9aea41e3b9",
+    "stable": "53984:e35bd7073d70547a",
     "volatile": "1849:12ace58c366c10c6",
   },
 }
@@ -84,35 +84,35 @@ exports[`prompt fingerprints — parents > the registrar prompt 1`] = `
 
 exports[`prompt fingerprints — parents > the summary, opener and board prompts 1`] = `
 {
-  "board": "10232:5cae8496ba7f5012",
-  "opener.stage1": "12909:dabb51f428a2a723",
-  "opener.stage1.reopen": "12939:96399e5890048401",
-  "opener.stage2": "12302:3c3104c190c314fd",
-  "opener.stage2.reopen": "12332:d3a705bed24b09d8",
-  "opener.stage3": "18961:51e5b5ef2932410d",
-  "opener.stage3.reopen": "18991:8b679089fbc0c05a",
-  "opener.stage4": "18816:711cb18fcd79f236",
-  "opener.stage4.reopen": "18846:b1a8c6ef0e8bd37d",
-  "opener.stage5": "13213:e466bec201ce1cf1",
-  "opener.stage5.reopen": "13243:5dc97ec959ebcce0",
-  "opener.stage6": "18907:626347c84700a2ad",
-  "opener.stage6.reopen": "18937:e63a29633889bd9a",
-  "opener.stage7": "12800:219602405c15f045",
-  "opener.stage7.reopen": "12830:07a43d93f985b3b3",
-  "opener.stage8": "18909:869bee2436918d3c",
-  "opener.stage8.reopen": "18939:dd8a39a38ddeb6e1",
-  "summary": "10648:c349bcda6a7f1aaf",
+  "board": "12451:b514298286a85d28",
+  "opener.stage1": "16465:68a18eb99486cf9d",
+  "opener.stage1.reopen": "16495:83de065018c61bed",
+  "opener.stage2": "15731:3e7c79cb9b6c7ed9",
+  "opener.stage2.reopen": "15761:1b17360df0fcfc75",
+  "opener.stage3": "22390:adc3f4d9bc0ecea9",
+  "opener.stage3.reopen": "22420:ad39ace945966ddb",
+  "opener.stage4": "22357:10c8ef44cb81f3c3",
+  "opener.stage4.reopen": "22387:46f9306a5d44c0dc",
+  "opener.stage5": "16794:34fa1ccf1304bee9",
+  "opener.stage5.reopen": "16824:c3a3021b9b77265e",
+  "opener.stage6": "22460:cac385585149d642",
+  "opener.stage6.reopen": "22490:fa07154353f8046a",
+  "opener.stage7": "16455:4461ee265cbdd614",
+  "opener.stage7.reopen": "16485:ea56e11a27b8de5d",
+  "opener.stage8": "22338:c8be746fe14b9035",
+  "opener.stage8.reopen": "22368:7493ed754680a777",
+  "summary": "13125:49a59bd447411079",
 }
 `;
 
 exports[`prompt fingerprints — parents > the texts as mapped, one by one 1`] = `
 {
   "board": "878:8647030b7c723acd",
-  "evaluator": "8662:cc5b54ec035a9b6e",
+  "evaluator": "10394:dceb0f7f0d9ba478",
   "forbidden": "1026:c00e07b020f8a3c1",
   "guidelinesSpecific": "6673:086c78e8e3aa0a90",
-  "opener": "1860:105219135d978908",
-  "registrar": "53277:39d74b9aea41e3b9",
+  "opener": "3070:9e84a614f4e2b13a",
+  "registrar": "53984:e35bd7073d70547a",
   "registrarAsk": "1080:efdb7138390ca0aa",
   "resistance": "2654:0581b04dcfecd95a",
   "stage1": "1785:b0ccd6b89165f6a7",
@@ -121,9 +121,9 @@ exports[`prompt fingerprints — parents > the texts as mapped, one by one 1`] =
   "stage4": "7692:1240a3aab3fcd38e",
   "stage5": "2089:714e76c35b7858be",
   "stage6": "7783:9203f8282cc7b126",
-  "stage7": "1676:aec41ff2af8c0c22",
+  "stage7": "1902:f6dce3287171a437",
   "stage8": "7785:47e770cd96ab0262",
-  "summary": "1391:39f1cb77d38d92eb",
+  "summary": "1649:9bc5b596114da258",
   "summaryNudge": "194:0e738e5783b7c279",
 }
 `;
