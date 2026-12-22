@@ -8,7 +8,7 @@
 // And the repair notes now say they are from the system, not the person.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { complete, countQuestions, withoutInstrumentTalk, plainQuestion } from '../../src/adapters/model.js';
+import { complete, countQuestions, withoutInstrumentTalk, plainQuestion, plainReply, withoutEmphasisMarks } from '../../src/adapters/model.js';
 
 function makeFetch(rawTexts) {
   let i = 0;
@@ -44,6 +44,14 @@ describe('countQuestions — the question words that open a clause', () => {
     ['מה קרה — ומה הוא אמר?', 2],
     ['עכשיו, כשהמנהל שאל מה קורה ולא עניתה לו, מה קרה אחרי זה, ואיפה הדברים עומדים היום?', 2],
     ['מה קרה בבוקר, ומה ראית בבשר?', 2],
+    // The live interview of 22.12.2026: a question word behind a preposition, and
+    // the joining ו on the preposition. All three passed as one question.
+    ['כשאבא שלך צעק עליך על שכחה, באיזה גיל זה היה, ואיפה זה קרה?', 2],
+    ['כשאתה מסתכל על זה היום, מה אתה מרגיש כלפי מה שקרה עכשיו, ובאיזו עוצמה מ-1 עד 10?', 2],
+    ['מה אתה מרוויח, ועל מה אתה מוותר?', 2],
+    ['מה קרה אז, ועם מי דיברת?', 2],
+    ['במה זה התחיל, ובמה זה נגמר?', 2],
+    ['מתי זה התחיל, ועד מתי זה נמשך?', 2],
   ])('%s → %i', (text, n) => {
     expect(countQuestions(text)).toBe(n);
   });
@@ -63,8 +71,31 @@ describe('countQuestions — the question words that open a clause', () => {
     ['the same question said again after a comma (live, 16.12.2026)', 'ומה קרה עם הבשר בסוף, איפה הוא עומד עכשיו?'],
     ['a list after a comma, no ו', 'כשזה קורה לך, איך זה נראה בדרך כלל, מה אתה עושה ברגע הראשון?'],
     ['a frame after a dash', 'לפני שזרקת את הארגזים — מה קרה בדיוק?'],
+    ['a question word behind a preposition, alone', 'באיזה גיל זה היה?'],
+    ['…and inside a clause', 'מה עשית כשהבנת במה מדובר?'],
+    ['a relative behind a joined preposition', 'ספר לי על הבוקר ועל מה שקרה אחריו?'],
+    ['a preposition with no ו before the second', 'על מה כעסת יותר, על מי שצעק?'],
+    ['"ואת" with no question word after it', 'הוא צעק, ואת שתקת?'],
+    ['a small word that only looks prefixed', 'מה הוא אמר לו אז?'],
+    // "כאילו" is a word, not כ + אילו; "בכמה", "לכמה" are quantities far more
+    // often than questions (router-guard, 22.12.2026: ten of sixty ordinary
+    // sentences counted as two).
+    ['"כאילו" after a joined question', 'הרגשת כאילו הכול קורס, ומה עשית אז?'],
+    ['"וכאילו"', 'מה הרגשת כשהיא דיברה וכאילו התעלמה ממך?'],
+    ['a quantity behind a letter', 'דיברת על זה בכמה הזדמנויות, ומה קרה בסוף?'],
+    ['a joined quantity behind a letter', 'איך זה היה בעבודה ובכמה מקומות אחרים?'],
   ])('one question: %s', (_why, text) => {
     expect(countQuestions(text)).toBe(1);
+  });
+
+  it('known limits of the count, pinned so a change to them is seen', () => {
+    // The price of leaving "כמה" out behind a letter: a real second question
+    // with it counts as one.
+    expect(countQuestions('מה קנית, ובכמה?')).toBe(1);
+    // A quantity after a joined preposition, and a question word embedded after
+    // one, still count as a second question (wrong; router-guard, 22.12.2026).
+    expect(countQuestions('מה חשבת על ההצעה ועל כמה מהתנאים שלה?')).toBe(2);
+    expect(countQuestions('מה עשית כשהבנת מה קרה ועל מה מדובר?')).toBe(2);
   });
 
   it('a question word joined after an embedded one is still a second question', () => {
@@ -220,5 +251,71 @@ describe('the adapter, on the network path', () => {
     for (const call of [1, 2]) {
       expect(lastNote(fetchStub, call)).toContain('הודעה טכנית מהמערכת, לא מהמרואיין');
     }
+  });
+});
+
+// ── Markdown's marks do not reach the person (22.12.2026) ──
+// The chat shows text as written. On a live hand-over of a fictional interview
+// one reply opened a paragraph with a bold label, and the person would have read
+// the asterisks.
+describe('markdown emphasis marks are taken off what the person reads', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_USE_MOCK', 'false');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['a bold label', '**סיכום קצר:** הכעס היה חזק.', 'סיכום קצר: הכעס היה חזק.'],
+    ['bold words inside a sentence', 'אמרת שזה **הכי** קשה. מה קרה אז?', 'אמרת שזה הכי קשה. מה קרה אז?'],
+    ['two pairs on one line', '**אחד** ואז **שניים**', 'אחד ואז שניים'],
+    ['a heading', '## מה קרה\nעכשיו נעבור לרגשות.', 'מה קרה\nעכשיו נעבור לרגשות.'],
+    ['a lone pair is left alone', 'ציון ** בלי סגירה', 'ציון ** בלי סגירה'],
+    ['a pair is never closed across lines', '**שורה\nאחרת**', '**שורה\nאחרת**'],
+    ['a single asterisk is not a mark', 'הערה* קטנה', 'הערה* קטנה'],
+    ['a hash inside a line stays', 'ארגז #2 נזרק', 'ארגז #2 נזרק'],
+    ['…with a space after it too', 'סעיף # 2 נשאר', 'סעיף # 2 נשאר'],
+    ['plain text is untouched', 'מה קרה אחרי זה?', 'מה קרה אחרי זה?'],
+  ])('%s', (_name, input, output) => {
+    expect(withoutEmphasisMarks(input)).toBe(output);
+  });
+
+  it('a summary and an opener lose them, in plain text and inside the turn’s envelope', () => {
+    expect(plainReply('**סיכום קצר של מה שעבר:** אז הבנתי שהכעס היה חזק.')).toBe('סיכום קצר של מה שעבר: אז הבנתי שהכעס היה חזק.');
+    expect(plainReply(JSON.stringify({ message: 'עכשיו נעבור **לרגשות**. מה הרגשת?', evaluation: {} }))).toBe('עכשיו נעבור לרגשות. מה הרגשת?');
+  });
+
+  it('an opener call shows the words without the marks', async () => {
+    const r = await complete({ ...ARGS, mode: 'opener', requireQuestion: undefined, fetchImpl: makeFetch(['**עכשיו נעבור לרגשות.** מה הרגשת שם?']) });
+    expect(r).toMatchObject({ ok: true, message: 'עכשיו נעבור לרגשות. מה הרגשת שם?' });
+  });
+
+  it('a turn’s message loses them before its shape is judged, and its reading stays', async () => {
+    const one = makeFetch([turn('**מה** קרה אחרי זה?')]);
+    const r = await complete({ ...ARGS, fetchImpl: one });
+    expect(one).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ ok: true, message: 'מה קרה אחרי זה?' });
+    expect(r.evaluation.slots).toEqual({ event: 1 });
+  });
+
+  it('the board’s message loses them too, and its rows stay as they came', async () => {
+    const rows = [{ option: 'לדבר איתה', forward: 'קשר', concede: 'זמן' }];
+    const r = await complete({
+      ...ARGS,
+      mode: 'board',
+      requireQuestion: undefined,
+      fetchImpl: makeFetch([JSON.stringify({ message: '**הלוח שלך.** במה אתה בוחר?', evaluation: { slots: {}, board: rows } })]),
+    });
+    expect(r).toMatchObject({ ok: true, message: 'הלוח שלך. במה אתה בוחר?' });
+    expect(r.evaluation.board).toEqual(rows);
+  });
+
+  it('…and so does a plain question saved as the last resort', async () => {
+    const r = await complete({ ...ARGS, fetchImpl: makeFetch(['**מה** קרה אחרי זה?', 'זה לא JSON', 'גם זה לא']) });
+    expect(r).toMatchObject({ ok: true, salvaged: true, message: 'מה קרה אחרי זה?' });
   });
 });

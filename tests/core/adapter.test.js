@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { complete, chooseModel, DEFAULT_MODEL, preambleSentences } from '../../src/adapters/model.js';
+import { complete, chooseModel, DEFAULT_MODEL, QA_INTERVIEWER_MODEL, isInterviewerCall, preambleSentences } from '../../src/adapters/model.js';
 
 // JSON-stability retry (dev-plan §148). These tests force the real (network) path
 // with VITE_USE_MOCK=false and a stubbed fetch, then verify the adapter retries a
@@ -86,6 +86,9 @@ describe('adapter complete() — JSON retry', () => {
       output_tokens: 10,
       cache_creation_input_tokens: 0,
       cache_read_input_tokens: 0,
+      // …and the model the calls were sent to, for the meter to price them by
+      // (22.12.2026: one interview's calls may go to more than one model).
+      model: chooseModel(),
     });
   });
 
@@ -124,6 +127,7 @@ describe('adapter complete() — JSON retry', () => {
       output_tokens: 10,
       cache_creation_input_tokens: 1600,
       cache_read_input_tokens: 14000,
+      model: chooseModel(),
     });
   });
 
@@ -155,6 +159,7 @@ describe('adapter complete() — JSON retry', () => {
       output_tokens: 15,
       cache_creation_input_tokens: 0,
       cache_read_input_tokens: 0,
+      model: chooseModel(),
     });
   });
 
@@ -593,6 +598,39 @@ describe('adapter complete() — the model per interview, and one question per t
 
   it('lets VITE_MODEL win', () => {
     expect(chooseModel({ env: { VITE_MODEL: 'claude-sonnet-5' } })).toBe('claude-sonnet-5');
+  });
+
+  // Ran, 22.12.2026: on the QA link the interviewer's calls go to Sonnet 5.5 and
+  // the rest stay on Haiku 5.5; production is every call on Haiku 5.5.
+  describe('one model for the interviewer, another for the rest — on the QA link only', () => {
+    const INTERVIEWER = [undefined, 'turn', 'summary', 'opener', 'board'];
+    const SUPPORT = ['registrar', 'continuation', 'intake'];
+
+    it('off the QA link every kind of call is Haiku 5.5', () => {
+      for (const mode of [...INTERVIEWER, ...SUPPORT]) {
+        expect(chooseModel({ env: {}, mode, qa: false }), String(mode)).toBe('claude-haiku-5-5');
+        // …and that is what this test run is: not a Preview build
+        expect(chooseModel({ env: {}, mode }), String(mode)).toBe('claude-haiku-5-5');
+      }
+    });
+
+    it('on it, what the person reads comes from Sonnet 5.5, and the rest from Haiku 5.5', () => {
+      expect(QA_INTERVIEWER_MODEL).toBe('claude-sonnet-5-5');
+      for (const mode of INTERVIEWER) expect(chooseModel({ env: {}, mode, qa: true }), String(mode)).toBe('claude-sonnet-5-5');
+      for (const mode of SUPPORT) expect(chooseModel({ env: {}, mode, qa: true }), String(mode)).toBe('claude-haiku-5-5');
+      expect(INTERVIEWER.every(isInterviewerCall)).toBe(true);
+      expect(SUPPORT.some(isInterviewerCall)).toBe(false);
+    });
+
+    it('a kind of call the adapter does not know is not the interviewer’s', () => {
+      expect(chooseModel({ env: {}, mode: 'judge', qa: true })).toBe('claude-haiku-5-5');
+    });
+
+    it('VITE_MODEL still wins for every call, on the QA link too', () => {
+      for (const mode of [...INTERVIEWER, ...SUPPORT]) {
+        expect(chooseModel({ env: { VITE_MODEL: 'claude-opus-5-5' }, mode, qa: true })).toBe('claude-opus-5-5');
+      }
+    });
   });
 
   it('calls the model the shell passed, when it passes one', async () => {

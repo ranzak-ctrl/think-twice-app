@@ -5,7 +5,9 @@
 // This is the ONLY file that touches the network.
 
 import { parseResponse } from '../core/responseParser.js';
+import { carriesWordsOf } from '../core/handedBack.js';
 import { getAppPassword, clearAppPassword } from './appAuth.js';
+import { onQaLink } from './deployment.js';
 
 // Scripted mock responses keyed by stage:turn — used in dev (no key) and Vitest.
 export const MOCK_RESPONSES = {
@@ -18,6 +20,9 @@ export const MOCK_RESPONSES = {
     message: 'מי עוד היה שם באותו רגע?',
     evaluation: {
       slots: { trigger: 2, timeline: 1 },
+      // The strategy the interviewer chose for this question (Ran, 22.12.2026):
+      // a new topic of the stage. Shown in guide mode only.
+      strategy: 'broaden',
       // slot_findings flow the "meat" golden story (mock demo of the guide-mode
       // findings feature; the real API reports these per turn for all stages).
       slot_findings: {
@@ -35,6 +40,7 @@ export const MOCK_RESPONSES = {
     message: 'ומה קרה מיד אחרי?',
     evaluation: {
       slots: { actors: 2, status: 1 },
+      strategy: 'deepen',
       slot_findings: {
         status: ['יצאת מהמשמרת באמצע'],
       },
@@ -324,14 +330,27 @@ export const MOCK_RESPONSES = {
     },
   },
 
-  // Stage 6 — Alternatives
+  // Stage 6 — Alternatives. The options are reported as they are said, like a
+  // real interviewer's: the basket is filled only from `alternatives`, and the
+  // Router does not leave this stage on its scores while the basket is empty
+  // (router.js, the basket gate — 22.12.2026).
   '6:0': {
     message: 'מה עוד אפשר לעשות?',
-    evaluation: { slots: { alternatives: 1 }, new_info: true, exhausted: false },
+    evaluation: {
+      slots: { alternatives: 1 },
+      alternatives: ['לדבר איתו ישירות, להסביר מה הציפייה ולשמוע מה קרה אצלו'],
+      new_info: true,
+      exhausted: false,
+    },
   },
   '6:1': {
     message: 'עוד?',
-    evaluation: { slots: { alternatives: 2, zero_action: 1 }, new_info: true, exhausted: false },
+    evaluation: {
+      slots: { alternatives: 2, zero_action: 1 },
+      alternatives: ['לחפש ספק אחר'],
+      new_info: true,
+      exhausted: false,
+    },
   },
   '6:2': {
     message: 'מה לגבי האפשרות של לא לעשות כלום?',
@@ -714,7 +733,21 @@ const countMarks = (text) => (String(text ?? '').match(QUESTION_MARK) ?? []).len
 //   · a relative "ומה ש…" / "ומי ש…" ("ספר לי על הוויכוח ומה שקרה אחריו"):
 //     a thing to tell, not a question;
 //   · alternatives ("לפני שזרקת, או אחרי?"): one question with two answers.
+// Two shapes the count read as one until 22.12.2026, on a whole live interview:
+//   · a question word behind a one-letter preposition ("באיזה גיל זה היה, ואיפה
+//     זה קרה?", "מה אתה מרגיש עכשיו, ובאיזו עוצמה?") — "באיזה" was not a question
+//     word, so the one joined to it was the first the count saw;
+//   · the joining ו on the preposition before the question word ("מה אתה מרוויח,
+//     ועל מה אתה מוותר?"). The same pair with "ומה" was always two.
 const QUESTION_WORDS = new Set(['מה', 'מי', 'מתי', 'איפה', 'היכן', 'איך', 'כיצד', 'למה', 'מדוע', 'כמה', 'לאן', 'מאיפה', 'האם', 'איזה', 'איזו', 'אילו']);
+// Not behind כ: "כאילו" is a word of its own ("הרגשת כאילו הכול קורס, ומה עשית
+// אז?" is one question). And not "כמה" behind a letter: "בכמה הזדמנויות", "לכמה
+// ימים" are quantities, and read as question words they made two questions of
+// one in ten of sixty ordinary sentences (router-guard, 22.12.2026). The price:
+// "מה קנית, ובכמה?" counts as one.
+const BEHIND_A_PREPOSITION = new Set(['מה', 'מי', 'איזה', 'איזו', 'אילו']);
+const isQuestionWord = (w) => QUESTION_WORDS.has(w) || (w.length > 2 && 'בלמ'.indexOf(w[0]) >= 0 && BEHIND_A_PREPOSITION.has(w.slice(1)));
+const JOINED_PREPOSITIONS = new Set(['ועל', 'ועם', 'ואת', 'ואל', 'ושל', 'ואצל', 'ומול', 'ובשביל', 'ולגבי', 'וכלפי', 'ועד', 'ומתוך', 'ובגלל']);
 const bareWord = (w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
 function questionsInSentence(sentence) {
   const words = sentence.split(/\s+/).filter(Boolean);
@@ -722,13 +755,13 @@ function questionsInSentence(sentence) {
   let extra = 0;
   for (let i = 0; i < words.length; i += 1) {
     const w = bareWord(words[i]);
-    const joinedByVav = w.length > 1 && w[0] === 'ו' && QUESTION_WORDS.has(w.slice(1));
-    if (!QUESTION_WORDS.has(w) && !joinedByVav) continue;
+    const joinedByVav = w.length > 1 && w[0] === 'ו' && isQuestionWord(w.slice(1));
+    if (!isQuestionWord(w) && !joinedByVav) continue;
     // "מה ש…", "ומי ש…": relative, not asked.
     if (/^ש/.test(bareWord(words[i + 1] ?? ''))) continue;
     const prev = bareWord(words[i - 1] ?? '');
     const afterThen = prev === 'ואז' || (prev === 'כך' && /^ו?אחר$/.test(bareWord(words[i - 2] ?? '')));
-    if (seen && (joinedByVav || afterThen)) extra += 1;
+    if (seen && (joinedByVav || afterThen || JOINED_PREPOSITIONS.has(prev))) extra += 1;
     seen = true;
   }
   return 1 + extra;
@@ -889,6 +922,41 @@ const SUMMARY_SHAPE_NUDGE =
 const BOARD_SHAPE_NUDGE =
   'בהודעה של הלוח יש יותר משאלה אחת. כתוב אותה שוב עם שאלה אחת בלבד, בסוף. אותו לוח, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 
+// ── WORDS THAT ARE NOT HANDED BACK (22.12.2026; src/core/handedBack.js) ──
+// What the person said under a slot the pack bars from display is not quoted back
+// to them outside that slot's own stage — the guidelines say so, and on whole live
+// interviews of a fictional person the opener of the next stage, and a question
+// the registrar dictated, quoted it word for word. So the loop passes the words
+// (`neverQuote`, session.js), and a turn, an opener or a summary that carries a
+// run of them is sent back ONCE.
+//   · An opener that still carries them is not shown at all: the call fails, and
+//     the loop's static opener takes its place.
+//   · A turn and a summary have no such stand-in — a stage whose summary fails
+//     does not close (session.js), and one that kept failing would never close —
+//     so one that still carries them after its repair is shown, with the fact on
+//     record (`handed_back`).
+//   · A turn that could not be repaired at all is lost rather than shown: the
+//     repair call failed, no repair could be read, or there was no attempt left
+//     for one. A lost turn can be sent again, a sentence handed back cannot be
+//     taken back. The last resort is held to the same: a first reply read as a
+//     plain question is not the turn when it carries the words. A summary in
+//     the same case is not shown either: the stage stays for one more turn.
+//   · A repair asked for another fault that comes back carrying the words is
+//     never used: the first reply did not carry them.
+// The note names no word: the model has them in front of it, and the note is
+// never a second place they are written.
+const HANDED_BACK_NUDGE =
+  'בשדה message חזרו, מילה במילה, דברים שהמרואיין אמר על עצמו ושלא מחזירים אליו: לא מצטטים אותם ולא רומזים אליהם. ' +
+  'נסח את התור מחדש בלי המילים האלה — שאלה אחת, שנשענת על פרט אחר ממה שנמסר. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+const OPENER_HANDED_BACK_NUDGE =
+  'בפתיח חזרו, מילה במילה, דברים שהמרואיין אמר על עצמו ושלא מחזירים אליו: לא מצטטים אותם ולא רומזים אליהם. ' +
+  'כתוב את הפתיח שוב בלי המילים האלה: לכל היותר משפט מסגור אחד קצר, ואחריו שאלה אחת בלבד, שנשענת על פרט אחר ממה שנמסר. ' +
+  'טקסט בלבד, בלי JSON.' + PLAIN_NOTE;
+const SUMMARY_HANDED_BACK_NUDGE =
+  'בסיכום חזרו, מילה במילה, דברים שהמרואיין אמר על עצמו ושלא מחזירים אליו: לא מצטטים אותם ולא רומזים אליהם. ' +
+  'כתוב את הסיכום שוב בלי המילים האלה: רק מה שנאמר בשלב שמסתיים עכשיו, במשפטים קצרים ובלי שום שאלה. ' +
+  'טקסט בלבד, בלי JSON.' + PLAIN_NOTE;
+
 // A question already asked in this interview, word for word (16.12.2026). A whole
 // live interview (tests/sim/live-full-interview.test.js) asked four questions again
 // in exactly the words of three and four turns before — "כשאתה אומר 'אי אפשר לסמוך
@@ -903,6 +971,18 @@ const ASKED_BEFORE_NUDGE =
   'אל תחזור עליה באותן מילים: אם עוד חסרה לך תשובה עליה, שאל אותה בניסוח חדש; אחרת שאל את הדבר הבא. ' +
   'שאלה אחת. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
 
+// The chat shows text as it is written, so markdown's marks reach the person as
+// asterisks. A pair of them around words ("**סיכום קצר:**") is taken off and the
+// words stay; a heading's hashes at the start of a line go the same way. Seen
+// once in some 150 live replies (22.12.2026, a hand-over on Sonnet 5.5). Only the
+// marks: what the words say is not this function's business. A lone pair of
+// asterisks with nothing to close it is left alone.
+export function withoutEmphasisMarks(text) {
+  return String(text ?? '')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '');
+}
+
 // A summary or an opener is plain text. A model that answers one in the turn's
 // envelope — {"message": …, "evaluation": …}, fenced or not — has still said it in
 // `message`; the rest is not for the person (16.12.2026: with Sonnet 5.5 as the
@@ -912,6 +992,10 @@ const ASKED_BEFORE_NUDGE =
 // an empty reply). A text wrapped whole in a fence loses the fence (router-guard,
 // 16.12.2026).
 export function plainReply(raw) {
+  return withoutEmphasisMarks(replyText(raw)).trim();
+}
+
+function replyText(raw) {
   const t = String(raw ?? '').trim();
   const obj = t.match(/\{[\s\S]*\}/);
   if (obj) {
@@ -944,6 +1028,23 @@ export function plainReply(raw) {
 const PREAMBLE_NUDGE =
   'בתשובה הקודמת יש הקדמה ארוכה לפני השאלה. החזר את אותה שאלה בדיוק, ולפניה שני משפטים ' +
   'לכל היותר. אם המרואיין שאל אותך משהו, המשפט שעונה לו נשאר. אותו evaluation, אותו פורמט JSON.' + NOTE_FROM_SYSTEM;
+// Every technical note the code can send back to the interviewer when a reply
+// breaks a rule of the turn, by the fault it answers — the turn's notes only (the
+// summary, the opener and the board have their own above). Read by the page that
+// shows what the interviewer is sent (scripts/build-turn-prompt-page.mjs);
+// nothing reads it at run time.
+export const TURN_REPAIR_NOTES = {
+  not_json: REPAIR_NUDGE,
+  second_question: ONE_QUESTION_NUDGE,
+  long_preamble: PREAMBLE_NUDGE,
+  no_question: NO_QUESTION_NUDGE,
+  instrument_talk: INSTRUMENT_NUDGE,
+  unanswered_question: ANSWER_FIRST_NUDGE,
+  same_question: SAME_QUESTION_NUDGE,
+  unanswered_same_question: ANSWER_FIRST_NEW_WORDS_NUDGE,
+  asked_before: ASKED_BEFORE_NUDGE,
+  handed_back: HANDED_BACK_NUDGE,
+};
 export const PREAMBLE_MAX = 2;
 export const preambleSentences = (text) => {
   const s = String(text ?? '');
@@ -1046,14 +1147,34 @@ function describeUpstream(text) {
 // the usage the API reports, so nothing here converts.
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
 
-// The model every interview calls. Ran, 24.10.2026: Haiku 5.5 for both interviews,
-// on every build, QA included. VITE_MODEL, when set, wins.
+// ── ONE MODEL FOR THE INTERVIEWER, ANOTHER FOR THE REST — ON THE QA LINK ──
+// Ran, 22.12.2026: "בוא תראה לי תחילה מהלך ראיון שעובד גם אם עולה 1$ אחכ נחשוב
+// איך לייעל … יהיה משהו שאפשר להראות לנטלי. נבדוק את האיכות ונמשיך משם."
+// Whole live interviews of one fictional person (tests/sim/live-full-interview):
+// with every call on Haiku 5.5 the interview had not reached its decision after
+// 90 turns; with the interviewer's calls on Sonnet 5.5 and the rest on Haiku 5.5
+// it closed on a sharp decision in 15. Every call on Sonnet 5.5 costs about
+// $1.6 an interview, which Ran ruled out.
+//
+// So on the QA link (deployment.js) the calls whose words the person reads — the
+// turn, the stage's summary, the next stage's opener, the decision board — go to
+// Sonnet 5.5, and the registrar, the check for a continued answer and the intake
+// agent stay on Haiku 5.5. PRODUCTION IS UNCHANGED: every call on Haiku 5.5, as
+// Ran set on 24.10.2026, until he says otherwise.
+export const QA_INTERVIEWER_MODEL = 'claude-sonnet-5-5';
+const INTERVIEWER_CALLS = new Set(['turn', 'summary', 'opener', 'board']);
+// A call with no mode is the turn itself (session.js).
+export const isInterviewerCall = (mode) => INTERVIEWER_CALLS.has(mode ?? 'turn');
+
+// The model one call goes to. VITE_MODEL, when set, wins for every call.
 // One key, read by name: Vite writes `import.meta.env.VITE_MODEL` as its value,
 // while a bare `import.meta.env` inlines the whole build environment — Vercel's
 // deployment id and commit among it — and no two builds then share a bundle name
-// (ship-check gate 6, 16.12.2026). `env` is for tests.
-export function chooseModel({ env } = {}) {
-  return (env ? env.VITE_MODEL : import.meta.env.VITE_MODEL) ?? DEFAULT_MODEL;
+// (ship-check gate 6, 16.12.2026). `env` and `qa` are for tests.
+export function chooseModel({ env, mode, qa } = {}) {
+  const set = env ? env.VITE_MODEL : import.meta.env.VITE_MODEL;
+  if (set != null) return set;
+  return (qa ?? onQaLink()) && isInterviewerCall(mode) ? QA_INTERVIEWER_MODEL : DEFAULT_MODEL;
 }
 
 // Thinking has to be asked for, or not, per model family — sending the wrong
@@ -1091,11 +1212,18 @@ function thinkingField(model) {
 // words. So it never enters `failure` (the error report and the Runtime Log carry
 // metadata only, principle 6), is never logged here, and leaves the tab only in
 // the readable export a tester takes by hand in guide mode (App.jsx).
+//
+// And one thing rides on `usage`: `model`, the id the call was SENT to. Calls of
+// one interview may go to different models (chooseModel), each at its own price,
+// so the tally keeps tokens per model (session.js, addUsage) and guide mode
+// prices each at its own rate. The id asked for, not the one the API reports: the
+// rate table is keyed by the names this file sends.
 export async function complete(args) {
-  const trace = { model: null, replies: [] };
+  const trace = { model: null, replies: [], sentTo: null };
   const out = await call(args, trace);
   return {
     ...out,
+    ...(out.usage && trace.sentTo ? { usage: { ...out.usage, model: trace.sentTo } } : {}),
     ...(trace.model ? { model: trace.model } : {}),
     ...(trace.replies.length ? { rawReplies: trace.replies } : {}),
   };
@@ -1120,6 +1248,12 @@ async function call(
     // The person's last message asked something (session.js): a reply with no
     // sentence before its question is sent back once, to answer it first.
     answerFirst = false,
+    // Words that are not said back to the person here (session.js; handedBack.js):
+    // a turn or an opener that carries a run of them is sent back once.
+    neverQuote = null,
+    // …and the person is addressed in the feminine, so "את" in a reply is the
+    // person too (handedBack.js).
+    neverQuoteShe = false,
     // An AbortSignal: the shell called the turn off (a message sent while the model
     // was working replaces it — src/ui/gather.js). An aborted call answers
     // `aborted: true` and nothing else: it is not a failure of the model, it goes
@@ -1130,8 +1264,16 @@ async function call(
   },
   trace
 ) {
-  // The shell passes the interview's model (interview.js); absent, the default.
-  const model = asked ?? chooseModel();
+  // A caller may name the model (the live test harness does); absent, the one
+  // this kind of call goes to on this build.
+  const model = asked ?? chooseModel({ mode });
+  trace.sentTo = model;
+  // A text, or `{ text, whole: true }` for a source that counts only whole
+  // (handedBack.js: the interviewer's own notes).
+  const quotes = Array.isArray(neverQuote)
+    ? neverQuote.filter((q) => (typeof q === 'string' ? q.trim() : q && typeof q === 'object' && typeof q.text === 'string' && q.text.trim()))
+    : [];
+  const asQuoted = { she: neverQuoteShe === true };
   // Mock mode is explicit: VITE_USE_MOCK=true (local dev + tests). Anything else
   // runs live against the serverless proxy, which holds the key server-side.
   const live = import.meta.env.VITE_USE_MOCK !== 'true';
@@ -1174,8 +1316,29 @@ async function call(
   // call fails, the first is the reply — a turn's, or (since 16.12.2026) a summary's
   // or an opener's that was off its shape (router-guard: a failed repair of a usable
   // summary otherwise cost the transition, and of an opener the anchored question).
+  // What was kept as the fallback handed words back: it is never the fallback.
+  // A turn is lost (and can be sent again); an opener fails, and the loop's static
+  // opener takes its place.
+  const handedBack = (why, status, at) => ({
+    ok: false,
+    error: 'handed_back',
+    message: 'שגיאה בעיבוד התשובה. נסה שוב.',
+    evaluation: null,
+    usage,
+    failure: {
+      kind: 'handed_back',
+      status,
+      requestId: lastRequestId,
+      stage,
+      mode: mode ?? 'turn',
+      attempt: at,
+      detail: `the reply carried words that are not handed back; ${why}; it was not shown`,
+    },
+  });
   const kept = (why, status, at) =>
-    overflow
+    (overflow ?? plainFirst)?.kind === 'handed_back'
+      ? handedBack(why, status, at)
+      : overflow
       ? {
           ...overflow.parsed,
           usage,
@@ -1190,14 +1353,20 @@ async function call(
         };
   // A repair for the person's question or for the words keeps the first reply's
   // reading: its note asks for "אותו evaluation", and what the turn learned is the
-  // first reply's reading of the person's words. Only the message, and the slot its
-  // question aims at, are the repair's (router-guard, 16.12.2026: a kept repair with
-  // empty slots lost the turn's progress and moved the saturation count).
-  const SOFT = new Set(['unanswered_question', 'same_question', 'asked_before']);
+  // first reply's reading of the person's words. Only the message, and what names
+  // its question — the slot it aims at, and which of the two strategies it follows
+  // when the repair says (guide mode's label is of the question on screen) — are
+  // the repair's (router-guard, 16.12.2026: a kept repair with empty slots lost
+  // the turn's progress and moved the saturation count).
+  const SOFT = new Set(['unanswered_question', 'same_question', 'asked_before', 'handed_back']);
   const withFirstReading = (p) => {
     if (!overflow || !SOFT.has(overflow.kind) || !overflow.parsed.evaluation) return p;
     const asks = p.evaluation?.asks;
-    return { ...p, evaluation: { ...overflow.parsed.evaluation, ...(asks !== undefined ? { asks } : {}) } };
+    const strategy = p.evaluation?.strategy;
+    return {
+      ...p,
+      evaluation: { ...overflow.parsed.evaluation, ...(asks !== undefined ? { asks } : {}), ...(strategy ? { strategy } : {}) },
+    };
   };
   // Kept across retries so a parse failure can still name the request the proxy
   // logged, even though the last attempt returned HTTP 200.
@@ -1372,16 +1541,74 @@ async function call(
       const message = plainReply(raw);
       if (message) {
         const q = countQuestions(message);
-        const off =
-          mode === 'opener' ? (q !== 1 ? (q === 0 ? 'no_question' : 'two_questions') : preambleSentences(message) > PREAMBLE_MAX ? 'long_preamble' : null) : q > 0 ? 'two_questions' : null;
+        // The loop hands the list to an opener, and to a summary without the
+        // words of the stage it closes: what a summary says back of its own stage
+        // is its own (session.js).
+        const echoed = quotes.length > 0 && carriesWordsOf(message, quotes, asQuoted);
+        const off = echoed
+          ? 'handed_back'
+          : mode === 'opener' ? (q !== 1 ? (q === 0 ? 'no_question' : 'two_questions') : preambleSentences(message) > PREAMBLE_MAX ? 'long_preamble' : null) : q > 0 ? 'two_questions' : null;
         if (off && !plainFirst && attempt < MAX_ATTEMPTS) {
           plainFirst = { message, kind: off };
           attemptMessages = [
             ...attemptMessages,
             { role: 'assistant', content: raw },
-            { role: 'user', content: mode === 'opener' ? OPENER_SHAPE_NUDGE : SUMMARY_SHAPE_NUDGE },
+            {
+              role: 'user',
+              content: echoed
+                ? mode === 'opener' ? OPENER_HANDED_BACK_NUDGE : SUMMARY_HANDED_BACK_NUDGE
+                : mode === 'opener' ? OPENER_SHAPE_NUDGE : SUMMARY_SHAPE_NUDGE,
+            },
           ];
           continue;
+        }
+        if (echoed) {
+          // The first reply did not carry them and was only off its shape: it is
+          // the better of the two, and is kept (router-guard, 22.12.2026 — until
+          // then a usable opener was dropped for the static one).
+          if (plainFirst && plainFirst.kind !== 'handed_back') {
+            return {
+              ok: true,
+              message: plainFirst.message,
+              evaluation: null,
+              usage,
+              failure: { kind: plainFirst.kind, status: res.status, requestId: lastRequestId, stage, mode, attempt, detail: `the ${mode} was off its shape; the repair carried words that are not handed back, the first was kept` },
+            };
+          }
+          // An opener, after its one repair: not shown, whichever reply it is —
+          // the stage's static opener stands in (session.js). (A first reply
+          // that carries the words always gets that repair: nothing else
+          // retries a summary or an opener, so `plainFirst` is set by here.)
+          if (mode === 'opener') return handedBack('still there after repair', res.status, attempt);
+          // A summary that still carries them after its one repair has no
+          // stand-in, and a stage whose summary keeps failing never closes: it is
+          // shown, with the fact on record — like a turn (above).
+          return {
+            ok: true,
+            message,
+            evaluation: null,
+            usage,
+            failure: {
+              kind: 'handed_back',
+              status: res.status,
+              requestId: lastRequestId,
+              stage,
+              mode,
+              attempt,
+              detail: 'the summary carried words that are not handed back after repair; it was shown',
+            },
+          };
+        }
+        // The repair for handed-back words came back clean of them but off its
+        // shape: it is the opener — the first is never the fallback here.
+        if (off && plainFirst?.kind === 'handed_back') {
+          return {
+            ok: true,
+            message,
+            evaluation: null,
+            usage,
+            failure: { kind: off, status: res.status, requestId: lastRequestId, stage, mode, attempt, detail: `the ${mode} was off its shape after a repair for handed-back words; the repair was kept` },
+          };
         }
         if (off && plainFirst) {
           // Still off after its one repair: the first is kept, with the fact on record.
@@ -1423,6 +1650,9 @@ async function call(
       };
     }
     let parsed = parseResponse(raw);
+    if (parsed.ok && typeof parsed.message === 'string') {
+      parsed = { ...parsed, message: withoutEmphasisMarks(parsed.message) };
+    }
     // Talk about the instrument is cut first, so the shape is judged on what the
     // person would read. Cut only where a question is left, or none is required;
     // a reply whose question itself talks about the format goes back once, and
@@ -1460,9 +1690,11 @@ async function call(
       const askedAgain =
         !repeated && Array.isArray(askedBefore) && questions > 0 && askedBefore.some((q) => sameQuestion(parsed.message, q));
       const unanswered = answerFirst && questions > 0 && preambleSentences(parsed.message) === 0;
-      // The shape of a turn: what lint fails it on. The rest are repairs of a reply
-      // that already has that shape.
-      const hard = leak || twoQuestions || noQuestion || longPreamble;
+      // Words that are not handed back (above, HANDED_BACK_NUDGE).
+      const echoed = quotes.length > 0 && carriesWordsOf(parsed.message, quotes, asQuoted);
+      // The shape of a turn: what lint fails it on — and what must not be said. The
+      // rest are repairs of a reply that already has that shape.
+      const hard = echoed || leak || twoQuestions || noQuestion || longPreamble;
       if (hard || unanswered || repeated || askedAgain) {
         // Two questions in one turn, none at all, or three sentences before the one
         // question: the reply is kept as the fallback, and the model is asked once
@@ -1475,7 +1707,9 @@ async function call(
         // sent back for that, also when its question is one already asked — the
         // note then asks for both (router-guard, 16.12.2026: with the repeat first,
         // the answer was never asked for). Then the same words.
-        const kind = leak
+        const kind = echoed
+          ? 'handed_back'
+          : leak
           ? 'instrument_leak'
           : twoQuestions
             ? 'two_questions'
@@ -1489,6 +1723,7 @@ async function call(
                     ? 'same_question'
                     : 'asked_before';
         const what = {
+          handed_back: 'turn carried words that are not handed back',
           instrument_leak: 'turn spoke about the format to the person',
           two_questions: 'turn asked more than one question',
           no_question: 'turn asked no question',
@@ -1498,6 +1733,7 @@ async function call(
           asked_before: 'turn asked a question already asked, in the same words',
         }[kind];
         const nudge = {
+          handed_back: HANDED_BACK_NUDGE,
           instrument_leak: INSTRUMENT_NUDGE,
           two_questions: ONE_QUESTION_NUDGE,
           no_question: NO_QUESTION_NUDGE,
@@ -1514,6 +1750,17 @@ async function call(
         // turn, its evaluation with it. A repair that answers the person is better
         // than the first reply whatever its wording, so the words alone never send
         // it back.
+        // A repair asked for anything else that comes back carrying words that
+        // are not handed back is never the turn: the first reply did not carry
+        // them, and its fault — a second question, a long preamble — is the
+        // lesser one.
+        if (overflow && overflow.kind !== 'handed_back' && echoed) {
+          return {
+            ...overflow.parsed,
+            usage,
+            failure: { kind: overflow.kind, status: res.status, requestId: lastRequestId, stage, mode: mode ?? 'turn', attempt, detail: `${overflow.what}; the repair carried words that are not handed back, the first reply was kept` },
+          };
+        }
         const soft = overflow && ['unanswered_question', 'same_question', 'asked_before'].includes(overflow.kind);
         if (soft && (hard || (overflow.kind !== 'unanswered_question' && unanswered))) {
           return {
@@ -1531,6 +1778,10 @@ async function call(
           ];
           continue;
         }
+        // Words that are not handed back, on a reply no repair was ever asked
+        // for (the attempts before it did not parse): lost, like a repair call
+        // that failed — it can be sent again.
+        if (kind === 'handed_back' && !overflow) return handedBack('no attempt left to repair', res.status, attempt);
         return {
           ...withFirstReading(parsed),
           usage,
@@ -1591,6 +1842,9 @@ async function call(
   // (two questions, or a long preamble): that reply is the turn, with the fact on
   // record, rather than a lost turn.
   if (overflow) {
+    // …unless what that reply did was hand the words back: then it is lost, not
+    // shown (above, HANDED_BACK_NUDGE).
+    if (overflow.kind === 'handed_back') return handedBack('a later repair did not parse', 200, MAX_ATTEMPTS);
     return {
       ...overflow.parsed,
       usage,
@@ -1614,7 +1868,12 @@ async function call(
   // ("לנסח שוב?") may be addressed to the nudge, not to the person (router-guard,
   // 8.12.2026).
   if ((mode ?? 'turn') === 'turn') {
-    const salvaged = trace.replies.filter((r) => r.attempt === 1).map((r) => plainQuestion(r.raw)).find(Boolean);
+    const salvaged = trace.replies.filter((r) => r.attempt === 1).map((r) => plainQuestion(withoutEmphasisMarks(r.raw))).find(Boolean);
+    // A plain question that carries words that are not handed back is not the
+    // turn either: nothing checked it, and nothing can repair it now.
+    if (salvaged && quotes.length > 0 && carriesWordsOf(salvaged, quotes, asQuoted)) {
+      return handedBack('no reply could be read, and the first, read as a plain question, carried them', 200, MAX_ATTEMPTS);
+    }
     if (salvaged) {
       return {
         ok: true,
