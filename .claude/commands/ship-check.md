@@ -28,7 +28,7 @@ From a cloud session this gate used to be impossible: the network policy refused
 | `VITE_USE_MOCK` | live model vs scripted mock |
 | `VITE_REQUIRE_PASSWORD` | whether the password gate exists at all |
 | `VITE_MODEL` | which model the app names. Unset: Haiku 5.5 for both interviews (`chooseModel`, src/adapters/model.js) |
-| `VERCEL_ENV` | `preview` opens the parents' interview (`__PREVIEW_DEPLOYMENT__`, vite.config.js); anything else keeps it closed |
+| `VERCEL_ENV` | `preview` opens the parents' interview (`__PREVIEW_DEPLOYMENT__`, vite.config.js); anything else keeps it closed. Since 22.12.2026 the same flag, off the production host, also sends the calls a person reads (turn, summary, opener, board) to Sonnet 5.5 (`src/adapters/deployment.js`, `chooseModel` in `src/adapters/model.js`); production stays on Haiku 5.5 for every call |
 
 Vite names the output file after a hash of its contents, so **the bundle filename is a fingerprint of the configuration that produced it.** That makes the deployment's configuration checkable without reaching the site:
 

@@ -101,6 +101,11 @@ async function pack(dir) {
         barred: !!sl.barred,
         mental: !!sl.mental,
         core: sl.core !== false,
+        // What the stage's interviewer is handed ready (core/stagePicture.js):
+        // a move the stage makes whatever was said before it, and the other
+        // slots whose recorded material is the same topic.
+        step: sl.step === true,
+        also: Array.isArray(sl.also) ? sl.also : [],
         doc: slotDocs(agents[st.key].text)[sl.id] ?? '',
       })),
       loadGuard: st.loadGuard ?? null,
