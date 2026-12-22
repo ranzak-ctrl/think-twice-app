@@ -9,20 +9,18 @@
 // what the interviewer does when told the message continues its answer.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { createEngine } from '../../src/core/engine.js';
 import { checkContinuation } from '../../src/core/continuation.js';
 import { complete as adapterComplete } from '../../src/adapters/model.js';
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
 import { thinkTwiceAdultPrompts as prompts } from '../../src/packs/think-twice-adult/prompts.js';
+import { openProxy } from '../helpers/liveProxy.js';
 
 const LIVE = process.env.RUN_LIVE === '1';
 const BASE = process.env.LIVE_BASE || 'https://think-twice-git-claude-youthful-hamilton-40ef4m-think-twice1.vercel.app';
 const OUT = process.env.LIVE_OUT || '';
 const MODEL = process.env.LIVE_MODEL || undefined;
-const ROOT = new URL('../../', import.meta.url).pathname;
-const password = () => readFileSync(`${ROOT}src/ui/aboutPrototype.js`, 'utf8').match(/SHOWN_PASSWORD = '([^']+)'/)[1];
 
 const a = (content) => ({ role: 'assistant', content });
 const u = (content) => ({ role: 'user', content });
@@ -48,42 +46,18 @@ const EXCHANGES = [
 const REPEAT = Math.max(1, Number(process.env.LIVE_REPEAT) || 1);
 
 describe.skipIf(!LIVE)('the continuation check on the real model', () => {
-  let browser;
-  let page;
+  let proxy;
   beforeAll(async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
-    const { chromium } = createRequire(`${ROOT}package.json`)('playwright');
-    browser = await chromium.launch();
-    page = await (await browser.newContext()).newPage();
-    await page.goto(`${BASE}/`, { waitUntil: 'load' });
+    proxy = await openProxy(BASE);
     if (OUT) mkdirSync(OUT, { recursive: true });
   }, 60000);
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await browser?.close();
+    await proxy?.close();
   });
 
-  const fetchImpl = async (_url, init) => {
-    const body = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
-    const r = await page.evaluate(
-      async ({ body, pw }) => {
-        const res = await fetch('/api/anthropic/v1/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01', 'x-app-password': pw },
-          body,
-        });
-        return { status: res.status, text: await res.text(), requestId: res.headers.get('x-request-id') };
-      },
-      { body, pw: password() },
-    );
-    return {
-      ok: r.status >= 200 && r.status < 300,
-      status: r.status,
-      headers: { get: (k) => (String(k).toLowerCase() === 'x-request-id' ? r.requestId : null) },
-      json: async () => JSON.parse(r.text),
-      text: async () => r.text,
-    };
-  };
+  const fetchImpl = (url, init) => proxy.fetchModel(url, init);
   const live = (req) => adapterComplete({ ...req, ...(MODEL ? { model: MODEL } : {}), fetchImpl });
 
   it('reads six made-up exchanges', async () => {

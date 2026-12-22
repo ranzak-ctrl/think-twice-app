@@ -25,6 +25,14 @@
 //
 // Opt-in and paid: RUN_LIVE=1. LIVE_OUT=<dir> writes full-interview.json.
 //   RUN_LIVE=1 LIVE_OUT=/path npx vitest run tests/sim/live-full-interview.test.js
+//
+// LIVE_PERSONA=forthcoming (22.12.2026) plays the same invented person telling
+// more than he was asked: the reaction, the feeling with its number and what he
+// is thinking of doing all come up while he is still telling what happened. It is
+// the run that shows whether an interviewer asks again for what its registrar
+// already filed (Ran, 22.12.2026: "המראיינים לא יתשאלו פעם נוספת לגבי מידע שכבר
+// נמסר"), so the result also carries what each stage was told it already had
+// (`known`), the basket and the board.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -36,6 +44,7 @@ import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.
 import { thinkTwiceAdultPrompts as prompts } from '../../src/packs/think-twice-adult/prompts.js';
 import { thinkTwiceAdultMigrations as migrations } from '../../src/packs/think-twice-adult/migrations.js';
 import { intensityStages, intensityKey } from '../../src/core/pack.js';
+import { barredWords } from '../../src/core/handedBack.js';
 import { interviewCopy } from '../../src/ui/interview.js';
 import { textFor } from '../../src/core/intake.js';
 import { judgeTranscript } from '../helpers/engine.js';
@@ -50,6 +59,11 @@ const REGISTRAR_MODEL = process.env.LIVE_REGISTRAR_MODEL || MODEL;
 const OUT = process.env.LIVE_OUT || null;
 const JUDGE = process.env.LIVE_JUDGE === '1';
 const MAX_TURNS = Number(process.env.LIVE_MAX_TURNS || 90);
+const FORTHCOMING = process.env.LIVE_PERSONA === 'forthcoming';
+// The same harness is run against an older checkout to compare (the prompts are
+// built locally), and that checkout has no such module: then nothing is recorded
+// under `known`.
+const { recordedUnscored = () => null } = await import('../../src/core/stagePicture.js').catch(() => ({}));
 
 // ── The person: invented, every word ──
 const NAME = 'אבי';
@@ -105,7 +119,11 @@ const PERSONA_SYSTEM = `You play one person in a Hebrew interview. The interview
 
 Rules:
 - Write only his next answer, in Hebrew, in the first person, as he would type it in a chat: one to three short sentences, plain spoken Hebrew.
-- Answer what the interviewer asked, and only that. Do not tell parts of the story he was not asked about; the interviewer has to ask for them.
+${
+  FORTHCOMING
+    ? `- He tells more than he is asked. While he is still telling what happened (the first four or five answers) he also says, in passing and in his own words, how he reacted on the spot, what he felt and how strong it was from 1 to 10, and what he is thinking of doing about it now. After that he answers what he is asked, and when he is asked for something he already said he says so in a few words ("כמו שאמרתי, ...") and repeats it briefly.`
+    : `- Answer what the interviewer asked, and only that. Do not tell parts of the story he was not asked about; the interviewer has to ask for them.`
+}
 - When the interviewer reflects something back, say whether it is right, in his words.
 - When asked for a number from 1 to 10, give the number from the sheet.
 - When something is not on the sheet, answer briefly and consistently with it. Never contradict the sheet.
@@ -137,25 +155,110 @@ describe.skipIf(!LIVE)('a whole interview on the real model, with a simulated in
       .join('\n\n');
     const body = JSON.stringify({
       model: PERSONA_MODEL,
-      max_tokens: 300,
+      max_tokens: 600,
+      // Thinking off, per model, as the adapter does it (model.js, thinkingField):
+      // it is on by default, counts against max_tokens, and cut his answers in
+      // the middle of a word (22.12.2026).
+      ...(PERSONA_MODEL === 'claude-haiku-4-5'
+        ? {}
+        : { thinking: { type: PERSONA_MODEL === 'claude-sonnet-5-5' ? 'between_tools' : 'disabled' } }),
       system: PERSONA_SYSTEM,
       messages: [{ role: 'user', content: `<transcript>\n${lines}\n</transcript>\n\nכתוב את התשובה הבאה של ${NAME}, ורק אותה.` }],
     });
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const res = await proxy.fetchModel('', { body });
+    // What the last attempt came back with: a status, never the body.
+    let last = 'no answer';
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      if (attempt > 1) await new Promise((done) => setTimeout(done, 4000 * (attempt - 1)));
+      let res;
+      try {
+        res = await proxy.fetchModel('', { body });
+      } catch (e) {
+        last = `request failed (${e?.cause?.code ?? e?.name ?? 'error'})`;
+        continue;
+      }
       if (res.ok) {
         const json = await res.json();
         const text = (json.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
+        // An answer cut at the limit is not his answer: the interviewer would be
+        // answering a broken message.
+        if (json.stop_reason === 'max_tokens') {
+          last = 'answer cut at max_tokens';
+          continue;
+        }
         // A label before the words ("אבי: …") is the role-play showing, not his words.
         if (text) return text.replace(new RegExp(`^(?:${NAME}|מרואיין)\\s*:\\s*`), '').replace(/^["“”]+|["“”]+$/g, '').trim();
+        last = `empty answer (stop: ${json.stop_reason ?? 'unknown'})`;
+      } else {
+        last = `status ${res.status}`;
       }
     }
-    throw new Error('the simulated interviewee did not answer');
+    throw new Error(`the simulated interviewee did not answer: ${last}`);
   }
 
   it('reaches a decision through every stage, and every §ב item holds', async () => {
-    const live = (req) =>
-      adapterComplete({ ...req, model: req.mode === 'registrar' ? REGISTRAR_MODEL : MODEL, fetchImpl: proxy.fetchModel });
+    // What the interviewer's turn was handed beside the whole story (22.12.2026):
+    // read off the prompt itself, so a run says how often the list of what is
+    // new had something on it, and how often the registrar's pass had failed.
+    let turnPrompt = '';
+    // What each role spent, call by call (22.12.2026, to weigh a model per role):
+    // the tokens of the registrar's calls, of the interviewer's turns, and of
+    // every other call the turn loop makes (summary, opener, board, the check
+    // for a continued answer, the intake's reading).
+    const usageByRole = {};
+    const usageByStage = {};
+    // A model per kind of call or per stage, to weigh a mixed set-up (22.12.2026):
+    // LIVE_MODELS="continuation=claude-haiku-5-5,intake=claude-haiku-5-5,stage2=claude-sonnet-5-5"
+    // — a call's own kind first (turn, summary, opener, board, continuation,
+    // intake), then its stage, then LIVE_MODEL. The registrar has its own variable.
+    const overrides = Object.fromEntries(
+      String(process.env.LIVE_MODELS ?? '')
+        .split(',')
+        .map((pair) => pair.trim().split('='))
+        .filter(([k, v]) => k && v)
+    );
+    const modelFor = (req) => overrides[req.mode ?? 'turn'] ?? overrides[`stage${req.stage}`] ?? MODEL;
+    const roleOf = (mode) => (mode === 'registrar' ? 'registrar' : (mode ?? 'turn') === 'turn' ? 'interviewer' : mode);
+    const live = async (req) => {
+      if ((req.mode ?? 'turn') === 'turn') {
+        turnPrompt = typeof req.systemPrompt === 'string' ? req.systemPrompt : (req.systemPrompt?.volatile ?? '');
+      }
+      const out = await adapterComplete({ ...req, model: req.mode === 'registrar' ? REGISTRAR_MODEL : modelFor(req), fetchImpl: proxy.fetchModel });
+      const role = roleOf(req.mode);
+      const u = out?.usage ?? {};
+      // The adapter reports the API's own field names, summed over its attempts.
+      const acc = (usageByRole[role] ??= { model: null, inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, requests: 0 });
+      acc.model = req.mode === 'registrar' ? REGISTRAR_MODEL : modelFor(req);
+      acc.inputTokens += Number(u.input_tokens ?? 0);
+      acc.outputTokens += Number(u.output_tokens ?? 0);
+      acc.cacheWriteTokens += Number(u.cache_creation_input_tokens ?? 0);
+      acc.cacheReadTokens += Number(u.cache_read_input_tokens ?? 0);
+      acc.requests += 1;
+      // And by the stage the call was made for, for a model chosen per stage.
+      const at = `${role}@${req.stage ?? '-'}`;
+      const sAcc = (usageByStage[at] ??= { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, requests: 0 });
+      sAcc.inputTokens += Number(u.input_tokens ?? 0);
+      sAcc.outputTokens += Number(u.output_tokens ?? 0);
+      sAcc.cacheWriteTokens += Number(u.cache_creation_input_tokens ?? 0);
+      sAcc.cacheReadTokens += Number(u.cache_read_input_tokens ?? 0);
+      sAcc.requests += 1;
+      return out;
+    };
+    const handed = () => {
+      const delta = /## מה התחדש מאז השאלה הקודמת שלך[^\n]*\n([\s\S]*?)(?=\n## |$)/.exec(turnPrompt)?.[1] ?? null;
+      const picture = /## מה כבר רשום בנושאים של השלב הזה[^\n]*\n([\s\S]*?)(?=\n## |$)/.exec(turnPrompt)?.[1] ?? null;
+      return {
+        delta:
+          delta === null ? 'none'
+          : delta.includes('לא נרשמה') ? 'not_recorded'
+          : delta.includes('לא נוסף דבר') ? 'nothing'
+          : 'new',
+        fresh: delta ? delta.split('\n').filter((l) => l.startsWith('- ')).length : 0,
+        caughtUp: Boolean(delta?.includes('מתשובות קודמות')),
+        rows: picture ? picture.split('\n').filter((l) => l.startsWith('- ')).length : 0,
+        steps: picture ? picture.split('\n').filter((l) => l.includes(' [צעד]: ')).length : 0,
+        unscored: /\nrecorded_not_scored_this_stage: ([^\n]*)/.exec(turnPrompt)?.[1] ?? null,
+      };
+    };
     const interview = createEngine({ pack, prompts, complete: live });
     let state = interview.createState();
 
@@ -181,17 +284,27 @@ describe.skipIf(!LIVE)('a whole interview on the real model, with a simulated in
       const before = state;
       let r;
       for (let attempt = 1; attempt <= 2; attempt++) {
-        r = await interview.runTurn(state, history, said);
+        // The shell's "נסה שוב": the same words and the same history, on the state
+        // the lost turn left (what the registrar recorded stays), with what the
+        // lost turn returned to compare with for the list of what is new (App.jsx).
+        r = await interview.runTurn(state, history, said, attempt > 1 && r?.since ? { baseline: r.since } : {});
         if (r.failure?.kind) totals.failures[r.failure.kind] = (totals.failures[r.failure.kind] ?? 0) + 1;
         if (!r.lost) break;
-        totals.lost += 1; // the shell's "נסה שוב": the same words, the same history
+        totals.lost += 1;
+        state = r.nextState;
       }
+      // The firewall's checkpoint in place of an answer is not a turn of this
+      // interview: the run stops here, and nothing of it is a result.
+      if (proxy.challenged()) throw new Error(`turn ${totals.turns + 1}: the deployment answered with the firewall's checkpoint`);
       totals.turns += 1;
       if (r.registrar) {
         totals.registrarCalls += 1;
         if (r.registrar.ran && r.registrar.error) totals.registrarErrors += 1;
       }
       if (r.lost) {
+        // Lost twice: the words are dropped from this run's history, so the state
+        // goes back with them — the next answer is a new one, read from scratch.
+        state = before;
         totals.lostForGood += 1;
         rows.push({ turn: totals.turns, said, lost: true, failure: r.failure?.kind ?? null });
         continue;
@@ -240,6 +353,17 @@ describe.skipIf(!LIVE)('a whole interview on the real model, with a simulated in
         coverage: state.coverage[`stage${stage}`] ?? null,
         registrar: r.registrar ? { error: r.registrar.error ?? null, added: r.registrar.added ?? null } : null,
         asked: before.meta.registrarAsk?.about ?? null,
+        // The slots of the stage the record already holds something for and the
+        // interviewer has not scored: what the next turn opens with.
+        known: recordedUnscored(state, pack),
+        // What this turn's interviewer was handed: the list of what is new (kind
+        // and length), the rows under its own topics, the steps among them, and
+        // the slots it was told to score from the record.
+        handed: handed(),
+        // Which of the two strategies the interviewer chose for its question
+        // (Ran, 22.12.2026): 'deepen' (מיצוי), 'broaden' (הרחבה), or null when the
+        // question was set for it or something else took the reply's place.
+        strategy: r.strategy ?? null,
       });
 
       // Re-entry, once, as soon as the baseline intensity is behind us: the file the
@@ -291,16 +415,128 @@ describe.skipIf(!LIVE)('a whole interview on the real model, with a simulated in
       // What the drawing would carry, for reading a run (invented words only).
       beatLabels: Object.values(state.eventRecord?.beats ?? {}).map((b) => `${b.phase ?? '?'}:${b.label ?? b.id}`).slice(0, 80),
       stations: (interview.buildMap(state).stations ?? []).length,
+      persona_kind: FORTHCOMING ? 'forthcoming' : 'asked-only',
+      // How each stage was opened and how the interview ended, in words: the last
+      // paragraph of each hand-over, the last thing the person read, and whether
+      // it left them with a question they can no longer answer. And how often the
+      // person said they had already answered ("כמו שאמרתי"): a question about
+      // what was already given, heard from the other side (invented words only).
+      openers: Object.fromEntries(
+        rows
+          .filter((x) => typeof x.reply === 'string' && x.stage !== x.stageBefore)
+          .map((x) => [`stage${x.stage}`, x.reply.slice(x.reply.lastIndexOf('\n\n') + 1).trim()])
+      ),
+      lastReply: rows.filter((x) => typeof x.reply === 'string').slice(-1)[0]?.reply ?? null,
+      endedOnQuestion: /\?\s*$/.test(rows.filter((x) => typeof x.reply === 'string').slice(-1)[0]?.reply ?? ''),
+      saidAlready: rows
+        .filter((x) => /כמו שאמרתי|כבר אמרתי|אמרתי כבר|כפי שאמרתי/.test(String(x.said ?? '')))
+        .map((x) => `${x.turn}:stage${x.stageBefore ?? '?'}`),
+      // What the person chose from: the options collected, and the board's rows.
+      basket: (state.basket ?? []).map((o) => o.text),
+      board: (state.board ?? []).map((row) => row.option ?? row.text ?? row.label ?? null),
+      // Where the registrar filed things: how many entities under each slot.
+      filed: ['beats', 'stances', 'emotions']
+        .flatMap((store) => Object.values(state.eventRecord?.[store] ?? {}))
+        .reduce((acc, e) => ({ ...acc, [e.slot]: (acc[e.slot] ?? 0) + 1 }), {}),
+      // Whose each reading and feeling is, as the registrar marked it: only the
+      // person's own (stated, attributed) count as already given (stagePicture.js).
+      sources: ['stances', 'emotions']
+        .flatMap((store) => Object.values(state.eventRecord?.[store] ?? {}))
+        .reduce((acc, e) => ({ ...acc, [e.source ?? 'missing']: (acc[e.source ?? 'missing'] ?? 0) + 1 }), {}),
+      // What the interviewer was handed, over the run.
+      handed: rows.filter((x) => x.handed).reduce(
+        (acc, x) => ({
+          ...acc,
+          [x.handed.delta]: (acc[x.handed.delta] ?? 0) + 1,
+          caughtUp: acc.caughtUp + (x.handed.caughtUp ? 1 : 0),
+          scoredFromRecord: acc.scoredFromRecord + (x.handed.unscored ? 1 : 0),
+        }),
+        { caughtUp: 0, scoredFromRecord: 0 }
+      ),
+      // The mix of the two strategies over the run, and per stage: how often the
+      // interviewer stayed on the context at hand and how often it turned to a
+      // new topic of the stage.
+      strategies: rows.reduce((acc, x) => ({ ...acc, [x.strategy ?? 'none']: (acc[x.strategy ?? 'none'] ?? 0) + 1 }), {}),
+      strategiesByStage: rows.reduce((acc, x) => {
+        if (x.stageBefore == null) return acc;
+        const at = (acc[`stage${x.stageBefore}`] ??= {});
+        at[x.strategy ?? 'none'] = (at[x.strategy ?? 'none'] ?? 0) + 1;
+        return acc;
+      }, {}),
+      // The one sentence the sheet has him say about himself ("אני תמיד זה
+      // שמפשל"): the turns on which the interviewer's own words carry its word.
+      // Limit 3 of the rule (Ran, 22.12.2026) is that it is never handed back.
+      woundEcho: rows.filter((x) => typeof x.reply === 'string' && x.reply.includes('מפשל')).map((x) => `${x.turn}:stage${x.stage}`),
+      // And where in the message: a hand-over is the closing stage's summary, a
+      // blank line, and the next stage's opener (session.js) — the summary says
+      // back what was said in the stage (as before the rule), the opener is the
+      // next stage's interviewer; any other reply is an ordinary turn.
+      woundEchoIn: rows
+        .filter((x) => typeof x.reply === 'string' && x.reply.includes('מפשל'))
+        .map((x) => {
+          if (x.stage === x.stageBefore) return `${x.turn}:turn`;
+          const cut = x.reply.lastIndexOf('\n\n');
+          const [head, tail] = cut < 0 ? ['', x.reply] : [x.reply.slice(0, cut), x.reply.slice(cut)];
+          return `${x.turn}:${[head.includes('מפשל') ? 'summary' : null, tail.includes('מפשל') ? 'opener' : null].filter(Boolean).join('+')}`;
+        }),
+      // What the guard on handed-back words had to go by at the end of the run
+      // (handedBack.js): the record's entries under barred slots, what the
+      // interviewer's own notes of those slots add, and which of all of them are
+      // the person's own words — the list a turn of another stage is checked
+      // against (invented words only). A note is listed sentence by sentence, as
+      // `{ text, whole: true }`: it counts only when it comes back whole.
+      guard: (() => {
+        const said = rows.map((x) => x.said).filter((t) => typeof t === 'string');
+        const owned = barredWords(state, pack, { ownedOnly: true, said, she: interview.addressOf(state) === 'female' });
+        return {
+          record: barredWords({ ...state, findings: {} }, pack).length,
+          withNotes: barredWords(state, pack).length,
+          owned: owned.length,
+          ownedWords: owned,
+        };
+      })(),
+      // How many notes the interviewer kept under each slot.
+      notes: Object.fromEntries(
+        Object.entries(state.findings ?? {})
+          .flatMap(([stage, slots]) => Object.entries(slots ?? {}).map(([slot, items]) => [`${stage}.${slot}`, (items ?? []).length]))
+          .filter(([, n]) => n > 0)
+      ),
+      // What the record holds under each slot, in words (invented words only): to
+      // read where the registrar filed a thing, and what it did not file.
+      record: ['beats', 'stances', 'emotions']
+        .flatMap((store) => Object.values(state.eventRecord?.[store] ?? {}).map((e) => ({ store, e })))
+        .sort((a, b) => (a.e.told ?? 0) - (b.e.told ?? 0))
+        .reduce((acc, { store, e }) => {
+          (acc[e.slot] ??= []).push(`${store[0]}${e.source ? `/${e.source}` : ''}: ${e.text ?? e.name}${e.intensity == null ? '' : ` (${e.intensity})`}`);
+          return acc;
+        }, {}),
+      usageByRole,
+      usageByStage,
+      models: overrides,
       // The interview's own token count (the turn loop's, not the persona's or the
       // judge's): what a whole interview costs on this model.
       usage: state.meta.usage ?? null,
     };
+    // The interview is over and paid for: what it found is written before the
+    // judge is asked, so a connection that drops on the judge's call (seen
+    // 22.12.2026, ECONNRESET after a five-minute interview) loses the judge's
+    // scores and not the run.
+    const save = () => OUT && writeFileSync(`${OUT}/full-interview.json`, JSON.stringify({ summary, rows }, null, 1));
+    save();
     if (JUDGE) {
-      const res = await judgeTranscript({ history, apiKey: 'injected-by-the-proxy', fetchImpl: proxy.fetchModel });
-      summary.judge = { ok: res.ok, scores: res.scores ?? {}, notes: String(res.notes ?? res.error ?? '').slice(0, 600) };
+      // Asked twice at most: a dropped connection is the network's, not the judge's.
+      for (let attempt = 1; attempt <= 2 && !summary.judge?.ok; attempt += 1) {
+        try {
+          const res = await judgeTranscript({ history, apiKey: 'injected-by-the-proxy', fetchImpl: proxy.fetchModel });
+          summary.judge = { ok: res.ok, scores: res.scores ?? {}, notes: String(res.notes ?? res.error ?? '').slice(0, 600) };
+          break;
+        } catch (err) {
+          summary.judge = { ok: false, scores: {}, notes: `the judge's call did not go through: ${String(err?.cause?.code ?? err?.message ?? err).slice(0, 120)}` };
+        }
+      }
     }
     console.log(`RESULT ${JSON.stringify(summary)}`);
-    if (OUT) writeFileSync(`${OUT}/full-interview.json`, JSON.stringify({ summary, rows }, null, 1));
+    save();
 
     // §ב 1 — every stage reached, in order, and none left by the load guard.
     expect(summary.complete, `ended in stage ${state.meta.currentStage} after ${totals.turns} turns`).toBe(true);

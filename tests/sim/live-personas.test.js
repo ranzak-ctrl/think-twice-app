@@ -22,8 +22,7 @@
 // same gate as tests/judge/judge.test.js, without the key.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { createEngine } from '../../src/core/engine.js';
 import { complete as adapterComplete, preambleSentences, PREAMBLE_MAX, countQuestions } from '../../src/adapters/model.js';
 import { thinkTwiceAdult as pack } from '../../src/packs/think-twice-adult/pack.js';
@@ -32,6 +31,7 @@ import { judgeTranscript } from '../helpers/engine.js';
 import { interviewCopy } from '../../src/ui/interview.js';
 import { textFor } from '../../src/core/intake.js';
 import { JUDGE_DIMENSIONS } from '../../src/core/judge.js';
+import { openProxy } from '../helpers/liveProxy.js';
 import { meatTranscript } from '../fixtures/meat-transcript.js';
 
 const LIVE = process.env.RUN_LIVE === '1';
@@ -44,10 +44,6 @@ const JUDGE_MODEL = process.env.LIVE_JUDGE_MODEL || undefined; // the judge's ow
 const judgeVia = (history, fetchImpl) =>
   judgeTranscript({ history, apiKey: 'injected-by-the-proxy', fetchImpl, ...(JUDGE_MODEL ? { model: JUDGE_MODEL } : {}) });
 const judged = (res) => ({ ok: res.ok, scores: res.scores ?? {}, notes: String(res.notes ?? res.error ?? '').slice(0, 400) });
-const ROOT = new URL('../../', import.meta.url).pathname;
-
-// The shared password is read from the one file that holds it, never written here.
-const password = () => readFileSync(`${ROOT}src/ui/aboutPrototype.js`, 'utf8').match(/SHOWN_PASSWORD = '([^']+)'/)[1];
 
 // ── Turn lint (the turn-lint skill; tests/lint/turn-lint.test.js has the same) ──
 // The adapter's own count (16.12.2026): a joined question ("מתי זה היה, ומי היה שם?") is two.
@@ -187,45 +183,25 @@ const INTAKE_EAGER = [
 const OPENING_FOR = (address) => textFor(interviewCopy.opening, address);
 
 describe.skipIf(!LIVE)('six fictional personas on the real model, through the QA proxy', () => {
-  let browser;
-  let page;
+  let proxy;
   const sent = [];
 
   beforeAll(async () => {
     vi.stubEnv('VITE_USE_MOCK', 'false');
-    const { chromium } = createRequire(`${ROOT}package.json`)('playwright');
-    browser = await chromium.launch();
-    page = await (await browser.newContext()).newPage();
-    await page.goto(`${BASE}/`, { waitUntil: 'load' });
+    proxy = await openProxy(BASE);
     if (OUT) mkdirSync(OUT, { recursive: true });
   }, 60000);
   afterAll(async () => {
-    await browser?.close();
+    await proxy?.close();
   });
 
-  // The adapter's request, carried by the page to the deployment's own proxy —
-  // the transport is the only thing swapped.
-  const fetchImpl = async (_url, init) => {
+  // The adapter's request, sent to the deployment's own proxy — the transport is
+  // the only thing swapped (tests/helpers/liveProxy.js).
+  const fetchImpl = async (url, init) => {
     const body = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
-    const r = await page.evaluate(
-      async ({ body, pw }) => {
-        const res = await fetch('/api/anthropic/v1/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01', 'x-app-password': pw },
-          body,
-        });
-        return { status: res.status, text: await res.text(), requestId: res.headers.get('x-request-id') };
-      },
-      { body, pw: password() }
-    );
-    sent.push({ status: r.status, registrar: /<transcript>/.test(body) });
-    return {
-      ok: r.status >= 200 && r.status < 300,
-      status: r.status,
-      headers: { get: (k) => (String(k).toLowerCase() === 'x-request-id' ? r.requestId : null) },
-      json: async () => JSON.parse(r.text),
-      text: async () => r.text,
-    };
+    const res = await proxy.fetchModel(url, init);
+    sent.push({ status: res.status, registrar: /<transcript>/.test(body) });
+    return res;
   };
   const live = (req) => adapterComplete({ ...req, model: MODEL, fetchImpl });
 

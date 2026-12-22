@@ -13,6 +13,7 @@
 
 import { createEngine } from '../../src/core/engine.js';
 import { parseResponse } from '../../src/core/responseParser.js';
+import { keptAfter } from '../../src/ui/lostTurn.js';
 import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
 
 export const fourTexts = { ...fourPrompts, stages: Object.fromEntries(four.stages.map((st) => [st.key, `[${st.key}]`])) };
@@ -93,6 +94,7 @@ export async function simulate({ pack = four, prompts = fourTexts, complete, per
   let history = [];
   const trace = [];
   let sent = 0;
+  let lostFrom = null;
 
   for (const words of person) {
     if (state.meta.sessionComplete || trace.length >= maxTurns) break;
@@ -113,7 +115,11 @@ export async function simulate({ pack = four, prompts = fourTexts, complete, per
       sent += 1;
     }
     const before = state;
-    const r = await e.runTurn(state, base, text);
+    // As the shell does (App.jsx), by the shell's own rule (lostTurn.js): what a
+    // lost turn returned to compare with goes back to the engine on the turn
+    // after it, and any turn that goes through drops it.
+    const r = await e.runTurn(state, base, text, { baseline: lostFrom });
+    lostFrom = keptAfter(lostFrom, { lost: r.lost, unauthorized: r.unauthorized, since: r.since });
     state = r.nextState;
     const calls = seen.slice(firstCall);
     const turnReq = calls.find((q) => (q.mode ?? 'turn') === 'turn');
@@ -150,6 +156,8 @@ export async function simulate({ pack = four, prompts = fourTexts, complete, per
       log: state.meta.decisionLog ?? [],
       directive: sys.includes('שאלת הרשם'),
       correction: sys.includes('תיקון מסלול'),
+      // Which of the two strategies the interviewer chose (Ran, 22.12.2026).
+      strategy: r.strategy ?? null,
       modelRead: turnReq ? turnReq.messages : null,
       complete: Boolean(state.meta.sessionComplete),
     });
