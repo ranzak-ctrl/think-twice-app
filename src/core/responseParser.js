@@ -57,6 +57,12 @@ export function parseResponse(raw) {
       // the model proposes, the code decides what to do about a question that
       // strayed (Ran, 24.10.2026). Absent or malformed → null, never a guess.
       asks: typeof evaluation.asks === 'string' && evaluation.asks.trim() ? evaluation.asks.trim().slice(0, 40) : null,
+      // Which of the two strategies the interviewer chose for this turn's question
+      // (Ran, 22.12.2026): 'deepen' (מיצוי — more on the context at hand, from what
+      // the last answer added) or 'broaden' (הרחבה — a new topic of the stage). A
+      // closed list; anything else, and a turn whose question was set for it, is
+      // null. For guide mode only: nothing in the Router reads it.
+      strategy: parseStrategy(evaluation.strategy),
       openForks: parseOpenForks(evaluation),
       mapLabels: parseMapLabels(evaluation),
       nodes: parseNodes(evaluation),
@@ -64,6 +70,15 @@ export function parseResponse(raw) {
       groups: parseGroups(evaluation),
     },
   };
+}
+
+// The two strategies of the next question (Ran, 22.12.2026), as the interviewer
+// reports its choice. Closed: a value outside the list is no choice at all.
+export const STRATEGIES = ['deepen', 'broaden'];
+
+function parseStrategy(raw) {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return STRATEGIES.includes(value) ? value : null;
 }
 
 // Parse the model's actor map (מפת שחקנים) — the resolved stage-1 cast. Each entry:
@@ -103,7 +118,9 @@ function parseActorMap(evaluation) {
 // Parse the model's per-slot findings — short textual info items for guide-mode
 // display. Map of slotKey → string[]; non-array values and empty strings dropped.
 // Keys (bare "slot" or cross-stage "stageN.slot") are routed by the session, the
-// same way slots are. Observability only — findings never affect the Router.
+// same way slots are. Findings never score, gate or move a stage; a barred
+// slot's notes are also what a reply and a registrar's question are compared
+// against (state.js, addFindings; handedBack.js).
 function parseSlotFindings(evaluation) {
   const raw = evaluation.slot_findings;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};

@@ -58,6 +58,12 @@ export const GROUP_KINDS = new Set(['community', 'process', 'perspective']);
 // Attribution — the protocol's מבחן הבעלות as a field: `inferred` is what the
 // INTERVIEWER offered, and stays worth less until he adopts it in his own words.
 export const SOURCES = new Set(['stated', 'attributed', 'inferred', 'unknown']);
+// What counts as the person's own: what an actor said, or what the person says of
+// another. An offer of the interviewer's (`inferred`) and a claim nobody owns
+// (`unknown`, which is also what an omitted source reads as) are stored and are
+// not his. One set, so the drawing (eventMap.js) and the interviewer's reading of
+// its own topics (stagePicture.js) cannot disagree on it.
+export const OWNED_SOURCES = new Set(['stated', 'attributed']);
 
 // The two clocks. The axis is STATE vs INCIDENT, never duration — evaluator.md v7
 // was corrected on exactly this.

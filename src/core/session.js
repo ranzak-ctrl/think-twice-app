@@ -39,6 +39,8 @@ import {
 } from './state.js';
 import { preCheck } from '../safety/index.js';
 import { checkContinuation } from './continuation.js';
+import { barredWords, carriesWordsOf } from './handedBack.js';
+import { addressOf } from './intake.js';
 
 const PARSE_FALLBACK = 'שגיאה בעיבוד התשובה. נסה שוב.';
 
@@ -100,8 +102,25 @@ function slotLevel(v) {
 // rather than folded into the input total.
 // `calls` is how many API calls the tally covers — one, except for the registrar,
 // which may have asked twice (registrar.js).
+//
+// `byModel` — the same five numbers per model, for the calls whose usage names
+// the model they were sent to (the browser's adapter does). One interview's calls
+// may go to different models, each at its own price (Ran, 22.12.2026: the
+// interviewer on one, the registrar on another), so a total alone cannot be
+// priced. Display only: guide mode's cost meter reads it, the Router never does.
+// Absent until a usage names a model — a file from an earlier version has none,
+// and is priced as it always was.
 export function addUsage(acc, u, calls = 1) {
   if (!u) return acc;
+  const plus = (to) => ({
+    inputTokens: (to?.inputTokens ?? 0) + (u.input_tokens ?? 0),
+    outputTokens: (to?.outputTokens ?? 0) + (u.output_tokens ?? 0),
+    cacheWriteTokens: (to?.cacheWriteTokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+    cacheReadTokens: (to?.cacheReadTokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+    calls: (to?.calls ?? 0) + Math.max(1, calls),
+  });
+  const model = typeof u.model === 'string' && u.model ? u.model : null;
+  const byModel = model ? { ...(acc.byModel ?? {}), [model]: plus(acc.byModel?.[model]) } : acc.byModel;
   return {
     inputTokens: acc.inputTokens + (u.input_tokens ?? 0),
     outputTokens: acc.outputTokens + (u.output_tokens ?? 0),
@@ -109,6 +128,7 @@ export function addUsage(acc, u, calls = 1) {
       (acc.cacheWriteTokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
     cacheReadTokens: (acc.cacheReadTokens ?? 0) + (u.cache_read_input_tokens ?? 0),
     calls: acc.calls + Math.max(1, calls),
+    ...(byModel ? { byModel } : {}),
   };
 }
 
@@ -286,6 +306,46 @@ export async function runTurn(state, history, userText, deps) {
     ? { ...registrar.state, meta: { ...registrar.state.meta, recordedThroughTurn: recordedNow } }
     : registrar.state;
 
+  // ── What the record gained since the interviewer's last question ──
+  // (stagePicture.js, renderDelta; Ran, 22.12.2026.) The state to compare with,
+  // whether the answer was recorded — a pass that failed is said, not shown as
+  // "nothing new" — and how many earlier answers were recorded with this one.
+  //
+  // The state to compare with is the turn's opening state, except after a lost
+  // turn. There the registrar's pass on the lost turn already wrote what the
+  // answer added, the interviewer never read it, and the opening state of THIS
+  // turn holds it: compared with itself, the same words sent again would show
+  // nothing new, and new words would show their own additions alone. So the
+  // shell keeps what the lost turn returned as its `since` — the state that turn
+  // started from, whether its pass recorded the answer, and how many earlier
+  // answers it recorded with it — and hands it back (`baseline`, engine.js;
+  // src/ui/lostTurn.js, keptAfter). It is used only while a lost turn stands
+  // (meta.lostTurn), so it cannot be applied to a turn it was not kept for.
+  //   · The same words sent again (`held`: the registrar is not asked twice): the
+  //     kept one as it is. What the lost pass knew is what this turn says — that
+  //     the answer was not recorded when its reply was cut, that the list holds
+  //     earlier answers when it was a catch-up (router-guard, 22.12.2026: worked
+  //     out afresh here, the first read "nothing was added" and the second lost
+  //     its line). With nothing kept — a file opened with a lost turn pending —
+  //     there is nothing to compare and no list.
+  //   · A pass that ran now (new words, or the lost turn's pass had failed):
+  //     from the kept state, with this pass's own word on whether it recorded,
+  //     and the earlier answers of both.
+  // A kept state that itself carries a lost turn is not where a turn started (a
+  // shell that kept the state of an opened file): it is not used.
+  // No registrar, no list. Never read by the Router.
+  const kept = state.meta.lostTurn != null && keptSince(deps.baseline) ? deps.baseline : null;
+  const since = !registrarRan
+    ? null
+    : held
+      ? kept
+      : {
+          state: kept?.state ?? state,
+          recorded: !registrar.error,
+          caughtUp:
+            (registrar.error ? 0 : Math.max(0, (reading.runsHanded ?? handed) - 1)) + (kept?.recorded ? (kept.caughtUp ?? 0) : 0),
+        };
+
   // ── The registrar's question for this turn, if it has one (see the header) ──
   // Picked from the state the registrar just wrote, so a hole it found in THIS
   // answer is asked about at once. `meta.registrarAsk` is this turn's instruction
@@ -301,8 +361,27 @@ export async function runTurn(state, history, userText, deps) {
   const maxStreak = Math.max(1, Math.min(REGISTRAR_ASK_MAX_STREAK, guard - 2));
   // The registrar's question is chosen without the check for a continued answer,
   // so the check never moves what the Router reads (router-guard, 16.12.2026).
+  // Nor is the wound ever asked about this way — until 22.12.2026 a rule of the
+  // registrar's text alone, and on a live run of a fictional interview a registrar
+  // on a smaller model handed the interviewer a question that carried the
+  // person's sentence word for word, which the interviewer then asked, two stages
+  // on. A question that carries a run of the words recorded under a slot barred
+  // from display (handedBack.js) is passed over, in every stage: it is never
+  // this turn's question. Whether a question is ASKED is all this decides; whose
+  // turn it is follows from `wanted` as before.
+  const hidden = barredWords(probeState, pack);
+  // Read at its widest — "את" as the person, whoever is being addressed. Whether
+  // a registrar's question is asked moves whose turn it is, and through it the
+  // saturation count; an answer of the intake may not reach that (the Router
+  // reads nothing of the intake — router-guard, 22.12.2026). The price is the
+  // one a registrar's question always paid: for a man, a question with
+  // "את ה<noun>" is passed over when the held sentence is "אני ה<noun>".
   const wanted = registrarRan && registrarMayAsk(pack, stage) && streak < maxStreak
-    ? nextClarification(probeState, { stage, maxPerKind: REGISTRAR_ASKS_PER_KIND })
+    ? nextClarification(probeState, {
+        stage,
+        maxPerKind: REGISTRAR_ASKS_PER_KIND,
+        except: hidden.length ? (c) => carriesWordsOf(c.question, hidden, { she: true }) : null,
+      })
     : null;
   // A message that continues the previous answer sends the interviewer back to its
   // own question (continuation.js), so the registrar's waits for a later turn — not
@@ -390,6 +469,10 @@ export async function runTurn(state, history, userText, deps) {
       // Not beside a registrar's question: that one is the turn's question then.
       // The question returned to rides with the note (renderContinuation).
       continuation: returnTo || false,
+      // What the record gained since the interviewer's last question
+      // (stagePicture.js; Ran, 22.12.2026) — `since`, worked out above. The
+      // interviewer's reading only; the Router never sees it.
+      since,
     }),
     messages,
     // Every turn ends in one question (turn-lint), and the adapter sends a reply
@@ -409,6 +492,10 @@ export async function runTurn(state, history, userText, deps) {
     // The person asked something: the reply answers it before its own question,
     // and the adapter sends a bare one back once (Ran, 16.12.2026).
     ...(asksBack(userText) ? { answerFirst: true } : {}),
+    // What the person said under a slot barred from display is not quoted back to
+    // them outside that slot's own stage (Ran's third limit, 22.12.2026;
+    // handedBack.js): the adapter sends a reply that carries it back once.
+    ...notHandedBack(probeState, pack, stage, currentHistory),
   });
   usage = addUsage(usage, result.usage);
   for (const r of result.rawReplies ?? []) failedReplies.push({ mode: 'turn', stage, turn, ...r });
@@ -482,6 +569,7 @@ export async function runTurn(state, history, userText, deps) {
       continuationFailure: continuation.failure ?? null,
       failedReplies,
       model: result.model ?? null,
+      since,
     };
   }
 
@@ -567,7 +655,9 @@ export async function runTurn(state, history, userText, deps) {
 
   // Per-slot findings (guide-mode display): fold the model's textual findings into
   // state, parallel to slots. Bare names → current stage; "stageN.slot" → that stage.
-  // Guarded to known slots. Observability only — findings never affect the Router.
+  // Guarded to known slots. The Router never reads them; besides the guide panel,
+  // the notes of a barred slot are read by the guard on words that are not handed
+  // back (handedBack.js).
   if (ev.slotFindings && Object.keys(ev.slotFindings).length) {
     for (const [rawKey, items] of Object.entries(ev.slotFindings)) {
       const ref = parseSlotRef(pack, rawKey);
@@ -745,8 +835,17 @@ export async function runTurn(state, history, userText, deps) {
   }
 
   // The collector (Think Twice: stage 6): accumulate generated alternatives into
-  // the basket (deduped).
-  if (ev.alternatives?.length) {
+  // the basket (deduped). Only from the stage that gathers options, and from the
+  // stage that decides — where an option the person adds facing the goal or the
+  // board, and a real merge, are said (the merge then re-opens the collector).
+  // An option reported from any other stage is not on the table yet: it is the
+  // anchor of the collector's question, and enters the board when it is said
+  // there (CLAUDE.md, "מה המראיין יודע בתחילת כל תור"; questions-for-natali §28,
+  // question 3 — Natali's and Ran's to change). Until 22.12.2026 this was a rule
+  // of the texts alone, and a report from an earlier stage would also have
+  // opened the basket gate (router.js) before the options stage began.
+  const optionsAreGatheredHere = hasComponent(stageAt(pack, stage), 'collector') || hasComponent(stageAt(pack, stage), 'decision');
+  if (optionsAreGatheredHere && ev.alternatives?.length) {
     const current = nextState.basket ?? [];
     const seen = new Set(current.map((b) => b.text));
     const added = ev.alternatives
@@ -817,6 +916,13 @@ export async function runTurn(state, history, userText, deps) {
       // is a recap, not a continuation of the dialogue (the dissonance Ran hit).
       messages: buildSummaryMessages(messages, result.message, prompts),
       mode: 'summary',
+      // A summary says back what was said in ITS OWN stage, so the words of a
+      // barred slot of the stage it closes are its own to carry (Think Twice:
+      // stage 2's summary — Natali's and Ran's, questions-for-natali §28). The
+      // words of any other stage's barred slot are not: the summary of stage 3
+      // reads the same conversation the stage-3 opener quoted from (router-guard,
+      // 22.12.2026).
+      ...notHandedBack(nextState, pack, nextState.meta.currentStage, currentHistory),
     });
     if (summaryResult.aborted) return calledOff(state);
     usage = addUsage(usage, summaryResult.usage);
@@ -863,12 +969,57 @@ export async function runTurn(state, history, userText, deps) {
       mode: 'board',
     });
     if (boardResult.aborted) return calledOff(state);
+    // The board is presented, and the decision starts here: whatever was scored
+    // for the choice and for the package test BEFORE the board is cleared, so the
+    // Router closes only on a choice made facing it (router.js; Transition
+    // Protocol §7ג: the deciding question comes after the board). Without this a
+    // score given while the goal was being worded stayed at 2 — a reported 0
+    // never lowers a touched slot — and the turn after the board ended the
+    // interview whatever the person answered (router-guard, 22.12.2026). Only
+    // the two scores: the goal stands, and so does what the record holds.
+    //
+    // And with them everything else a choice made before the board had written:
+    // its sharpness (a `vague` reported then would hold the stage against a
+    // sharp choice made facing the board, which reports no type of its own), the
+    // change measure, and the chosen option with its gain and cost — a second
+    // choice would otherwise carry the first one's package (router-guard,
+    // 22.12.2026).
+    //
+    // The rows are the model's when it sent any. When it sent none — the call
+    // failed, or came back as words alone — and options WERE gathered, the code
+    // lays them out itself, one row an option, in the person's words as they
+    // were reported: the table is the code's to show (DecisionBoard.jsx), and
+    // "the board was presented" must not be true of an empty one. The failure
+    // goes on record like a summary's. With nothing gathered there is nothing to
+    // lay out (the options stage ended on its load guard): the board is empty,
+    // as it always was there, and the stage is not held for it.
+    const sent = boardRows(boardResult.evaluation?.board);
+    const gathered = (nextState.basket ?? []).map((o) => o?.text).filter((t) => typeof t === 'string' && t.trim());
+    const rows = sent.length ? sent : gathered.map((option) => ({ option: option.trim(), pro: '', con: '' }));
+    if (!sent.length && gathered.length) {
+      transitionFailure = boardResult.failure ?? {
+        kind: 'board_no_rows',
+        status: null,
+        requestId: null,
+        stage: decisionStage,
+        mode: 'board',
+        attempt: 1,
+        detail: 'the board came back with no rows; the code laid out the gathered options',
+      };
+    } else {
+      transitionFailure = boardResult.failure ?? null;
+    }
     nextState = {
       ...nextState,
-      board: boardResult.evaluation?.board ?? [],
+      board: rows,
+      decision: {},
       coverage: {
         ...nextState.coverage,
-        [decisionKey]: { ...nextState.coverage[decisionKey], board_presented: 2 },
+        [decisionKey]: { ...nextState.coverage[decisionKey], board_presented: 2, sharp_decision: 0, package_test: 0 },
+      },
+      meta: {
+        ...nextState.meta,
+        kpi: { ...nextState.meta.kpi, decisionType: null, differsFromAutomatic: null },
       },
     };
     usage = addUsage(usage, boardResult.usage);
@@ -902,6 +1053,10 @@ export async function runTurn(state, history, userText, deps) {
     if (opener.aborted) return calledOff(state);
     usage = addUsage(usage, opener.usage);
     reply = opener.message;
+    // Like the opener of a forward move: one that failed, or was withheld for
+    // the words it carried, leaves the static opener on screen — and says so in
+    // the failure report (router-guard, 22.12.2026: this path reported nothing).
+    transitionFailure = opener.failure ?? transitionFailure;
   }
 
   if (decision.decision === Decision.SESSION_COMPLETE) {
@@ -971,6 +1126,18 @@ export async function runTurn(state, history, userText, deps) {
     failedReplies,
     // The model id the API says answered this turn's question; null on the mock.
     model: result.model ?? null,
+    // What "what the last answer added" was taken against this turn, for guide
+    // mode to show the same list the interviewer read. In memory only.
+    since,
+    // Which of the two strategies the interviewer chose for the question the
+    // person saw (Ran, 22.12.2026: every turn it chooses between מיצוי, more on
+    // the context at hand, and הרחבה, a new topic of the stage). Null when the
+    // question was set for it — the registrar's, or a return to the question
+    // before a continued answer — when something else took the reply's place (a
+    // transition, the board, a re-open, a failed call), and when the model named
+    // none. For guide mode, in memory only: no rule of the Router reads it, and
+    // it is not written to the state.
+    strategy: !commanded && !returnTo && result.ok && reply === result.message ? (ev.strategy ?? null) : null,
   };
 }
 
@@ -998,6 +1165,10 @@ async function completeStageOpener(state, history, opts = {}, deps) {
     // the user's confirmation only when the history ends on an assistant turn.
     messages: buildOpenerMessages(formatHistory(history)),
     mode: 'opener',
+    // The opener reads the conversation, where the person's own sentence stands
+    // two answers up: one that anchors its question in it is sent back once, and
+    // one that still does is not shown — the static opener below takes its place.
+    ...notHandedBack(state, pack, stage, history),
   });
   const message = result.ok && result.message ? result.message : signpostForStage(stage, pack);
   // A failed opener falls back to the static signpost, which looks like a normal
@@ -1033,6 +1204,62 @@ export async function generateStageOpener(state, history, opts = {}, deps) {
     message,
     failure: failure ?? null,
   };
+}
+
+// Is "את" in a reply the person? For someone the intake addresses in the feminine,
+// yes; for anyone else it is the word before an object. An interview that asks
+// for no form of address cannot say which it is (the parents' interviewer turns
+// to "את" once the parent's own words show a mother), so there it is read as the
+// person always: the wide reading costs a wrong catch, the narrow one lets a
+// quotation through (router-guard, 22.12.2026). It is used for replies only: no
+// score, gate or counter is computed from it, and which question of the registrar
+// is asked does not read it. A reply caught by it whose repair call fails ends the
+// way any failed call does — a lost turn, or a summary that waits one turn.
+function addressedAsShe(state, pack) {
+  const asksForAddress = Boolean(pack?.intake?.questions?.some((q) => q?.address));
+  return asksForAddress ? addressOf(state, pack) === 'female' : true;
+}
+
+// The words a turn or an opener of `stage` does not say back to the person: what
+// they said themselves under a slot the pack bars from display, when that slot
+// belongs to another stage. In the slot's own stage what is done with it is that
+// stage's instructions; and what the interviewer itself offered there is not the
+// person's sentence (handedBack.js). The interviewer's own notes of a barred slot
+// count too, when they repeat what the person said in the conversation — so the
+// guard still has the sentence when the registrar filed it somewhere else; each
+// sentence of a note is the person's or not on its own, and counts only when it
+// comes back as a whole sentence, never by a run of its words (handedBack.js,
+// barredWords). A field
+// of the request only when there is something to guard, so an interview that bars
+// nothing sends what it always did.
+function notHandedBack(state, pack, stage, history) {
+  const said = (Array.isArray(history) ? history : []).filter((m) => m?.role === 'user' && typeof m.content === 'string').map((m) => m.content);
+  const she = addressedAsShe(state, pack);
+  const words = barredWords(state, pack, { exceptStage: stage, ownedOnly: true, said, she });
+  return words.length ? { neverQuote: words, ...(she ? { neverQuoteShe: true } : {}) } : {};
+}
+
+// What a shell may hand back as `baseline`: the `since` a lost turn returned.
+// Anything else — nothing, a bare state from a shell written before 22.12.2026, a
+// state that is itself mid-way through a lost turn — is not used.
+function keptSince(v) {
+  return Boolean(
+    v &&
+      typeof v === 'object' &&
+      v.state &&
+      typeof v.state === 'object' &&
+      v.state.meta &&
+      v.state.meta.lostTurn == null &&
+      typeof v.recorded === 'boolean'
+  );
+}
+
+// The rows of a reported board that can be drawn: an object with an option in
+// words. Anything else a model put in the array is dropped rather than drawn as
+// an empty line of the table.
+function boardRows(reported) {
+  if (!Array.isArray(reported)) return [];
+  return reported.filter((row) => row && typeof row === 'object' && typeof row.option === 'string' && row.option.trim());
 }
 
 // Frame a Re-open so the opener explains why we returned to an earlier stage and

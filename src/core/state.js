@@ -51,9 +51,11 @@ export function createState(pack = DEFAULT_PACK) {
 
     // Per-slot findings (guide-mode display) — short textual info items the model
     // extracts per slot, accumulated parallel to coverage and keyed stageN.slot.
-    // Sparse: a slot appears only once it has findings. Observability ONLY — the
-    // model proposes content; the Router still decides transitions from coverage
-    // scores, never from findings. See addFindings below.
+    // Sparse: a slot appears only once it has findings. The model proposes
+    // content; the Router still decides transitions from coverage scores, never
+    // from findings. Read by the guide panel, and — a barred slot's notes only —
+    // by the guard on words that are not handed back, a registrar's question
+    // among them. See addFindings below.
     findings: {},
 
     // Actor map (מפת שחקנים) — the resolved cast, keyed by id. Each entry:
@@ -237,9 +239,15 @@ export function reopenSlot(state, stageKey, slotKey) {
 
 // ── Per-slot findings (guide-mode display) ──
 // The model reports short textual findings per slot; the CODE accumulates them
-// parallel to coverage. Append + dedupe, capped and length-limited. Findings are
-// observability only — they NEVER drive the Router (transitions read coverage
-// scores). Keep the most recent when the cap is reached.
+// parallel to coverage. Append + dedupe, capped and length-limited. Findings
+// NEVER drive the Router (transitions read coverage scores). Keep the most recent
+// when the cap is reached.
+// One reader besides the guide panel, since 22.12.2026: the notes of a slot the
+// pack bars from display are a second trace of the words that are not handed
+// back to the person (handedBack.js) — what the guard compares a reply against,
+// and a registrar's question: one that carries them is not asked (session.js),
+// and through that, whether the turn is the registrar's — so whether it counts
+// toward saturation. No score and no gate reads them.
 export const FINDINGS_PER_SLOT_MAX = 12;
 const FINDING_MAX_LEN = 140;
 
@@ -779,13 +787,19 @@ export function mergeClarifications(state, reported) {
 // `stage` and `maxPerKind` bound how many of one kind are asked in one stage
 // (16.12.2026): past the bound, a hole of that kind waits, open, where guide mode
 // and the readable export show it. Without `stage` nothing is bounded.
-export function nextClarification(state, { stage = null, maxPerKind = Infinity } = {}) {
+//
+// `except` — a test a question must NOT meet to be asked (session.js: a question
+// that carries the words of a slot barred from display, handedBack.js). One it
+// meets is passed over and the next in line is taken; it stays open, where guide
+// mode shows it, and the registrar may still close it.
+export function nextClarification(state, { stage = null, maxPerKind = Infinity, except = null } = {}) {
   const all = Object.values(state?.clarifications ?? {}).filter(Boolean);
   const askedHere = (about) =>
     stage == null ? 0 : all.filter((c) => c.askedStage === stage && c.askedTurn != null && c.about === about).length;
   return (
     all
       .filter((c) => !c.settled && c.askedTurn == null && c.question && askedHere(c.about) < maxPerKind)
+      .filter((c) => !(typeof except === 'function' && except(c)))
       .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0] ?? null
   );
 }

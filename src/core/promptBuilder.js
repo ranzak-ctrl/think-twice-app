@@ -1,4 +1,5 @@
 import { renderEvent } from './eventView.js';
+import { renderStagePicture, renderDelta, recordedUnscored, RECORDED_UNSCORED_TURNS } from './stagePicture.js';
 import { DEFAULT_PACK, stageKey, barredSlots, mapSource, stageAt, slotIds, hasComponent } from './pack.js';
 import { composeGuidelines, composeGuidelinesTail } from './guidelines.js';
 import { renderIntake } from './intake.js';
@@ -98,7 +99,7 @@ const SEP = '\n\n---\n\n';
 // The split is described in plain data — `stable` and `volatile` — and NOT in the
 // API's cache_control vocabulary. Which of the two is cacheable is a fact about the
 // content; how a provider expresses caching belongs to the adapter (principle 4).
-export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK, history = null, continuation = false }) {
+export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_PACK, history = null, continuation = false, since = null }) {
   const stagePrompt = stagePromptFor(prompts, stage);
   // The ONLY caller that gets the unredacted account — its output is a question
   // to the person, never a text spoken verbatim, and stage 2 must see the מוגלה to
@@ -108,6 +109,11 @@ export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_P
   // and the questions it asked before what it can see (`earlier`, below).
   // On a message that continues the answer before the last question
   // (continuation.js), the instruction to take it in and return to that question.
+  // And the two things Ran asked for on 22.12.2026 beside the whole story
+  // (stagePicture.js): what the record already holds under this stage's own
+  // topics (`known`), and what the last answer added to the record (`since`: the
+  // state the turn opened with, and whether the registrar's pass on the answer
+  // was recorded — session.js passes it; a caller that does not gets no block).
   const stateSummary = summarizeState(state, {
     full: true,
     correction: true,
@@ -115,6 +121,8 @@ export function buildSystemPromptParts({ stage, state, prompts, pack = DEFAULT_P
     prompts,
     earlier: earlierQuestions(history),
     continuation,
+    known: state?.meta?.currentStage,
+    since,
   });
 
   return {
@@ -243,7 +251,11 @@ export function buildOpenerPrompt({ stage, state, situation, after, prompts, pac
     situationBlock,
     afterBlock,
     forbiddenBlock(prompts),
-    summarizeState(state, { pack, prompts }),
+    // With what the record already holds under the topics of the stage being
+    // opened (stagePicture.js; Ran, 22.12.2026), so the first question of a stage
+    // goes to what is missing and rests on what is known. Redacted like the
+    // account: nothing of a barred slot, not even that something was said.
+    summarizeState(state, { pack, prompts, known: stage }),
   ]
     .filter(Boolean)
     .join('\n\n---\n\n');
@@ -390,8 +402,9 @@ export function interviewPath(pack, current) {
 // interviewer never asked it, and the Router, rightly, does not close a stage on a
 // slot nobody touched. The coverage was in the summary all along, as one JSON line
 // among many. So the slots still at 0 are named on a line of their own, once the
-// stage is under way (some slot touched — at its start every slot is untouched and
-// saying so is noise). Not the barred slots: what is not to be pressed for
+// stage is under way (some slot touched, or its first two questions asked — at its
+// start every slot is untouched and saying so is noise). Not the barred slots:
+// what is not to be pressed for
 // (gap-management, the wound) is not put to the model as a gap to close; and not
 // in the stage that decides, whose slots the code owns. Read-only: the Router
 // computes its own and never reads this. What the interviewer does with the line
@@ -403,7 +416,14 @@ function untouchedSlots(state, pack) {
   const cov = state.coverage?.[stageKey(n)] ?? {};
   const cores = slotIds(def);
   const missing = cores.filter((k) => (cov[k] ?? 0) === 0);
-  if (!missing.length || missing.length === cores.length) return [];
+  if (!missing.length) return [];
+  // "At its start" is the stage's first questions, not "until some slot is
+  // touched" (router-guard, 22.12.2026): a stage in which nothing was scored
+  // after two questions printed no line at all, so a slot the record already held
+  // something under — off the line that says "score it from the record" after
+  // those same two questions (stagePicture.js, RECORDED_UNSCORED_TURNS) — was on
+  // neither, and nothing told the interviewer to ask about it.
+  if (missing.length === cores.length && (state?.meta?.questionCount ?? 0) < RECORDED_UNSCORED_TURNS) return [];
   const barred = barredSlots(pack);
   return missing.filter((k) => !barred.has(k));
 }
@@ -617,7 +637,7 @@ function renderOpenClarifications(state) {
   return `${open.length ? `\nclarifications: ${JSON.stringify(open)}` : ''}${settled.length ? `\nsettled_clarifications: ${JSON.stringify(settled)}` : ''}`;
 }
 
-function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts, earlier = null, continuation = false } = {}) {
+function summarizeState(state, { full = false, correction = false, registrar = false, pack, prompts, earlier = null, continuation = false, known = null, since = null } = {}) {
   const { coverage, meta } = state;
   const threads = (meta.savedThreads ?? []).length
     ? `\nsaved_threads: ${JSON.stringify(meta.savedThreads)}`
@@ -689,8 +709,23 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   const clarifications = registrar ? renderOpenClarifications(state) : '';
   // The interviewer's own: its earlier questions, and the slots still untouched.
   const asked = correction ? renderEarlierQuestions(earlier) : '';
-  const untouched = correction ? untouchedSlots(state, pack) : [];
+  // Of the slots still at 0, the ones the record already holds something under
+  // are named apart (stagePicture.js, recordedUnscored): those the interviewer
+  // scores from the record, the rest it still has to ask. One slot is never on
+  // both lines.
+  const unscored = correction ? recordedUnscored(state, pack) : [];
+  const untouched = correction ? untouchedSlots(state, pack).filter((k) => !unscored.includes(k)) : [];
   const untouchedLine = untouched.length ? `\nuntouched_this_stage: ${untouched.join(' · ')}` : '';
+  const unscoredLine = unscored.length ? `\nrecorded_not_scored_this_stage: ${unscored.join(' · ')}` : '';
+  // What the record holds under the topics of one stage — the interviewer's own
+  // turn, unredacted but for the barred slots' text, and the opener of the stage
+  // being opened, redacted (`full`). And what the last answer added, for the
+  // interviewer's turn alone.
+  const picture = known != null ? renderStagePicture(state, { stage: known, pack, full }) : '';
+  const fresh =
+    correction && since
+      ? renderDelta(since.state, state, { pack, recorded: since.recorded !== false, caughtUp: since.caughtUp ?? 0 })
+      : '';
 
   // The intake's background (intake.js; Ran, 16.12.2026), first: who the person
   // is to the conversation — the form of address every reply to them takes — and
@@ -705,11 +740,11 @@ function summarizeState(state, { full = false, correction = false, registrar = f
   // run. The Router never reads it.
   const pathLine = correction ? `\ninterview_path: ${interviewPath(pack, meta.currentStage)}` : '';
 
-  return `${background ? `${background}\n\n` : ''}${event ? `${event}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
+  return `${background ? `${background}\n\n` : ''}${event ? `${event}\n\n` : ''}${fresh ? `${fresh}\n\n` : ''}${picture ? `${picture}\n\n` : ''}${remembered ? `${remembered}\n\n` : ''}${asked ? `${asked}\n\n` : ''}${offStage ? `${offStage}\n\n` : ''}## STATE SUMMARY (hidden from user)
 stage: ${meta.currentStage}${pathLine}
 questions_this_stage: ${meta.questionCount}
 saturation: ${meta.saturationCount}
 question_aperture: ${meta.questionAperture}
 resistance: ${meta.resistanceFlag || 'none'}${threads}${actorMap}${openForks}${nodes}${edges}${groups}${clarifications}
-coverage: ${JSON.stringify(coverage)}${untouchedLine}${registrarAsk ? `\n\n${registrarAsk}` : ''}${continued ? `\n\n${continued}` : ''}`;
+coverage: ${JSON.stringify(coverage)}${untouchedLine}${unscoredLine}${registrarAsk ? `\n\n${registrarAsk}` : ''}${continued ? `\n\n${continued}` : ''}`;
 }

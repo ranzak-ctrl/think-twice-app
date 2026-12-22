@@ -111,6 +111,17 @@ describe('the Router: a decision that hands over, and a stage that closes', () =
     expect(route(s, after).decision).toBe(Decision.STAY);
   });
 
+  // Transition Protocol §7 (router-guard, 22.12.2026): the hand-over, like the
+  // close, waits for the board. A choice scored before any board was shown is
+  // shown the board — or, with no goal yet, asked for the goal.
+  it('a decision scored before the board does not hand over to the stage after it', () => {
+    const basket = [{ text: 'לשבת לידו' }];
+    const early = { ...at(after, 3, { goal: 2, sharp_decision: 2, package_test: 2 }), basket };
+    expect(route(early, after)).toEqual({ decision: Decision.SHOW_BOARD });
+    const noGoal = { ...at(after, 3, { sharp_decision: 2, package_test: 2 }), basket };
+    expect(route(noGoal, after)).toEqual({ decision: Decision.STAY });
+  });
+
   it('the closing stage, covered, decides its summary — and does not close by itself', () => {
     const r = route(at(after, 4, { step: 2, when: 2 }), after);
     expect(r).toMatchObject({ decision: Decision.REQUEST_CONFIRMATION, nextStage: null, closes: true });
@@ -248,5 +259,231 @@ describe('the decision never shows an empty board where the options were not req
     );
     // Where the decision does require it, the board shows as it always did.
     expect(route(at(after, 3, { goal: 2 }), after).decision).toBe(Decision.SHOW_BOARD);
+  });
+});
+
+// 22.12.2026. A whole live interview reached its decision with nothing in the
+// basket and a board with no rows: "the board was presented" was true of an
+// empty table, and the person was asked to choose among nothing. Three things
+// were wrong together — the options stage could be left with nothing gathered
+// (router.js, the basket gate), the board's rows were only ever the model's, and
+// what a choice made BEFORE the board had written stayed on the state.
+describe('the board the person is shown', () => {
+  const texts = { ...fourPrompts, registrar: null, stages: { stage1: '[s1]', stage2: '[s2]', stage3: '[s3]', stage4: '[s4]' } };
+
+  // One interview up to the board, with the board reply the test chooses.
+  async function toBoard(board, { beforeBoard = {} } = {}) {
+    let probe = {};
+    const complete = async (req) => {
+      switch (req.mode) {
+        case 'summary':
+          return { ok: true, message: 'אז הבנתי ש…' };
+        case 'opener':
+          return { ok: true, message: 'נמשיך. מה עוד?' };
+        case 'board':
+          return typeof board === 'function' ? board() : board;
+        default:
+          return { ok: true, message: 'ומה אז?', evaluation: { slots: {}, ...probe } };
+      }
+    };
+    const interview = createEngine({ pack: after, prompts: texts, complete });
+    let state = interview.createState();
+    let history = [];
+    const turn = async (text, report) => {
+      probe = report;
+      const r = await interview.runTurn(state, history, text);
+      state = r.nextState;
+      history = [...history, { role: 'user', content: text }, { role: 'assistant', content: r.reply }];
+      return r;
+    };
+    await turn('הוא נתן פליק לאח', { slots: { what: 2 } });
+    await turn('אפשר לשבת לידו, ואפשר לתת לו לסיים לבד', {
+      slots: { alternatives: 2 },
+      alternatives: ['לשבת לידו', 'לתת לו לסיים לבד'],
+    });
+    const shown = await turn('שיעשה שיעורים בשקט', { slots: { goal: 2 }, ...beforeBoard });
+    return { shown, state: () => state, turn };
+  }
+
+  it('the model’s rows are the board when it sent any', async () => {
+    const { shown, state } = await toBoard({
+      ok: true,
+      message: 'הנה מה שאספנו. במה את בוחרת?',
+      evaluation: { board: [{ option: 'לשבת לידו', pro: 'שקט', con: 'זמן' }, { option: '' }, null, 'לא שורה'] },
+    });
+    expect(shown.decision).toBe(Decision.SHOW_BOARD);
+    // only what can be drawn: an object with an option in words
+    expect(state().board).toEqual([{ option: 'לשבת לידו', pro: 'שקט', con: 'זמן' }]);
+    expect(shown.failure ?? null).toBeNull();
+    expect(state().coverage.stage3.board_presented).toBe(2);
+  });
+
+  it('a board that came back as words alone is laid out by the code from what was gathered', async () => {
+    const { shown, state } = await toBoard({ ok: true, message: 'הנה מה שאספנו. במה את בוחרת?', evaluation: null });
+    expect(state().board).toEqual([
+      { option: 'לשבת לידו', pro: '', con: '' },
+      { option: 'לתת לו לסיים לבד', pro: '', con: '' },
+    ]);
+    expect(shown.reply).toBe('הנה מה שאספנו. במה את בוחרת?');
+    // …and the fact is on record, with no content in it
+    expect(shown.failure).toMatchObject({ kind: 'board_no_rows', mode: 'board', stage: 3 });
+    expect(JSON.stringify(shown.failure)).not.toContain('לשבת');
+    expect(state().coverage.stage3.board_presented).toBe(2);
+  });
+
+  it('so is an empty list, and a list with nothing that can be drawn', async () => {
+    for (const board of [[], [{ pro: 'שקט' }, { option: '   ' }]]) {
+      const { state } = await toBoard({ ok: true, message: 'במה את בוחרת?', evaluation: { board } });
+      expect(state().board.map((r) => r.option)).toEqual(['לשבת לידו', 'לתת לו לסיים לבד']);
+    }
+  });
+
+  it('when the board call failed the options are still on the table, the static question asks, and the call’s own failure is the one on record', async () => {
+    const failure = { kind: 'http', status: 529, requestId: 'req_x', stage: 3, mode: 'board', attempt: 3 };
+    const { shown, state } = await toBoard({ ok: false, message: 'שגיאה', evaluation: null, failure });
+    expect(state().board.map((r) => r.option)).toEqual(['לשבת לידו', 'לתת לו לסיים לבד']);
+    expect(shown.reply).toBe('הנה האפשרויות שאספנו. במה אתה בוחר?');
+    expect(shown.failure).toEqual(failure);
+  });
+
+  it('a choice made before the board is cleared whole: the scores, the sharpness, the change measure and the chosen option', async () => {
+    const { state, turn } = await toBoard(
+      { ok: true, message: 'במה את בוחרת?', evaluation: { board: [{ option: 'לשבת לידו' }] } },
+      {
+        beforeBoard: {
+          slots: { goal: 2, sharp_decision: 2, package_test: 2 },
+          // The keys the loop reads off a parsed report (responseParser.js): with
+          // the report's own snake_case names nothing was written, and the two
+          // resets below held vacuously (router-guard, 22.12.2026).
+          decisionType: 'vague',
+          differsFromAutomatic: true,
+          decision: { chosen: 'לשבת לידו', gain: 'שקט', cost: 'זמן' },
+        },
+      }
+    );
+    const s = state();
+    expect(s.coverage.stage3).toMatchObject({ goal: 2, board_presented: 2, sharp_decision: 0, package_test: 0 });
+    expect(s.decision).toEqual({});
+    expect(s.meta.kpi.decisionType).toBeNull();
+    expect(s.meta.kpi.differsFromAutomatic).toBeNull();
+    expect(s.meta.sessionComplete).toBe(false);
+    // A sharp choice made facing the board is not held by the earlier `vague`.
+    const r = await turn('אשב לידו. אני מרוויחה שקט ומשלמת בזמן', {
+      slots: { sharp_decision: 2, package_test: 2 },
+      decisionType: 'sharp',
+    });
+    expect(r.decision).toBe(Decision.REQUEST_CONFIRMATION);
+    expect(state().meta.currentStage).toBe(4);
+    expect(state().meta.kpi.decisionType).toBe('sharp');
+  });
+
+  it('a goal the person cannot word is asked once, and the board is shown all the same', async () => {
+    let probe = {};
+    const complete = async (req) => {
+      if (req.mode === 'summary') return { ok: true, message: 'אז הבנתי ש…' };
+      if (req.mode === 'opener') return { ok: true, message: 'נמשיך. מה עוד?' };
+      if (req.mode === 'board') return { ok: true, message: 'במה את בוחרת?', evaluation: { board: [{ option: 'לשבת לידו' }] } };
+      return { ok: true, message: 'ומה אז?', evaluation: { slots: {}, ...probe } };
+    };
+    const interview = createEngine({ pack: after, prompts: texts, complete });
+    let state = interview.createState();
+    let history = [];
+    const turn = async (text, report) => {
+      probe = report;
+      const r = await interview.runTurn(state, history, text);
+      state = r.nextState;
+      history = [...history, { role: 'user', content: text }, { role: 'assistant', content: r.reply }];
+      return r;
+    };
+    await turn('הוא נתן פליק לאח', { slots: { what: 2 } });
+    await turn('אפשר לשבת לידו', { slots: { alternatives: 2 }, alternatives: ['לשבת לידו'] });
+    expect(state.meta.currentStage).toBe(3);
+    // nothing scored yet: the stage asks for the goal
+    expect((await turn('לא יודעת', { slots: {} })).decision).toBe(Decision.STAY);
+    // the interviewer reports that it cannot be known: U is a final value
+    expect((await turn('באמת שאין לי מושג מה אני רוצה', { slots: { goal: 'U' } })).decision).toBe(Decision.SHOW_BOARD);
+    expect(state.board).toEqual([{ option: 'לשבת לידו' }]);
+  });
+});
+
+describe('the options stage is not left with nothing gathered', () => {
+  const texts = { ...fourPrompts, registrar: null, stages: { stage1: '[s1]', stage2: '[s2]', stage3: '[s3]', stage4: '[s4]' } };
+
+  it('scores that say "covered" with an empty basket keep the stage; an option reported later moves it', async () => {
+    let probe = {};
+    const complete = async (req) => {
+      if (req.mode === 'summary') return { ok: true, message: 'אז הבנתי ש…' };
+      if (req.mode === 'opener') return { ok: true, message: 'נמשיך. מה עוד?' };
+      return { ok: true, message: 'ומה אז?', evaluation: { slots: {}, ...probe } };
+    };
+    const interview = createEngine({ pack: after, prompts: texts, complete });
+    let state = interview.createState();
+    let history = [];
+    const turn = async (text, report) => {
+      probe = report;
+      const r = await interview.runTurn(state, history, text);
+      state = r.nextState;
+      history = [...history, { role: 'user', content: text }, { role: 'assistant', content: r.reply }];
+      return r;
+    };
+    await turn('הוא נתן פליק לאח', { slots: { what: 2 } });
+    expect(state.meta.currentStage).toBe(2);
+    // The model scored the options slot full and reported no option.
+    const held = await turn('אפשר לשבת לידו', { slots: { alternatives: 2 } });
+    expect(held.decision).toBe(Decision.STAY);
+    expect(state.meta.currentStage).toBe(2);
+    expect(state.basket).toEqual([]);
+    // The next turn reports it: the stage moves, and the board has it.
+    const moved = await turn('כמו שאמרתי, לשבת לידו', { slots: { alternatives: 2 }, alternatives: ['לשבת לידו'] });
+    expect(moved.decision).toBe(Decision.REQUEST_CONFIRMATION);
+    expect(state.meta.currentStage).toBe(3);
+    expect(state.basket.map((o) => o.text)).toEqual(['לשבת לידו']);
+  });
+
+  it('an option reported before the options stage is not on the table yet: the basket fills where options are gathered, and where the choice is made', async () => {
+    // Until 22.12.2026 this was a rule of the texts alone ("מאגר החלופות מתמלא רק
+    // ממה שנאמר בשלב 6"); the loop took `alternatives` from any stage's report,
+    // and since the basket gate that would also have let the options stage close
+    // with nothing gathered in it (router-guard, 22.12.2026).
+    let probe = {};
+    const complete = async (req) => {
+      if (req.mode === 'summary') return { ok: true, message: 'אז הבנתי ש…' };
+      if (req.mode === 'opener') return { ok: true, message: 'נמשיך. מה עוד?' };
+      if (req.mode === 'board') return { ok: true, message: 'במה את בוחרת?', evaluation: { board: [] } };
+      return { ok: true, message: 'ומה אז?', evaluation: { slots: {}, ...probe } };
+    };
+    const interview = createEngine({ pack: after, prompts: texts, complete });
+    let state = interview.createState();
+    let history = [];
+    const turn = async (text, report) => {
+      probe = report;
+      const r = await interview.runTurn(state, history, text);
+      state = r.nextState;
+      history = [...history, { role: 'user', content: text }, { role: 'assistant', content: r.reply }];
+      return r;
+    };
+    // Stage 1: while telling what happened, the person says what they think of
+    // doing, and the model reports it as an option.
+    await turn('הוא נתן פליק לאח, ואני חושבת פשוט לשבת לידו', { slots: { what: 1 }, alternatives: ['לשבת לידו'] });
+    expect(state.meta.currentStage).toBe(1);
+    expect(state.basket).toEqual([]);
+    await turn('זה היה אתמול בערב', { slots: { what: 2 } });
+    expect(state.meta.currentStage).toBe(2);
+    // So the options stage does not close on its score: nothing was gathered in it.
+    const held = await turn('כבר אמרתי מה אני חושבת לעשות', { slots: { alternatives: 2 } });
+    expect(held.decision).toBe(Decision.STAY);
+    expect(state.basket).toEqual([]);
+    // Said in the options stage, it is on the table.
+    await turn('לשבת לידו, או לתת לו לסיים לבד', { slots: { alternatives: 2 }, alternatives: ['לשבת לידו', 'לתת לו לסיים לבד'] });
+    expect(state.meta.currentStage).toBe(3);
+    expect(state.basket.map((o) => o.text)).toEqual(['לשבת לידו', 'לתת לו לסיים לבד']);
+    // And the stage that decides still adds one: an option said facing the goal.
+    await turn('ואולי גם לדבר עם המורה', { slots: { goal: 1 }, alternatives: ['לדבר עם המורה'] });
+    expect(state.basket.map((o) => o.text)).toEqual(['לשבת לידו', 'לתת לו לסיים לבד', 'לדבר עם המורה']);
+  });
+
+  it('the stage’s question cap still moves it, as the safety net it always was', () => {
+    const s = at(after, 2, { alternatives: 2 }, { questionCount: 12 });
+    expect(route(s, after)).toMatchObject({ decision: Decision.REQUEST_CONFIRMATION, reason: 'load_guard' });
   });
 });

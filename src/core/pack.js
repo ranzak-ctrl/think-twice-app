@@ -43,6 +43,25 @@ export const COMPONENT_TYPES = new Set([
 //            something, and mergeEdges refuses an `about` edge from anything else.
 export const SLOT_FLAGS = ['barred', 'mental'];
 
+// What else a slot may say — about ITSELF IN ITS STAGE, never by name: the same
+// name in two stages (`auto_reaction` in stages 1 and 4 of Think Twice) may say
+// different things here. Both are for the interviewer's reading only
+// (stagePicture.js); the Router reads neither (Ran, 22.12.2026).
+//   also — other slots whose recorded material this topic's interviewer reads as
+//          its own: the registrar files each thing the person says under ONE slot,
+//          by when and how it was told, and a topic often lives under two. A
+//          reaction told while telling the story is filed under stage 1's
+//          `auto_reaction`; stage 4's `auto_reaction` is the same topic.
+//   step — a move the stage makes, not information the person holds: the emotion
+//          measured again after the other side was seen, the decision itself. What
+//          was said about it earlier is background, and the question is asked in
+//          its stage anyway (Ran's limit 2). When in doubt a slot is a step: the
+//          cost of asking once more is a repeated question; the cost of not asking
+//          is a move the interview never made.
+export const SLOT_NOTES = ['also', 'step'];
+export const slotFeeds = (slot) => (Array.isArray(slot?.also) ? slot.also.filter((r) => typeof r === 'string') : []);
+export const isStep = (slot) => slot?.step === true;
+
 // The shapes the story map draws a slot's cube as. StoryMap.jsx places fact,
 // action and plan in the events column and the rest in the meaning column. A pack
 // puts its slots on the map by naming one of these; a new shape is a change to the
@@ -191,7 +210,7 @@ const FIELDS = {
   intakeOption: ['id', 'text', 'address', 'other'],
   routing: ['softThreshold', 'saturationLimit', 'loadGuard'],
   stage: ['key', 'name', 'label', 'signpost', 'slots', 'requires', 'loadGuard', 'components'],
-  slot: ['id', ...SLOT_FLAGS],
+  slot: ['id', ...SLOT_FLAGS, ...SLOT_NOTES],
   map: ['narrative', 'timeline', 'source'],
   mapRow: ['kind', 'slots'],
 };
@@ -338,6 +357,18 @@ export function validatePack(pack) {
       for (const flag of SLOT_FLAGS) {
         if (s[flag] !== undefined && typeof s[flag] !== 'boolean') err(`${where}: slot "${s.id}" — ${flag} must be true or false`);
       }
+      if (s.step !== undefined && typeof s.step !== 'boolean') err(`${where}: slot "${s.id}" — step must be true or false`);
+      // A barred slot is never put to the interviewer as something to ask or to
+      // score from the record (stagePicture.js), so `step` on it would say nothing.
+      if (s.barred === true && s.step !== undefined) err(`${where}: slot "${s.id}" is barred — step has no effect on it`);
+      if (s.also !== undefined && !(Array.isArray(s.also) && s.also.length && s.also.every((r) => typeof r === 'string'))) {
+        err(`${where}: slot "${s.id}" — also must list at least one slot, as "stageN.slot"`);
+      }
+      // The code writes this slot (CODE_OWNED_SLOTS); no interviewer asks about it,
+      // so it has nothing to read and nothing to ask anyway.
+      if (CODE_OWNED_SLOTS.has(s.id) && (s.step !== undefined || s.also !== undefined)) {
+        err(`${where}: slot "${s.id}" is the code's to write — it carries no step and no also`);
+      }
     }
 
     if (stage.requires !== undefined && !Array.isArray(stage.requires)) {
@@ -364,6 +395,15 @@ export function validatePack(pack) {
       listed.add(c.type);
       for (const k of unknownFields(c, COMPONENT_FIELDS[c.type])) err(`${where}: ${c.type} has an unknown field "${k}"`);
       if (c.type === 'castClarity' && !ids.includes(c.slot)) err(`${where}: castClarity.slot must be one of this stage's slots`);
+      // The cast's slot is scored by the code, from the cast's clarity (session.js),
+      // and is never put to the interviewer as one to score or to ask: `step` on it
+      // would say nothing, exactly as on a barred slot and on the code's own.
+      if (c.type === 'castClarity') {
+        const castSlot = (Array.isArray(stage.slots) ? stage.slots : []).find((s) => isObj(s) && s.id === c.slot);
+        if (castSlot && castSlot.step !== undefined) {
+          err(`${where}: slot "${c.slot}" is scored by the code from the cast — step has no effect on it`);
+        }
+      }
       if (c.type === 'decision') {
         for (const s of DECISION_SLOTS) if (!ids.includes(s)) err(`${where}: the decision component needs slot "${s}"`);
       }
@@ -445,6 +485,31 @@ export function validatePack(pack) {
     }
     flagsOf.set(s.id, sig);
   }
+
+  // What a topic's interviewer also reads (`also`). Every reference is a real slot
+  // of this pack, another one, named once — and never a barred slot, in either
+  // direction: what is filed under a barred slot is shown to no interviewer as
+  // text under a topic (stagePicture.js prints a count for it and nothing else),
+  // and a barred slot fed from elsewhere would be that text arriving by a side door.
+  const barredNames = barredSlots(pack);
+  stages.forEach((st, i) => {
+    for (const s of Array.isArray(st.slots) ? st.slots.filter(isObj) : []) {
+      if (!Array.isArray(s.also)) continue;
+      const at = `stage ${i + 1}: slot "${s.id}"`;
+      if (s.barred === true) err(`${at} is barred — it reads no other slot's material`);
+      const seen = new Set();
+      for (const ref of s.also.filter((r) => typeof r === 'string')) {
+        if (!isSlotOf(pack, ref)) {
+          err(`${at} — also names "${ref}", which is not a slot of this pack`);
+          continue;
+        }
+        if (ref === `${st.key}.${s.id}`) err(`${at} — also names the slot itself`);
+        if (seen.has(ref)) err(`${at} — also names "${ref}" twice`);
+        seen.add(ref);
+        if (barredNames.has(parseSlotRef(pack, ref).slot)) err(`${at} — also names "${ref}", which is barred and is shown under no topic`);
+      }
+    }
+  });
 
   validateMap(pack, err);
   return done();

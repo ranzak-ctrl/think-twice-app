@@ -81,7 +81,7 @@ const has = (v) => typeof v === 'string' && v.trim().length > 0;
 // A character's display name. Falls back to the id so a character the registrar
 // referenced but never named is still visible rather than silently dropped — a
 // missing name is exactly the kind of thing the interviewer should go clear up.
-function nameOf(actorMap, id) {
+export function nameOf(actorMap, id) {
   if (isSelf(id)) return SELF;
   const a = actorMap?.[id];
   return has(a?.label) ? a.label.trim() : String(id ?? '').trim();
@@ -274,17 +274,25 @@ function endpointText(state, record, actorMap, ref, pack) {
   return '';
 }
 
+// One relation as a line, or '' when the account has no line for it: an edge that
+// is not confirmed, a kind the account already expresses (`then`, `agent`), or an
+// endpoint that cannot be resolved — or was redacted out of `record`. Exported for
+// stagePicture.js, which says which relations the last answer added.
+export function relationLine(state, record, actorMap, e, pack) {
+  if (!e?.confirmed) return '';
+  const label = RELATION_LABEL[e.kind];
+  if (!label) return ''; // `then` and `agent` are already in the account
+  const from = endpointText(state, record, actorMap, e.from, pack);
+  const to = endpointText(state, record, actorMap, e.to, pack);
+  if (!from || !to) return ''; // unresolvable, or redacted away
+  return `${from} ← ${label} ← ${to}`;
+}
+
 function relationsBlock(state, record, actorMap, pack) {
-  const lines = [];
-  for (const e of Object.values(state?.edges ?? {})) {
-    if (!e?.confirmed) continue;
-    const label = RELATION_LABEL[e.kind];
-    if (!label) continue; // `then` and `agent` are already in the account
-    const from = endpointText(state, record, actorMap, e.from, pack);
-    const to = endpointText(state, record, actorMap, e.to, pack);
-    if (!from || !to) continue; // unresolvable, or redacted away
-    lines.push(`  ${from} ← ${label} ← ${to}`);
-  }
+  const lines = Object.values(state?.edges ?? {})
+    .map((e) => relationLine(state, record, actorMap, e, pack))
+    .filter(Boolean)
+    .map((line) => `  ${line}`);
   return lines.length ? `**קשרים שציינת:**\n${lines.join('\n')}` : '';
 }
 

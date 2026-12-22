@@ -21,6 +21,9 @@ import { createEngine } from '../../src/core/engine.js';
 import { validatePack } from '../../src/core/pack.js';
 import { Decision } from '../../src/core/router.js';
 import { four, prompts } from '../helpers/four-stage.js';
+import { createEventRecord, mergeBeats, mergeStances } from '../../src/core/eventRecord.js';
+import { mergeActorMap } from '../../src/core/state.js';
+import { stagePicture, renderStagePicture, renderDelta, recordedUnscored } from '../../src/core/stagePicture.js';
 
 // The hidden material, in words that cannot turn up anywhere by accident.
 const HURT_TEXT = 'אני לא שווה כלום';
@@ -301,5 +304,161 @@ describe('a barred slot under a folded key, on the second try, with a record-dra
       map: engine.buildMap(state),
     });
     expect(view(folded)).toEqual(view(own));
+  });
+});
+
+// What the interviewer is shown of its own stage's topics (stagePicture.js,
+// 22.12.2026) keeps the same two rules under other names: the pack's barred slot
+// is a count and never its words, and the pack's cast slot is the code's to
+// score. Think Twice's names for them are `wound` and `actors`; here they are
+// `hidden_hurt` and `people`, on stage 2.
+describe('the per-topic picture keeps the pack’s barred slot and cast slot, under any name', () => {
+  const engine = createEngine({ pack: four, prompts, complete });
+  const record = () => {
+    let r = createEventRecord();
+    r = mergeBeats(r, [{ id: 'b1', slot: 'stage1.event', actor: 'self', text: 'עזבת את הפגישה', camera: true }], four);
+    r = mergeStances(
+      r,
+      [
+        { id: 'hurt', slot: 'stage2.hidden_hurt', type: 'reading', actor: 'self', text: HURT_TEXT, label: HURT_LABEL, source: 'stated' },
+        { id: 'read', slot: 'stage2.reading', type: 'reading', actor: 'self', text: 'הוא רצה להשפיל אותך', source: 'stated' },
+      ],
+      four
+    );
+    return r;
+  };
+  const inStage = (n, cov = {}) => {
+    const s = engine.createState();
+    const key = `stage${n}`;
+    return {
+      ...mergeActorMap(s, [{ id: 'boss', label: 'המנהל', clear: true }]),
+      eventRecord: record(),
+      coverage: { ...s.coverage, [key]: { ...s.coverage[key], ...cov } },
+      meta: { ...s.meta, currentStage: n },
+    };
+  };
+
+  it('the barred slot is a count on its own stage’s picture, and has no row where a person’s screen is written', () => {
+    const s = inStage(2);
+    expect(stagePicture(s, { stage: 2, pack: four, full: true }).find((row) => row.slot === 'hidden_hurt')).toEqual({
+      slot: 'hidden_hurt', barred: true, count: 1,
+    });
+    const full = renderStagePicture(s, { stage: 2, pack: four, full: true });
+    expect(full).toContain('- hidden_hurt: נאמר (1), הטקסט לא מוצג כאן');
+    expect(full).not.toContain(HURT_TEXT);
+    expect(full).not.toContain(HURT_LABEL);
+    const redacted = renderStagePicture(s, { stage: 2, pack: four });
+    expect(redacted).not.toContain('hidden_hurt');
+    expect(redacted).not.toContain(HURT_TEXT);
+  });
+
+  it('what the last answer added names it in its own stage only, and never its words', () => {
+    const before = engine.createState();
+    expect(renderDelta(before, inStage(2), { pack: four })).toContain('- חדש · stage2.hidden_hurt: נאמר, הטקסט לא מוצג כאן');
+    for (const n of [1, 3, 4]) {
+      const text = renderDelta(before, inStage(n), { pack: four });
+      expect(text).toContain('- חדש: נאמר (1), הטקסט לא מוצג כאן');
+      expect(text).not.toContain('hidden_hurt');
+    }
+    for (const n of [1, 2, 3, 4]) {
+      const text = renderDelta(before, inStage(n), { pack: four });
+      expect(text).not.toContain(HURT_TEXT);
+      expect(text).not.toContain(HURT_LABEL);
+    }
+  });
+
+  // router-guard, 22.12.2026 (B3). The block the interviewer reads is built with
+  // the interview's own pack: built with the default one, a slot named anything
+  // but Think Twice's names does not parse, and everything this interview filed
+  // comes out as "said, not shown" — the interviewer would be told nothing of
+  // what the answer added. This case fails when `pack` is dropped from the call
+  // in promptBuilder.js.
+  it('the turn’s prompt lists what the answer added under this interview’s own topics', async () => {
+    const s = engine.createState();
+    const inTwo = { ...mergeActorMap(s, [{ id: 'boss', label: 'המנהל', clear: true }]), meta: { ...s.meta, currentStage: 2 } };
+    next = {
+      registrar: {
+        stances: [
+          { id: 'hurt', slot: 'stage2.hidden_hurt', type: 'reading', actor: 'self', text: HURT_TEXT, label: HURT_LABEL, source: 'stated' },
+          { id: 'read', slot: 'stage2.reading', type: 'reading', actor: 'self', text: 'הוא רצה להשפיל אותך', source: 'stated' },
+        ],
+      },
+      probe: {},
+    };
+    const p = calls.length;
+    await engine.runTurn(inTwo, [{ role: 'assistant', content: 'מה זה אמר לך?' }], 'שהוא רצה להשפיל אותי');
+    next = { registrar: {}, probe: {} };
+    const sys = calls.slice(p).find((c) => c.mode === 'probe').sys;
+    const from = sys.indexOf('## מה התחדש מאז השאלה הקודמת שלך');
+    expect(from).toBeGreaterThan(-1);
+    const block = sys.slice(from).split('\n## ')[0];
+    expect(block).toMatch(/- חדש · stage2\.reading: .*הוא רצה להשפיל אותך/);
+    expect(block).toContain('- חדש · stage2.hidden_hurt: נאמר, הטקסט לא מוצג כאן');
+    expect(block).not.toContain(HURT_TEXT);
+    expect(block).not.toContain(HURT_LABEL);
+  });
+
+  it('neither is put to the interviewer as a slot to score from the record', () => {
+    // `reading` is: the person said it. The hidden one is not, and the cast's
+    // slot is not — the code derives it from the cast.
+    const s = inStage(2);
+    expect(stagePicture(s, { stage: 2, pack: four, full: true }).map((row) => row.slot)).toEqual(['people', 'reading', 'hidden_hurt']);
+    expect(recordedUnscored(s, four)).toEqual(['reading']);
+    const p = calls.length;
+    return engine.runTurn(s, [{ role: 'assistant', content: 'מה קרה?' }], 'ככה זה היה').then(() => {
+      const sys = calls.slice(p).find((c) => c.mode === 'probe').sys;
+      expect(sys).toContain('\nrecorded_not_scored_this_stage: reading');
+      expect(sys).not.toMatch(/recorded_not_scored_this_stage:.*(people|hidden_hurt)/);
+      expect(sys).not.toMatch(/untouched_this_stage:.*hidden_hurt/);
+    });
+  });
+});
+
+// Transition Protocol §7: the session closes only after the board was presented
+// in full. Until 22.12.2026 a reply that scored the choice and its test before
+// any board ended the interview with no board (router-guard).
+describe('the interview closes only after the board was shown', () => {
+  it('a reply that scores the goal, the choice and its test at once is shown the board, and has decided nothing', async () => {
+    const engine = createEngine({ pack: four, prompts, complete });
+    let s = engine.createState();
+    s = {
+      ...s,
+      basket: [{ text: 'לדבר איתו' }, { text: 'לחכות' }],
+      coverage: { ...s.coverage, stage3: { ...s.coverage.stage3, options: 2 } },
+      meta: { ...s.meta, currentStage: 4 },
+    };
+    next = {
+      registrar: {},
+      probe: { slots: { goal: 2, sharp_decision: 2, package_test: 2 }, decisionType: 'sharp', decision: { choice: 'לדבר איתו' } },
+    };
+    const said = 'אני רוצה שזה ייפתר, ואני אדבר איתו מחר';
+    const r1 = await engine.runTurn(s, [{ role: 'assistant', content: 'מה אתה רוצה שיקרה?' }], said);
+    expect(r1.decision).toBe(Decision.SHOW_BOARD);
+    expect(r1.nextState.meta.sessionComplete).toBeFalsy();
+    // the board is up; a choice made before it was shown is not the decision
+    expect(r1.nextState.coverage.stage4).toMatchObject({ goal: 2, board_presented: 2, sharp_decision: 0, package_test: 0 });
+
+    // facing the board, the same choice closes the interview
+    const history = [{ role: 'assistant', content: 'מה אתה רוצה שיקרה?' }, { role: 'user', content: said }, { role: 'assistant', content: r1.reply }];
+    next = { registrar: {}, probe: { slots: { sharp_decision: 2, package_test: 2 }, decisionType: 'sharp', decision: { choice: 'לדבר איתו' } } };
+    const r2 = await engine.runTurn(r1.nextState, history, 'אדבר איתו מחר בבוקר');
+    expect(r2.decision).toBe(Decision.SESSION_COMPLETE);
+    expect(r2.nextState.meta.sessionComplete).toBe(true);
+  });
+
+  it('with no goal yet, the same reply decides nothing and shows nothing: the goal is asked first', async () => {
+    const engine = createEngine({ pack: four, prompts, complete });
+    let s = engine.createState();
+    s = {
+      ...s,
+      basket: [{ text: 'לדבר איתו' }],
+      coverage: { ...s.coverage, stage3: { ...s.coverage.stage3, options: 2 } },
+      meta: { ...s.meta, currentStage: 4 },
+    };
+    next = { registrar: {}, probe: { slots: { sharp_decision: 2, package_test: 2 }, decisionType: 'sharp', decision: { choice: 'לדבר איתו' } } };
+    const r = await engine.runTurn(s, [{ role: 'assistant', content: 'מה אתה רוצה שיקרה?' }], 'אני אדבר איתו מחר');
+    expect(r.decision).toBe(Decision.STAY);
+    expect(r.nextState.meta.sessionComplete).toBeFalsy();
+    expect(r.nextState.coverage.stage4.board_presented).toBe(0);
   });
 });

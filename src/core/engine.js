@@ -92,8 +92,18 @@ export function createEngine({ pack, prompts, complete } = {}) {
     // and an opener — so a shell can call the whole turn off: a message sent while
     // the model is working replaces the turn (src/ui/gather.js, 16.12.2026). The
     // shell then drops whatever the turn returns; nothing it wrote is kept.
-    runTurn: (state, history, userText, { signal } = {}) =>
-      runTurn(state, history, userText, signal ? { ...deps, complete: (req) => complete({ ...req, signal }) } : deps),
+    // `baseline` — what a lost turn returned as its `since` (the state it started
+    // from, whether its registrar pass recorded the answer, the earlier answers
+    // recorded with it), kept by the shell and handed back on the turn after it,
+    // so that "what the last answer added" still covers what the registrar wrote
+    // on the lost turn (session.js; src/ui/lostTurn.js, keptAfter). Used only
+    // while a lost turn stands; a shell that keeps none loses that one list.
+    runTurn: (state, history, userText, { signal, baseline } = {}) =>
+      runTurn(state, history, userText, {
+        ...deps,
+        ...(signal ? { complete: (req) => complete({ ...req, signal }) } : {}),
+        ...(baseline ? { baseline } : {}),
+      }),
     // The safety layer's own check, for a shell that holds a message back before
     // the turn (gather.js): a message in acute distress is not held, it goes now.
     // The turn checks every message again, whatever the shell does.

@@ -289,12 +289,62 @@ describe('Dependency: stage 5 requires stage 2', () => {
 
   it('stage 6 → 7 does not require a goal (goal gates the board, not entry)', () => {
     let s = createState();
-    s = { ...s, meta: { ...s.meta, currentStage: 6 } };
+    s = { ...s, basket: [{ text: 'לדבר איתו מחר' }], meta: { ...s.meta, currentStage: 6 } };
     s = fillStage(s, 6);
     s = withSaturation(s);
     const r = route(s);
     expect(r.decision).toBe(Decision.REQUEST_CONFIRMATION);
     expect(r.nextStage).toBe(7);
+  });
+});
+
+// ─── 7b. Basket gate: the options stage is not left while nothing was gathered ──
+// The basket is filled only from the options the stage's interviewer reports
+// (session.js). On a live run of a fictional interview (22.12.2026) the slot was
+// scored 2, nothing was reported, the stage closed, and the person chose with no
+// board. The score proposes; the basket is the fact.
+describe('Basket gate (collector)', () => {
+  const inSix = ({ basket = [], slots = { alternatives: 2, zero_action: 2, alt_from_transform: 2 }, meta = {} } = {}) => {
+    const s = createState();
+    return { ...s, basket, meta: { ...s.meta, currentStage: 6, ...meta }, coverage: { ...s.coverage, stage6: slots } };
+  };
+
+  it('full coverage with an empty basket holds the stage, and says why', () => {
+    expect(route(inSix())).toEqual({ decision: Decision.STAY, reason: 'basket_empty' });
+  });
+
+  it('the soft threshold with saturation and an empty basket holds it too', () => {
+    const slots = { alternatives: 2, zero_action: 2, alt_from_transform: 1 };
+    // 2 of 3 at 2 is below the 80% threshold, so this stage closes softly only at
+    // full coverage; the saturated full-coverage case is the one that matters.
+    expect(route(inSix({ slots, meta: { saturationCount: 2 } })).decision).toBe(Decision.STAY);
+    expect(route(inSix({ meta: { saturationCount: 2 } }))).toEqual({ decision: Decision.STAY, reason: 'basket_empty' });
+  });
+
+  it('one gathered option is enough to leave on coverage', () => {
+    const r = route(inSix({ basket: [{ text: 'לדבר איתו מחר' }] }));
+    expect(r.decision).toBe(Decision.REQUEST_CONFIRMATION);
+    expect(r.nextStage).toBe(7);
+  });
+
+  it('the hold is never the only way out: the load guard still ends the stage', () => {
+    // Stage 7 requires stage 6 exhausted, and a guard-closed stage is not (dead
+    // end D), so the guard leaves the stage only when its slots are all 2.
+    const r = route(inSix({ meta: { questionCount: 20 } }));
+    expect(r.decision).toBe(Decision.REQUEST_CONFIRMATION);
+    expect(r.nextStage).toBe(7);
+    expect(r.reason).toBe('load_guard');
+  });
+
+  it('a stage that gathers nothing is not held by an empty basket', () => {
+    let s = createState();
+    s = fillStage(s, 1);
+    s = { ...s, actorMap: { self: { label: 'אתה', clear: true } } };
+    expect(route(s).decision).toBe(Decision.REQUEST_CONFIRMATION);
+  });
+
+  it('the hold changes nothing else: an unmet stage is still just a stay', () => {
+    expect(route(inSix({ slots: { alternatives: 1, zero_action: 0, alt_from_transform: 0 } }))).toEqual({ decision: Decision.STAY });
   });
 });
 
@@ -382,6 +432,79 @@ describe('Stage 7 closure', () => {
     s = { ...s, meta: { ...s.meta, currentStage: 7, kpi: { ...s.meta.kpi, decisionType: 'structured_deferral' } } };
     s = { ...s, coverage: { ...s.coverage, stage7: { goal: 2, board_presented: 2, sharp_decision: 2, package_test: 2 } } };
     expect(route(s).decision).toBe(Decision.SESSION_COMPLETE);
+  });
+
+  // ── The interview closes only after the board was presented ──
+  // Transition Protocol §7, תנאי מעבר: "הלוח הוצג במלואו; התקבלה הכרעה חדה…".
+  // Until 22.12.2026 the closing branch read neither the board nor the goal, so
+  // a reply that scored the choice and the package test before any board was
+  // shown ended the interview with no board at all (router-guard). No case in
+  // this matrix held it: every "complete" above sets the board to 2.
+  const inSeven = (stage7, meta = {}) => {
+    const s = createState();
+    return {
+      ...s,
+      basket: [{ text: 'לדבר איתו מחר' }, { text: 'לא לעשות כלום' }],
+      meta: { ...s.meta, currentStage: 7, ...meta },
+      coverage: { ...s.coverage, stage7: { goal: 0, board_presented: 0, sharp_decision: 0, package_test: 0, ...stage7 } },
+    };
+  };
+
+  it('a decision scored before any board, with no goal, does not close: it stays', () => {
+    expect(route(inSeven({ sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.STAY });
+    expect(route(inSeven({ sharp_decision: 2, package_test: 2 }, { kpi: { ...createState().meta.kpi, decisionType: 'sharp' } }))).toEqual({
+      decision: Decision.STAY,
+    });
+  });
+
+  it('a decision scored before the board, with a goal, shows the board — it does not close', () => {
+    for (const goal of [1, 2]) {
+      expect(route(inSeven({ goal, sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.SHOW_BOARD });
+    }
+  });
+
+  it('a structured deferral scored before the board does not close either', () => {
+    const kpi = { ...createState().meta.kpi, decisionType: 'structured_deferral' };
+    expect(route(inSeven({ sharp_decision: 2, package_test: 2 }, { kpi }))).toEqual({ decision: Decision.STAY });
+    expect(route(inSeven({ goal: 2, sharp_decision: 2, package_test: 2 }, { kpi }))).toEqual({ decision: Decision.SHOW_BOARD });
+  });
+
+  it('with the board presented, the same scores close it', () => {
+    expect(route(inSeven({ goal: 2, board_presented: 2, sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.SESSION_COMPLETE });
+  });
+
+  // A goal the person could not word is U — the scale's own final value. Read as
+  // a number it was "no goal": no board, and since the close asks for the board,
+  // no way out of a stage that has no load guard (router-guard, 22.12.2026).
+  it('a goal the person could not word (U) still leads to the board', () => {
+    expect(route(inSeven({ goal: 'U' }))).toEqual({ decision: Decision.SHOW_BOARD });
+    expect(route(inSeven({ goal: 'U', sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.SHOW_BOARD });
+  });
+
+  it('and with the board presented, a goal of U closes on the same scores', () => {
+    expect(route(inSeven({ goal: 'U', board_presented: 2, sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.SESSION_COMPLETE });
+    expect(route(inSeven({ goal: 'U', board_presented: 2 }))).toEqual({ decision: Decision.STAY });
+  });
+
+  it('a goal nobody asked about (0) still shows no board', () => {
+    expect(route(inSeven({ goal: 0 }))).toEqual({ decision: Decision.STAY });
+    expect(route(inSeven({}))).toEqual({ decision: Decision.STAY });
+  });
+
+  it('the board alone closes nothing: the choice and its test are still to be made', () => {
+    expect(route(inSeven({ goal: 2, board_presented: 2 }))).toEqual({ decision: Decision.STAY });
+    expect(route(inSeven({ goal: 2, board_presented: 2, sharp_decision: 2, package_test: 1 }))).toEqual({ decision: Decision.STAY });
+    expect(route(inSeven({ goal: 2, board_presented: 2, sharp_decision: 1, package_test: 2 }))).toEqual({ decision: Decision.STAY });
+  });
+
+  it('only the code’s own 2 counts as presented', () => {
+    // `board_presented` is written by the code alone (CODE_OWNED_SLOTS), as 0 or
+    // 2. Anything else — a file edited by hand — is not a board that was shown.
+    // It is shown the board, like a stage that never had one — never left with
+    // neither a board nor a way to close.
+    for (const odd of [1, 'U', true, '2']) {
+      expect(route(inSeven({ goal: 2, board_presented: odd, sharp_decision: 2, package_test: 2 }))).toEqual({ decision: Decision.SHOW_BOARD });
+    }
   });
 });
 

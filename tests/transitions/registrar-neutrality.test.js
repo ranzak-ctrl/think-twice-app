@@ -3,6 +3,7 @@ import { route } from '../../src/core/router.js';
 import { createState, mergeActorMap } from '../../src/core/state.js';
 import { applyRegistrar, parseRegistrarResponse } from '../../src/core/registrar.js';
 import { createEngine } from '../../src/core/engine.js';
+import { parseResponse } from '../../src/core/responseParser.js';
 import { four, prompts as fourPrompts } from '../helpers/four-stage.js';
 
 // The exit bar docs/event-model.md §8 states — "החלטות ה-Router זהות בית-בבית עם
@@ -268,6 +269,113 @@ describe('whatever the registrar does in a turn, the Router decides the same', (
     expect(withIt.state.meta.currentStage).toBe(base.state.meta.currentStage);
   });
 
+  // One more thing the channel follows (router-guard, 22.12.2026). A question of
+  // the registrar's that carries a sentence held under a barred slot is never
+  // this turn's question (session.js; handedBack.js), and one place such a
+  // sentence is held is the interviewer's own notes of the slot. So a field of
+  // the interviewer's report decides whether a registrar's question is asked —
+  // and with it whose turn it is, and whether the turn counts toward saturation.
+  // The range is the channel's own: with the note, the interview reads exactly
+  // as one where the question was never raised.
+  it('a question that carries a barred slot’s note is passed over: the Router reads what it reads with no such question', async () => {
+    const SENTENCE = 'אני תמיד זה שמפשל מול כולם';
+    const QUOTING = { id: 'q_hurt', question: 'כשאמרת שאתה תמיד זה שמפשל מול כולם, למה התכוונת?', about: 'said' };
+    // Stage 2 of the four-stage pack, never ready: only the counters can move.
+    const STEPS = [{ slots: { people: 2, reading: 1, hidden_hurt: 1 } }, { slots: {} }, { slots: {} }, { slots: {} }];
+    async function walk({ note, question }) {
+      let t = 0;
+      const complete = async (req) => {
+        if (req.mode === 'registrar') return ok(JSON.stringify(question && t >= 1 ? { clarifications: [QUOTING] } : {}));
+        if (req.mode === 'continuation') return ok('{"continuation": false}');
+        if (req.mode === 'turn' || req.mode === undefined) {
+          const evaluation = { new_info: t === 0, ...STEPS[t], ...(note && t === 0 ? { slot_findings: { hidden_hurt: [SENTENCE] } } : {}) };
+          return { ...parseResponse(JSON.stringify({ evaluation, message: 'ומה עוד?' })), usage: null };
+        }
+        return { ok: true, message: 'טקסט.', evaluation: { board: [] } };
+      };
+      const engine = createEngine({ pack: four, prompts: fourPrompts, complete });
+      const first = engine.createState();
+      let state = { ...first, meta: { ...first.meta, currentStage: 2 } };
+      let history = [{ role: 'assistant', content: 'מה חשבת?' }];
+      const trail = [];
+      for (t = 0; t < STEPS.length; t += 1) {
+        const said = t === 0 ? `כי ${SENTENCE}` : `תשובה ${t + 1}`;
+        const r = await engine.runTurn(state, history, said);
+        history = [...history, { role: 'user', content: said }, { role: 'assistant', content: r.reply }];
+        state = r.nextState;
+        const { usage: _usage, recordedThroughTurn: _count, ...meta } = state.meta;
+        trail.push({ decision: r.decision, coverage: state.coverage, meta, actorMap: state.actorMap, basket: state.basket });
+      }
+      return { trail, state };
+    }
+    const never = await walk({ note: false, question: false });
+    const asked = await walk({ note: false, question: true });
+    const passedOver = await walk({ note: true, question: true });
+
+    // Without the note the question is this turn's, and the turn is not counted…
+    expect(asked.trail.some((x) => x.meta.registrarAsk)).toBe(true);
+    expect(asked.trail.at(-1).meta.saturationCount).toBeLessThan(never.trail.at(-1).meta.saturationCount);
+    // …with the note it is held: the note is there, the question stays open and unasked…
+    expect(passedOver.state.findings.stage2.hidden_hurt).toEqual([SENTENCE]);
+    expect(Object.values(passedOver.state.clarifications).map((c) => [c.id, c.askedTurn ?? null])).toEqual([['q_hurt', null]]);
+    // …and every field the Router reads is what it is with no registrar's question at all.
+    expect(passedOver.trail).toEqual(never.trail);
+  });
+
+  it('the answer to the address question moves nothing the Router reads: a man, a woman and no address walk the same', async () => {
+    // "את" is the person only for a woman — but that is for a reply. Whether a
+    // registrar's question is asked moves whose turn it is, so it is read the same
+    // whoever is addressed: until this was pinned, a woman's interview held a
+    // question a man's asked, and the saturation count ran 1·2·3·4 against 1·1·2·3
+    // (router-guard, 22.12.2026).
+    const gender = {
+      id: 'gender', kind: 'choice', label: 'מגדר', ask: 'מה המין שלך?', address: true,
+      options: [
+        { id: 'male', text: 'זכר', address: 'male' },
+        { id: 'female', text: 'נקבה', address: 'female' },
+        { id: 'undisclosed', text: 'לא מעוניין/ת לענות', address: 'neutral' },
+      ],
+    };
+    const asking = { ...four, intake: { questions: [gender], redirect: 'קודם קצת רקע.' } };
+    const HELD = { id: 'h1', slot: 'stage2.hidden_hurt', type: 'reading', actor: 'self', text: 'אני הבעיה', source: 'stated' };
+    const OBJECT = { id: 'q_obj', question: 'איך ניסית לפתור את הבעיה?', about: 'done' };
+    const STEPS = [{ slots: { people: 2, reading: 1, hidden_hurt: 1 } }, { slots: {} }, { slots: {} }, { slots: {} }];
+    async function walk(address) {
+      let t = 0;
+      const complete = async (req) => {
+        if (req.mode === 'registrar') return ok(JSON.stringify(t === 0 ? { stances: [HELD] } : t === 1 ? { clarifications: [OBJECT] } : {}));
+        if (req.mode === 'continuation') return ok('{"continuation": false}');
+        if (req.mode === 'turn' || req.mode === undefined) {
+          return { ...parseResponse(JSON.stringify({ evaluation: { new_info: t === 0, ...STEPS[t] }, message: 'ומה עוד?' })), usage: null };
+        }
+        return { ok: true, message: 'טקסט.', evaluation: { board: [] } };
+      };
+      const engine = createEngine({ pack: asking, prompts: { ...fourPrompts, intake: '[intake]' }, complete });
+      const first = engine.createState();
+      let state = { ...first, intake: { step: 1, answers: { gender: { value: address } }, done: true }, meta: { ...first.meta, currentStage: 2 } };
+      let history = [{ role: 'assistant', content: 'מה חשבת?' }];
+      const trail = [];
+      for (t = 0; t < STEPS.length; t += 1) {
+        const said = `תשובה ${t + 1}`;
+        const r = await engine.runTurn(state, history, said);
+        history = [...history, { role: 'user', content: said }, { role: 'assistant', content: r.reply }];
+        state = r.nextState;
+        const { usage: _usage, recordedThroughTurn: _count, ...meta } = state.meta;
+        trail.push({ decision: r.decision, coverage: state.coverage, meta, actorMap: state.actorMap, basket: state.basket });
+      }
+      return { trail, state };
+    }
+    const his = await walk('male');
+    const hers = await walk('female');
+    const undisclosed = await walk('undisclosed');
+    expect(hers.trail).toEqual(his.trail);
+    expect(undisclosed.trail).toEqual(his.trail);
+    // …and the question was passed over for all three, not asked for all three.
+    for (const w of [his, hers, undisclosed]) {
+      expect(Object.values(w.state.clarifications).map((c) => [c.id, c.askedTurn ?? null])).toEqual([['q_obj', null]]);
+    }
+  });
+
   it('a folded cast key is the cast and nothing more: `actor_updates` lands exactly where `actors` does', () => {
     const cast = [{ id: 'boss', label: 'המנהל', role: 'מנהל', clear: true }];
     const viaOwnKey = applyRegistrar(createState(), parseRegistrarResponse(JSON.stringify({ actors: cast })).deltas, 1);
@@ -275,5 +383,118 @@ describe('whatever the registrar does in a turn, the Router decides the same', (
       const viaFolded = applyRegistrar(createState(), parseRegistrarResponse(JSON.stringify({ [key]: cast })).deltas, 1);
       expect(viaFolded, key).toEqual(viaOwnKey);
     }
+  });
+});
+
+// ── The per-topic picture (22.12.2026) ──
+// Since Ran's rule of that day, what the registrar files reaches the interviewer
+// twice more: under the topics of its own stage, and as what the last answer
+// added (core/stagePicture.js). Both are text in the interviewer's prompt and
+// nothing else. So: Think Twice's own seven stages, from the first turn to the
+// decision, the interviewer's evaluations scripted — once with a registrar that
+// reports nothing, and once with one that files something under every topic of
+// every stage on the very first turn, the hidden ones included. Every field the
+// Router reads must be the same on every turn.
+describe('a registrar that files under every topic of all seven stages: the Router reads the same, turn by turn', async () => {
+  const { pack, prompts } = await import('../helpers/engine.js');
+  const { parseResponse } = await import('../../src/core/responseParser.js');
+  const { Decision } = await import('../../src/core/router.js');
+
+  const TURNS = [
+    // stage 1: one slot, then most of it, then two turns that bring nothing (exhausted)
+    { slots: { trigger: 1 } },
+    { slots: { trigger: 2, timeline: 2, status: 1, auto_reaction: 2 }, actor_map: [{ id: 'boss', label: 'המנהל', role: 'מנהל', clear: true }] },
+    { new_info: false },
+    { new_info: false },
+    // stage 2: full coverage
+    { slots: { causal: 2, meaning: 2, wound: 2, adhd_pattern: 2 } },
+    // stage 3
+    { slots: { emotion: 2, intensity: 2, past_echo: 2 }, emotion_intensity: 8 },
+    // stage 4, in two turns
+    { slots: { auto_reaction: 2 } },
+    { slots: { planned_reaction: 2 } },
+    // stage 5
+    { slots: { perspective: 2, intention: 2, alt_formulation: 2, re_emotion: 2 }, emotion_intensity: 5 },
+    // stage 6
+    { slots: { alternatives: 2, zero_action: 2, alt_from_transform: 2 }, alternatives: ['לדבר איתו מחר', 'לא לעשות כלום'] },
+    // stage 7: the goal, the board, the decision
+    { slots: { goal: 2 } },
+    { slots: { sharp_decision: 2, package_test: 2 }, decision_type: 'sharp', decision: { choice: 'לדבר איתו מחר' }, differs_from_automatic: true },
+  ];
+  // Something under every slot of every stage but the board's, in the first report.
+  const EVERYTHING = {
+    beats: pack.stages.flatMap((st) =>
+      st.slots.filter((sl) => sl.id !== 'board_presented').map((sl) => ({
+        id: `b_${st.key}_${sl.id}`, slot: `${st.key}.${sl.id}`, actor: 'self', text: `נאמר על ${sl.id}`, label: sl.id, camera: true, phase: 'during',
+      }))
+    ),
+    stances: [
+      { id: 's_plan', slot: 'stage4.planned_reaction', type: 'want', actor: 'self', text: 'לדבר איתו מחר', source: 'stated' },
+      { id: 's_wound', slot: 'stage2.wound', type: 'reading', actor: 'self', text: 'אני לא שווה כלום', source: 'stated' },
+      { id: 's_goal', slot: 'stage7.goal', type: 'goal', actor: 'self', text: 'שיתנצל', source: 'stated' },
+    ],
+    emotions: [{ id: 'e1', slot: 'stage3.emotion', actor: 'self', name: 'עלבון', intensity: 8, source: 'stated' }],
+  };
+
+  async function run(registrarReports) {
+    let t = 0;
+    let calls = 0;
+    const prompts_ = [];
+    const complete = async (req) => {
+      if (req.mode === 'registrar') {
+        const report = registrarReports(calls);
+        calls += 1;
+        return { ok: true, raw: JSON.stringify(report), message: null, evaluation: null, usage: null };
+      }
+      if (req.mode === 'continuation') return { ok: true, raw: '{"continuation": false}', message: null, evaluation: null, usage: null };
+      if (req.mode === 'summary') return { ok: true, message: 'אז הבנתי ש…', evaluation: null, usage: null };
+      if (req.mode === 'opener') return { ok: true, message: 'ומה חשבת באותו רגע?', evaluation: null, usage: null };
+      if (req.mode === 'board') return { ok: true, message: 'הנה האפשרויות. במה אתה בוחר?', evaluation: { board: [{ option: 'לדבר איתו מחר' }] }, usage: null };
+      prompts_.push(typeof req.systemPrompt === 'string' ? req.systemPrompt : req.systemPrompt.volatile);
+      return { ...parseResponse(JSON.stringify({ message: `ומה קרה אחרי זה, ${t}?`, evaluation: { new_info: true, ...TURNS[t] } })), usage: null };
+    };
+    const engine = createEngine({ pack, prompts, complete });
+    let state = engine.createState();
+    // past the intake, as a file from before it opens: straight to the conversation
+    state = { ...state, intake: null };
+    let history = [{ role: 'assistant', content: 'מה קרה?' }];
+    const trail = [];
+    for (t = 0; t < TURNS.length; t += 1) {
+      const said = `תשובה ${t + 1}`;
+      const r = await engine.runTurn(state, history, said);
+      history = [...history, { role: 'user', content: said }, { role: 'assistant', content: r.reply }];
+      state = r.nextState;
+      const { usage: _usage, recordedThroughTurn: _count, ...meta } = state.meta;
+      trail.push({ decision: r.decision, coverage: state.coverage, meta, actorMap: state.actorMap, basket: state.basket, reply: r.reply });
+    }
+    return { trail, state, prompts: prompts_ };
+  }
+
+  it('the script walks all seven stages to a decision (or this would prove nothing)', async () => {
+    const { state, trail } = await run(() => ({}));
+    expect(state.meta.sessionComplete).toBe(true);
+    expect(trail.map((x) => x.decision)).toContain(Decision.SHOW_BOARD);
+    expect(trail.at(-1).decision).toBe(Decision.SESSION_COMPLETE);
+    expect(trail.find((x) => x.meta.decisionLog?.some((d) => d.reason === 'exhausted'))).toBeTruthy();
+  });
+
+  it('identical with a registrar that filed everything on the first turn', async () => {
+    const empty = await run(() => ({}));
+    const full = await run((n) => (n === 0 ? EVERYTHING : {}));
+    // the record really was written, and really reached the interviewer's prompt
+    expect(Object.keys(full.state.eventRecord.beats).length).toBeGreaterThan(20);
+    expect(full.prompts[0]).toContain('## מה התחדש מאז השאלה הקודמת שלך');
+    expect(full.prompts.some((p) => p.includes('recorded_not_scored_this_stage:'))).toBe(true);
+    expect(full.prompts.some((p) => p.includes('[צעד]'))).toBe(true);
+    expect(empty.prompts.some((p) => p.includes('recorded_not_scored_this_stage:'))).toBe(false);
+    for (let i = 0; i < TURNS.length; i += 1) expect(full.trail[i], `turn ${i + 1}`).toEqual(empty.trail[i]);
+  });
+
+  it('and with one that files something new on every turn', async () => {
+    const empty = await run(() => ({}));
+    const drip = await run((n) => ({
+      beats: [{ id: `d${n}`, slot: `stage${(n % 7) + 1}.${pack.stages[n % 7].slots[0].id}`, actor: 'self', text: `עוד פרט ${n}`, camera: true }],
+    }));
+    for (let i = 0; i < TURNS.length; i += 1) expect(drip.trail[i], `turn ${i + 1}`).toEqual(empty.trail[i]);
   });
 });

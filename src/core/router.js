@@ -106,7 +106,21 @@ export function route(state, pack = DEFAULT_PACK) {
     if (meta.mergeAttempt === 'real' && production != null) {
       return { decision: Decision.REOPEN, targetStage: production, reason: 'merge' };
     }
-    if (!decided.board_presented && (decided.goal ?? 0) >= 1) {
+    // "Not yet shown" is anything but the code's own 2 (CODE_OWNED_SLOTS: the code
+    // writes 0 or 2). The closing test below asks for exactly 2, so the two must
+    // agree: a value neither of them knew — a file edited by hand — would
+    // otherwise be shown no board and allowed no close.
+    //
+    // The goal is "known" once it is anything but untouched: 1, 2 — or U, the
+    // scale's own final value for "asked, and the person cannot say" (CLAUDE.md,
+    // סולם Slot; Transition Protocol §2). Read as a number, `'U' >= 1` is false:
+    // a person who answered "I don't know what I want to happen" was then shown
+    // no board, and since the close below asks for the board, could never be
+    // let out of this stage either — it has no load guard (router-guard,
+    // 22.12.2026). Whether a board has anything to anchor to without a goal is
+    // Natali's to say (questions-for-natali §28); until she does, U is not a hold.
+    const goalAsked = (decided.goal ?? 0) !== 0;
+    if (decided.board_presented !== 2 && goalAsked) {
       // A board is built from the basket; with nothing collected there is nothing
       // to choose from, and the decision stage has no load guard to leave it by.
       // When nothing guaranteed the options were gathered — the decision stage
@@ -123,8 +137,19 @@ export function route(state, pack = DEFAULT_PACK) {
     }
     // Decided: a sharp decision (or a structured deferral) with the package test
     // passed. A vague decision never decides (Transition Protocol §7, מבחן החדות).
+    //
+    // And only once the board was presented (§7, תנאי מעבר: "הלוח הוצג במלואו").
+    // Until 22.12.2026 this branch read neither the board nor the goal, so a
+    // reply that scored the decision and the package test before any board was
+    // shown — the person stating a plan while the goal was still being worded,
+    // or a model scoring from what was said in an earlier stage — ended the
+    // interview with no board at all (router-guard, 22.12.2026). The board is
+    // the code's to present (`board_presented`, CODE_OWNED_SLOTS), and it is
+    // presented only after the goal (above), so this one test carries both. The
+    // scores themselves are cleared when the board is shown (session.js,
+    // SHOW_BOARD): a decision counts when it is made facing the board.
     const vague = meta.kpi?.decisionType === 'vague';
-    if (!vague && decided.sharp_decision === 2 && decided.package_test === 2) {
+    if (!vague && decided.board_presented === 2 && decided.sharp_decision === 2 && decided.package_test === 2) {
       // The last stage: the decision ends the interview, as in Think Twice.
       if (currentStage === stageCount(pack)) return { decision: Decision.SESSION_COMPLETE };
       // A closing stage follows (validatePack): the decision is summarised and
@@ -158,7 +183,20 @@ export function route(state, pack = DEFAULT_PACK) {
   const actorsClearEnough = !(castGated && hasUnclearActor(state.actorMap));
   const coverageReady = fullCoverage || (softThresholdMet && saturated);
 
-  const readyToAdvance = (coverageReady && actorsClearEnough) || loadGuardTriggered;
+  // Basket gate (collector): the stage that gathers the options is not left on
+  // its scores while nothing was gathered. The basket is what the board is built
+  // from, and it is filled only from the options the stage's interviewer REPORTS
+  // (session.js, `alternatives`) — the score of the slot and the report are two
+  // fields of one reply, and a model can send the first without the second. On a
+  // live run of a fictional interview (22.12.2026) it did: the options were said,
+  // the slot was scored 2, nothing was reported, the stage closed, and the person
+  // chose with no board at all. The score proposes; the basket is the fact. As
+  // with the cast, only the load guard still forces the stage through — then the
+  // decision stage meets an empty basket as it always could (see SHOW_BOARD).
+  const collecting = hasComponent(stageAt(pack, currentStage), 'collector');
+  const somethingGathered = !collecting || (state.basket ?? []).length > 0;
+
+  const readyToAdvance = (coverageReady && actorsClearEnough && somethingGathered) || loadGuardTriggered;
 
   if (readyToAdvance && currentStage < stageCount(pack)) {
     const nextStage = currentStage + 1;
@@ -190,6 +228,11 @@ export function route(state, pack = DEFAULT_PACK) {
   // Coverage was ready but the cast is unclear — hold and keep clarifying (guide trail).
   if (castGated && coverageReady && !actorsClearEnough && !loadGuardTriggered) {
     return { decision: Decision.STAY, reason: 'actors_unclear' };
+  }
+
+  // Coverage was ready but no option was gathered — hold, and say why (guide trail).
+  if (collecting && coverageReady && !somethingGathered && !loadGuardTriggered) {
+    return { decision: Decision.STAY, reason: 'basket_empty' };
   }
 
   return { decision: Decision.STAY };

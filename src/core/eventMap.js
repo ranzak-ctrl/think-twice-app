@@ -51,6 +51,7 @@
 
 import { displayable, paceScale } from './eventRecord.js';
 import { DEFAULT_PACK } from './pack.js';
+import { OWNED_SOURCES } from './vocabulary.js';
 
 // Fallback only. A cube is named by the registrar (`label`); trimming `text` is
 // there so a cube is never empty, and it is visibly not the same thing — the same
@@ -81,7 +82,7 @@ const scaleOf = (e, kind) =>
 // `fork:` and treats a bare "stageN.slot" as a slot's own cube, so an unprefixed
 // entity id could silently collide with one of those and steal its edges — the
 // same class of fault that once crashed the map (state.js mergeNodes).
-const OWNED = new Set(['stated', 'attributed']); // see the header: what he said, or what he says of another
+const OWNED = OWNED_SOURCES; // see the header: what he said, or what he says of another (vocabulary.js)
 const KINDS = [['beat', 'beats'], ['stance', 'stances'], ['emotion', 'emotions']];
 
 export function nodesFromRecord(state, pack = DEFAULT_PACK) {

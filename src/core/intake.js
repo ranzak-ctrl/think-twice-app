@@ -21,6 +21,11 @@
 //     its answers are not turns, and no question here counts toward a stage's
 //     load guard. What the interviewer and the registrar read of it is a block of
 //     background in their prompts (renderIntake), never transcript turns.
+//     One answer is read outside the prompts: the form of address tells the
+//     check on words that are not handed back whether "את" in a REPLY is the
+//     person (session.js, addressedAsShe). The registrar's question is read the
+//     same for everyone, so whose turn it is never follows from an answer here
+//     (tests/transitions/registrar-neutrality.test.js).
 //
 // Where it lives: `state.intake` = { step, answers, done } — interview content,
 // like the transcript: in the tab's memory and the person's encrypted file only,
