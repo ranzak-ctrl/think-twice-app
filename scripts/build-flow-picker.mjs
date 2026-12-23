@@ -1,26 +1,31 @@
-// Refreshes docs/agents-flow.html — the agents' diagram, and under it the table of its
-// flows with a checkbox beside each: checking a flow leaves only its stations coloured
-// (Ran, 23.12.2026: "הממשק של בחירת ה flow צריך להיות עם הטבלה משפרטת את ה flows מתחת
-// לתרשים. ליד כל flow בטבלה למטה יהיה צקבוקס. משהו פשוט").
+// Refreshes docs/agents-flow.html — the narrow card with a checkbox beside every row of the table of
+// flows, on the canvas "לוגיקת עבודת הסוכנים" (Ran, 23.12.2026: "קנבס דינאמי כמו לוגיקת עבודת הסוכנים אבל
+// שיש בטבלה בתחתית צקבוקסים שמאפשרים להתמקד ב flow ספציפי"). Checking a flow leaves only its stations
+// coloured on the canvas itself.
 //
-// The words and the places are the canvas's, "לוגיקת עבודת הסוכנים": this script copies
-// them into the page. After any change to the canvas, save its elements to a file (the
-// canvas's `elements` collection, one JSON object a line, as the artifact server's
-// db_list writes it with as_file) and run:
+// After any change to the canvas, save its elements to a file (the canvas's `elements` collection, one
+// JSON object a line, as the artifact server's db_list writes it with as_file) and run:
 //
-//   node scripts/build-flow-picker.mjs <elements file>
+//   node scripts/build-flow-picker.mjs <elements file> [<heights file>]
 //
-// then republish the page to the same address. Which stations belong to a flow is written
-// in the page itself (FLOWS). The script fails out loud when a row of the canvas's table
-// has no stations there, or when something the page draws is gone from the canvas.
+// then republish the page to the same address: the card on the canvas runs whatever is there. What it
+// copies is how things look when nothing is checked, and how tall every row of the table is drawn, so
+// that a checkbox stands beside its row. The heights file is a JSON list with one number a row, measured
+// on the drawn canvas; without it a row whose words did not change keeps the height it had, and the page
+// works out the rest from the table's real height as it runs. Which stations belong to a flow is written
+// in the page itself (FLOWS).
+//
+// It fails out loud, and leaves the page as it was, when a row of the table has no stations there, when
+// something the page colours is gone from the canvas or has no outline (a box loses its fill only when it
+// has one), and when a flow is checked on the canvas at the moment: the faded look is not the real one.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const PAGE = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs/agents-flow.html');
-const source = process.argv[2];
-if (!source) throw new Error('usage: node scripts/build-flow-picker.mjs <elements file>');
+const [source, measured] = process.argv.slice(2);
+if (!source) throw new Error('usage: node scripts/build-flow-picker.mjs <elements file> [<heights file>]');
 
 const elements = {};
 for (const line of readFileSync(source, 'utf8').split('\n')) {
@@ -33,28 +38,39 @@ for (const line of readFileSync(source, 'utf8').split('\n')) {
 if (!Object.keys(elements).length) throw new Error(`no elements in ${source}`);
 
 const page = readFileSync(PAGE, 'utf8');
-const between = (from, to) => { const a = page.indexOf(from); const b = page.indexOf(to, a); if (a < 0 || b < 0) throw new Error(`the page lost its part "${from}"`); return [a, b]; };
-const [a, b] = between('// ── which stations each flow goes through', '// ── the words: the table of flows');
-const { MANAGED, FLOWS, litOf } = new Function(`${page.slice(a, b)}; return { MANAGED, FLOWS, litOf };`)();
+const between = (from, to) => { const a = page.indexOf(from); const b = page.indexOf(to, a); if (a < 0 || b < 0) throw new Error(`the page lost its part "${from}"`); return [a + from.length, b]; };
+const part = (from, to) => page.slice(...between(from, to));
+const { MANAGED, FLOWS, BAR, litOf } = new Function(`${part('// ── which stations each flow goes through', '// ── a row of the table')}; return { MANAGED, FLOWS, BAR, litOf };`.replace(/^[^\n]*\n/, ''))();
+const { plain, keyOf, hashOf } = new Function(`${part('// ── a row of the table, by its words', '// ── the canvas')}; return { plain, keyOf, hashOf };`.replace(/^[^\n]*\n/, ''))();
 
-// What the page names by itself: the two frames, the legend, the table with its two lines above
-// it, the graph, the agents' names and the model.
-const NAMED = ['e3', 'e4', 'e5', 'e6', 'e7', 'e8', 'e54', 'e66', 'e67', 'e68', 'e82', 'e100', 'e101'];
-const gone = [...MANAGED, ...NAMED].filter((id) => !elements[id]);
+const gone = [...MANAGED, 'e68'].filter((id) => !elements[id]);
 if (gone.length) throw new Error(`gone from the canvas: ${gone.join(' ')}`);
+if (/^#5a9b[c-f][0-9a-f]$/i.test(elements[BAR].stroke ?? '')) throw new Error('a flow is checked on the canvas now: uncheck it, and read the elements again');
+const bare = [...MANAGED].filter((id) => elements[id].type === 'shape' && !elements[id].stroke);
+if (bare.length) throw new Error(`no outline on the canvas: ${bare.join(' ')}`);
 
-// Every row of the table has its stations, and every station a flow names is there.
-const rows = Object.values(elements.e68.rows).map((r) => r.c4.match(/^([א-ת]{1,2}\d?)\.\s/)?.[1]).filter(Boolean);
-const missing = rows.filter((k) => !FLOWS[k]);
-const extra = Object.keys(FLOWS).filter((k) => !rows.includes(k));
+const table = elements.e68;
+const inOrder = (o) => Object.entries(o).sort(([, a], [, b]) => a.at - b.at);
+const cols = inOrder(table.cols), rows = inOrder(table.rows).map(([, r]) => cols.map(([c]) => r[c] ?? ''));
+const keys = rows.map(keyOf).filter(Boolean);
+const missing = keys.filter((k) => !FLOWS[k]), extra = Object.keys(FLOWS).filter((k) => !keys.includes(k));
 if (missing.length || extra.length) throw new Error(`rows with no stations: ${missing.join(' ') || '-'} · stations with no row: ${extra.join(' ') || '-'}`);
-for (const k of rows) for (const id of litOf(FLOWS[k])) if (!elements[id]) throw new Error(`${k} goes through ${id}, which is not on the canvas`);
+for (const k of keys) for (const id of litOf(FLOWS[k])) if (!elements[id]) throw new Error(`${k} goes through ${id}, which is not on the canvas`);
 
-// Fields in one fixed order, so that the page changes only where the canvas did. Links are the
-// canvas's own cards, and the page draws none.
-const inOrder = (e) => Object.fromEntries(Object.entries(e).sort(([x], [y]) => (x < y ? -1 : 1)));
-const kept = Object.fromEntries(Object.entries(elements).filter(([, e]) => e.type !== 'link').sort(([x], [y]) => x.slice(1) - y.slice(1)).map(([id, e]) => [id, inOrder(e)]));
-const OPEN = '<script id="snapshot" type="application/json">';
+const OPEN = '<script id="drawn" type="application/json">';
+const old = JSON.parse(part(OPEN, '</script>'));
+const heights = measured && JSON.parse(readFileSync(measured, 'utf8'));
+if (heights && heights.length !== rows.length) throw new Error(`${heights.length} heights for ${rows.length} rows`);
+const had = new Map((old.rows ?? []).map(([, h, hash]) => [hash, h]));
+const drawnRows = rows.map((r, i) => [keyOf(r), heights?.[i] ?? had.get(hashOf(r)), hashOf(r)]);
+const unknown = drawnRows.filter(([, h]) => h === undefined).length;
+
+const look = Object.fromEntries([...MANAGED].sort((a, b) => a.slice(1) - b.slice(1)).map((id) => {
+  const e = elements[id];
+  return [id, e.type === 'shape' ? { hollow: !!e.hollow, stroke: e.stroke } : { color: e.color ?? 'ink' }];
+}));
+const drawn = { cols: cols.map(([, c]) => c.w), rows: drawnRows.filter(([, h]) => h !== undefined), look };
+drawn.stamp = hashOf([JSON.stringify(look)]);
 const [from, to] = between(OPEN, '</script>');
-writeFileSync(PAGE, page.slice(0, from + OPEN.length) + JSON.stringify(kept).replaceAll('<', '\\u003c') + page.slice(to));
-console.log(`docs/agents-flow.html: ${rows.length} flows, ${Object.keys(kept).length} elements`);
+writeFileSync(PAGE, page.slice(0, from) + JSON.stringify(drawn).replaceAll('<', '\\u003c') + page.slice(to));
+console.log(`docs/agents-flow.html: ${keys.length} flows, ${MANAGED.size} things to colour, ${drawnRows.length} rows${unknown ? `, ${unknown} of them with no measured height` : ''}`);
