@@ -242,7 +242,7 @@ const plainWords = (n, i) => {
 // ── the list ─────────────────────────────────────────────────────────────────
 const drawList = () => {
   const list = $('list');
-  const keep = list.scrollTop;
+  const at = document.activeElement?.id;
   list.replaceChildren();
   let group = null;
   for (const f of flows) {
@@ -272,7 +272,7 @@ const drawList = () => {
     }
     list.append(box);
   }
-  list.scrollTop = keep;
+  if (at?.startsWith('flow-')) $(at)?.focus({ preventScroll: true });
   const i = flows.findIndex((f) => f.key === cur);
   $('prev').disabled = i === 0 || !flows.length;
   $('next').disabled = i === flows.length - 1 || !flows.length;
@@ -290,7 +290,17 @@ const choose = (key) => {
   if (!board) paintOwn(true); else if (asked) again = true; else paintBoard();
   drawList();
   const on = document.querySelector('.flow.on');
-  if (on && !board) on.scrollIntoView({ block: 'nearest' });
+  if (on && !board) bringIn(on);
+};
+// The chosen flow comes into the list's view, from its name down when it is taller than the view.
+// Set directly: a scrollIntoView here is dropped while the diagram's own smooth scroll is still running.
+const bringIn = (on) => {
+  const pick = $('pick');
+  const head = $('top').offsetHeight;
+  const top = on.getBoundingClientRect().top - pick.getBoundingClientRect().top + pick.scrollTop - head - 8;
+  const spare = pick.clientHeight - head - on.offsetHeight - 16;
+  if (spare < 0 || top < pick.scrollTop) pick.scrollTop = top;
+  else if (top - spare > pick.scrollTop) pick.scrollTop = top - spare;
 };
 const step = (d) => { const i = flows.findIndex((f) => f.key === cur); const f = flows[i < 0 ? (d > 0 ? 0 : flows.length - 1) : i + d]; if (f) choose(f.key); };
 $('prev').onclick = () => step(-1);
