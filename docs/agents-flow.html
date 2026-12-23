@@ -4,112 +4,103 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>תרשים הסוכנים לפי flow</title>
-<meta name="claude:search" content="A picker for the flows of the interview's agents, in Hebrew. A list of every state of the interview; choosing one keeps its stations coloured on the agents' diagram and fades the rest, and shows its steps by number. It works as a card on the agents' whiteboard, and by itself with its own copy of the diagram. Also called the flow picker or the agents' logic diagram.">
-<!-- Choosing a flow on the agents' diagram. One page, two uses. As a card on the whiteboard
-     "לוגיקת עבודת הסוכנים" it reads the board and asks it to fade every station and arrow outside the
-     chosen flow; the words of the flows are read from the board's own table as it runs. Opened by
-     itself, it draws the same diagram from the snapshot below. Which stations belong to a flow is
-     written here (FLOWS), by the numbers. -->
+<meta name="claude:search" content="The agents' diagram of the interview, in Hebrew, with the table of all its flows under it and a checkbox beside each. Checking a flow leaves only its stations and arrows coloured on the diagram and fades the rest.">
+<!-- The diagram of the canvas "לוגיקת עבודת הסוכנים", and under it its table of flows with a checkbox
+     beside each (Ran, 23.12.2026). The words and the places come from the snapshot of the canvas below,
+     written by scripts/build-flow-picker.mjs. Which stations belong to a flow is written here (FLOWS),
+     by the numbers. -->
 <style>
-:root { color-scheme: light; --bg: #f7f8fa; --surface: #ffffff; --ink: #1b2130; --muted: #5d6679; --line: #d9dee7; --hover: #eef1f6;
-  --accent: #5b3fb0; --accent-soft: #ece7fa; --new: #a8560a; --gap: #a93a6b;
-  --yellow: #ffe58f; --blue: #bcd3ff; --gray: #e3e6eb; --orange: #ffc98f; --pink: #ffc4da; --stroke-blue: #4a76d6; --fade: #d3d8e0; --board: #fbfbf9; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #14171d; --surface: #1c2028; --ink: #e8ebf2; --muted: #a2abbc; --line: #323947; --hover: #262c37;
-  --accent: #b9a4ff; --accent-soft: #2c2547; --new: #f0ad63; --gap: #f08fb5;
-  --yellow: #6b5714; --blue: #274a8c; --gray: #3a4150; --orange: #7a4a14; --pink: #7a3050; --stroke-blue: #7ea2f0; --fade: #3b4250; --board: #181b21; } }
-:root[data-theme="dark"] { color-scheme: dark; --bg: #14171d; --surface: #1c2028; --ink: #e8ebf2; --muted: #a2abbc; --line: #323947; --hover: #262c37;
-  --accent: #b9a4ff; --accent-soft: #2c2547; --new: #f0ad63; --gap: #f08fb5;
-  --yellow: #6b5714; --blue: #274a8c; --gray: #3a4150; --orange: #7a4a14; --pink: #7a3050; --stroke-blue: #7ea2f0; --fade: #3b4250; --board: #181b21; }
+:root { color-scheme: light; --bg: #fbfbf9; --surface: #ffffff; --ink: #1b2130; --muted: #5d6679; --line: #d9dee7; --hover: #f1f3f7; --group: #e9ecf1;
+  --accent: #5b3fb0; --accent-soft: #ece7fa; --on-accent: #ffffff;
+  --yellow: #ffe58f; --blue: #bcd3ff; --gray: #e3e6eb; --orange: #ffc98f; --pink: #ffc4da; --stroke-blue: #4a76d6; --fade: #cfd5de; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #181b21; --surface: #1e222b; --ink: #eceff5; --muted: #a9b2c2; --line: #343b49; --hover: #252b36; --group: #2a303c;
+  --accent: #b9a4ff; --accent-soft: #302852; --on-accent: #17131f;
+  --yellow: #6b5714; --blue: #274a8c; --gray: #3a4150; --orange: #7a4a14; --pink: #7a3050; --stroke-blue: #7ea2f0; --fade: #414959; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #181b21; --surface: #1e222b; --ink: #eceff5; --muted: #a9b2c2; --line: #343b49; --hover: #252b36; --group: #2a303c;
+  --accent: #b9a4ff; --accent-soft: #302852; --on-accent: #17131f;
+  --yellow: #6b5714; --blue: #274a8c; --gray: #3a4150; --orange: #7a4a14; --pink: #7a3050; --stroke-blue: #7ea2f0; --fade: #414959; }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew", sans-serif; display: grid; grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); }
-button { font: inherit; color: inherit; cursor: pointer; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew", sans-serif; }
+header, #flows { max-width: 1560px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
+h1, h2 { margin: 0; font-size: 1.4rem; line-height: 1.25; }
+header p, #flows > p { margin: 4px 0 0; color: var(--muted); }
+#legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .92em; }
+#legend i { display: inline-block; width: 1.5em; height: .95em; border-radius: 4px; margin-inline-end: 6px; vertical-align: -.1em; border: 1.5px solid; }
 
-#pick { min-width: 0; height: 100vh; overflow: auto; background: var(--surface); border-inline-end: 1px solid var(--line); }
-#top { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); padding: 12px 16px; display: grid; gap: 8px; }
-#top h1 { margin: 0; font-size: 1.15em; }
-.head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-#back { color: var(--accent); }
-body.board #back { display: none; }
-#top p { margin: 0; color: var(--muted); font-size: .88em; }
-#top p.bad { color: var(--gap); font-weight: 600; }
-.nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.nav button { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-weight: 600; }
-.nav button:hover:not(:disabled) { background: var(--hover); }
-.nav button:disabled { opacity: .45; cursor: default; }
-#list { padding: 4px 8px 24px; }
-#list h2 { margin: 14px 8px 4px; font-size: .84em; color: var(--muted); font-weight: 700; }
-.flow { border-radius: 10px; }
-.flow > button { width: 100%; min-height: 40px; display: grid; grid-template-columns: 2.4em minmax(0, 1fr); gap: 8px; align-items: baseline; text-align: start; background: none; border: 0; border-radius: 10px; padding: 7px 8px; }
-.flow > button:hover { background: var(--hover); }
-.flow b.key { color: var(--muted); font-weight: 700; }
-.flow small { display: block; font-size: .8em; font-weight: 600; }
-.flow small.new { color: var(--new); }
-.flow.on { background: var(--accent-soft); margin-block: 4px; }
-.flow.on > button { font-weight: 700; }
-.flow.on > button:hover { background: none; }
-.flow.on b.key { color: var(--accent); }
-.steps { list-style: none; margin: 0; padding: 0 8px 4px; display: grid; gap: 2px; }
-.steps button, .steps .say { width: 100%; display: grid; grid-template-columns: 2.4em minmax(0, 1fr); gap: 8px; text-align: start; background: none; border: 0; border-radius: 8px; padding: 5px 0; align-items: baseline; font-size: .94em; }
-.steps button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.steps .n { justify-self: start; min-width: 2.1em; padding: 0 .35em; border-radius: 999px; background: var(--accent); color: var(--surface); text-align: center; font-weight: 700; font-size: .86em; line-height: 1.6; }
-.steps .plain { color: var(--muted); }
-.facts { margin: 0; padding: 6px 16px 12px; display: grid; gap: 3px; font-size: .92em; }
-.facts b { font-weight: 700; }
-
-#stage { min-width: 0; height: 100vh; overflow: auto; background: var(--board); position: relative; }
-#zoom { position: fixed; bottom: 16px; left: 16px; z-index: 3; display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
-#zoom button { min-width: 44px; min-height: 40px; border: 0; border-radius: 8px; background: none; font-weight: 700; }
-#zoom button:hover { background: var(--hover); }
-#fit { position: relative; margin: 0 auto; }
-#draw { position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr; }
-#draw svg { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
-#draw .it { position: absolute; direction: rtl; scroll-margin: 40px 24px; }
-#draw .shape { display: grid; place-content: center; text-align: center; padding: 10px 14px; border: 2px solid transparent; transition: background-color .15s, opacity .15s; line-height: 1.35; }
-#draw .shape.pill { border-radius: 999px; padding: 4px 10px; }
-#draw .shape.rounded { border-radius: 14px; }
-#draw .shape.ellipse { border-radius: 50%; }
-#draw .shape.diamond { padding: 0 19%; }
-#draw .shape.diamond > svg { inset: 0; width: 100%; height: 100%; }
+#wrap { overflow-x: auto; padding: 14px 12px 0; }
+#draw { position: relative; margin: 0 auto; direction: ltr; }
+#draw > svg { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+#draw .it { position: absolute; direction: rtl; scroll-margin: 28px 16px; line-height: 1.34; }
+#draw .shape { display: grid; place-content: center; text-align: center; padding: 7px 9px; border: 2px solid transparent; transition: background-color .15s, opacity .15s; }
+#draw .shape.rounded { border-radius: 13px; }
+#draw .shape.ellipse { border-radius: 50%; padding: 4px 8px; }
+#draw .shape.pill { border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+#draw .shape.diamond > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #draw .shape.diamond > span { position: relative; }
-#draw .container { border: 1.5px solid var(--line); border-radius: 18px; }
-#draw .container > b { position: absolute; bottom: calc(100% + 4px); right: 6px; white-space: nowrap; font-size: 18px; }
-#draw table { border-collapse: collapse; background: var(--surface); font-size: 16px; }
-#draw td { border-bottom: 1px solid var(--line); padding: 6px 12px; text-align: right; }
-#draw .off { opacity: .38; }
-#draw .here { box-shadow: 0 0 0 6px var(--accent); }
-body.board { display: block; background: var(--surface); }
-body.board .flow > button { min-height: 48px; }
-body.board #stage { display: none; }
-body.board #pick { height: 100vh; max-height: none; border: 0; font-size: 20px; }
+#draw .container { border: 1.5px solid var(--line); border-radius: 16px; }
+#draw .container > b { position: absolute; bottom: calc(100% + 3px); right: 4px; white-space: nowrap; }
+#draw .names { border-collapse: collapse; background: var(--surface); line-height: 1.3; }
+#draw .names td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: right; }
+#draw .names tr:first-child td { font-weight: 700; background: var(--blue); }
+#draw .off { opacity: .42; }
+
+#flows { padding-top: 34px; padding-bottom: 110px; }
+#flows table { width: 100%; border-collapse: collapse; margin-top: 14px; background: var(--surface); border: 1px solid var(--line); }
+#flows th { position: sticky; top: 0; z-index: 1; background: var(--group); text-align: right; font-size: .92em; padding: 9px 12px; }
+#flows td { border-top: 1px solid var(--line); padding: 10px 12px; vertical-align: top; }
+#flows .group td { background: var(--group); font-weight: 700; padding: 8px 12px; }
+#flows .flow { cursor: pointer; }
+#flows .flow:hover { background: var(--hover); }
+#flows .flow.on { background: var(--accent-soft); }
+#flows .box { width: 46px; padding-inline-end: 0; }
+#flows input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; display: block; }
+#flows .name { width: 23%; font-weight: 600; }
+#flows .name label { cursor: pointer; }
+#flows .tag { display: block; width: fit-content; margin-top: 5px; padding: 1px 9px; border-radius: 999px; font-size: .84em; font-weight: 500; }
+#flows .calls { width: 9%; }
+#flows .sees { width: 23%; }
+#flows .steps b { color: var(--accent); }
+#flows .then { color: var(--muted); }
+
+#bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 2; display: flex; justify-content: flex-end; padding: 0 14px max(14px, env(safe-area-inset-bottom, 0px)); pointer-events: none; }
+#bar > div { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 4px 18px rgb(0 0 0 / .18); }
+#now { padding-inline-start: 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#bar button { font: inherit; color: inherit; min-height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line); background: none; cursor: pointer; white-space: nowrap; }
+#bar #go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
 @media (max-width: 760px) {
-  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48vh 52vh; }
-  #pick { height: 48vh; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  #stage { height: 52vh; }
-  #zoom { bottom: 8px; left: 8px; }
+  #flows thead { display: none; }
+  #flows table, #flows tbody { display: block; }
+  #flows tr { display: grid; grid-template-columns: 38px minmax(0, 1fr); border-top: 1px solid var(--line); padding: 10px 12px; }
+  #flows .group { display: block; padding: 0; }
+  #flows .group td { display: block; }
+  #flows .flow td { display: block; border: 0; padding: 0 0 4px; width: auto; grid-column: 2; }
+  #flows .flow .box { grid-column: 1; }
+  #flows td[data-head]::before { content: attr(data-head) ": "; color: var(--muted); }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 </style>
 </head>
 <body>
-<aside id="pick">
-  <div id="top">
-    <div class="head"><h1>בחירת flow</h1><a id="back" href="https://claude.ai/artifact/KJE7tkjoWkW3U53jkkpSaz" target="_blank" rel="noopener">לקנבס</a></div>
-    <div class="nav">
-      <button type="button" id="prev">הקודם</button>
-      <button type="button" id="next">הבא</button>
-      <button type="button" id="all">הצגת הכול</button>
-    </div>
-    <p id="say" role="status"></p>
-  </div>
-  <div id="list"></div>
-</aside>
-<main id="stage" aria-label="התרשים">
-  <div id="fit"><div id="draw"></div></div>
-  <div id="zoom"><button type="button" id="in" aria-label="הגדלה">+</button><button type="button" id="out" aria-label="הקטנה">−</button><button type="button" id="wide">כל הרוחב</button></div>
-</main>
-<script id="snapshot" type="application/json">{"e1":{"size":"title","text":"לוגיקת עבודת הסוכנים","textAlign":"right","type":"text","wrap":760,"x":-320,"y":-518},"e2":{"size":"body","text":"בתור רגיל פונים למודל שלוש פעמים: הרשם, בדיקה אם ההודעה היא תוספת לתשובה הקודמת, והמראיין של השלב. כששלב נסגר פונים עוד פעמיים: סיכום, והפתיח של המראיין הבא. מי שמחליט אם נשארים בשלב או עוברים הוא הקוד, לא המודל. הולכים לפי המספרים, מלמעלה למטה. המלבן הארוך משמאל הוא הגרף: הסיפור, מפורק לפרטים ולקשרים. הרשם כותב לתוכו בכל תור, והמראיינים מקבלים ממנו את הסיפור. המלבן הארוך מימין הוא ה-LLM: כל חץ כחול אליו הוא פנייה. מתחת לתרשים יש 31 מצבים, צעד אחר צעד: ל-25 יש מענה, ול-6 אין היום. כדי לראות מצב אחד על התרשים, בוחרים אותו ברשימה שמימין.","textAlign":"right","type":"text","wrap":760,"x":-320,"y":-440},"e3":{"h":615,"text":"פתיחה: תשאול ראשוני - מטא מידע","type":"container","w":945,"x":-385,"y":-66},"e4":{"h":3942,"text":"מהלך הראיון: ראיון חצי מובנה מנוהל ע״י 7 סוכנים","type":"container","w":945,"x":-385,"y":609},"e5":{"color":"yellow","h":44,"kind":"pill","size":"small","stroke":"#cfae00","text":"מה שהמשתמש רואה או כותב","type":"shape","w":300,"x":140,"y":-238},"e6":{"color":"blue","h":44,"kind":"pill","size":"small","stroke":"blue","text":"פנייה למודל (LLM)","type":"shape","w":288,"x":-172,"y":-238},"e7":{"color":"gray","h":44,"kind":"pill","size":"small","stroke":"#8d8d8d","text":"הקוד, לפי כללים","type":"shape","w":189,"x":-385,"y":-238},"e8":{"color":"orange","h":44,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"הוכרע, עוד לא בקוד","type":"shape","w":300,"x":140,"y":-178},"e9":{"color":"yellow","h":132,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**1 · שאלות הפתיחה**\nשש שאלות קבועות, אחת בכל פעם. כל תשובה מוקלדת עוברת קודם בדיקת מצוקה (6).","type":"shape","w":330,"x":110,"y":-23},"e10":{"color":"blue","h":152,"kind":"rounded","size":"body","stroke":"blue","text":"‏**2 · סוכן הפתיחה: Intake**\nמנהל את הפתיחה. קורא את התשובות על האירוע ועל המועד, ובודק אם הסיפור כבר התחיל. בסוף מעביר הכול לרשם.","type":"shape","w":330,"x":110,"y":173},"e12":{"color":"blue","h":148,"kind":"rounded","size":"body","stroke":"blue","text":"‏**3 · מראיין העובדות: Facts**\nפותח את הראיון. מקבל מהגרף את מה שהרשם כתב בפתיחה, ומנסח לפיו את השאלה הראשונה. היום מוצגת שאלה קבועה.","type":"shape","w":330,"x":110,"y":671},"e13":{"color":"yellow","h":104,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**4 · המשתמש**\nרואה הודעה אחת, ועונה במילים שלו.","type":"shape","w":330,"x":110,"y":883},"e14":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**6** · מצוקה חריפה?","type":"shape","w":250,"x":150,"y":1279},"e15":{"color":"yellow","h":122,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**7 · עצירה בטוחה**\nמוצגת הודעת עצירה, והראיון נגמר. לא פונים למודל.","type":"shape","w":270,"x":-320,"y":1300},"e16":{"color":"blue","h":176,"kind":"rounded","size":"body","stroke":"blue","text":"‏**8 · הרשם: Registrar**\nמפרק את התשובה לפרטים ולקשרים, וכותב אותם לגרף.\nמסכם את הגאפ: מה התחדש בתור.\nמסמן קושי: המשתמש מתוסכל, מוצף, מתחמק, בורח מהנושא או ציני.","type":"shape","w":330,"x":110,"y":1527},"e17":{"color":"gray","h":184,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**10** · חסר לרשם מידע שעושה סדר בסיפור?","type":"shape","w":290,"x":130,"y":1991},"e18":{"color":"gray","h":164,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**11 · הרשם לוקח את המושכות**\nהקוד בוחר שאלה אחת של הרשם. עד 4 תורות ברצף, ולא בשלב 7.","type":"shape","w":270,"x":-320,"y":2001},"e19":{"color":"blue","h":240,"kind":"rounded","size":"body","stroke":"blue","text":"‏**13 · המראיין של השלב, אחד מ-7**\nפנייה אחת למודל, בסדר הזה:\nא. ציון לכל נושא (0, 1, 2 או לא ידוע), לפי הסיפור המלא והמידע החדש.\nב. בחירת אסטרטגיה: מיצוי או הרחבה.\nג. ניסוח השאלה הבאה.","type":"shape","w":330,"x":110,"y":2657},"e20":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**16** · הראוטר מחליט לפי הציונים","type":"shape","w":250,"x":150,"y":3209},"e21":{"color":"gray","h":142,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**17 · נשארים בשלב**\nמתי: יש נושאים שעוד לא כוסו, או שחסר תנאי למעבר.","type":"shape","w":270,"x":-320,"y":3417},"e22":{"color":"blue","h":186,"kind":"rounded","size":"body","stroke":"blue","text":"‏**18 · השלב נסגר**\nמתי: כל הנושאים בציון 2, או שהגיע מקסימום השאלות.\nסיכום, ואז הפתיח של המראיין הבא.","type":"shape","w":270,"x":-320,"y":3623},"e23":{"color":"pink","h":122,"kind":"rounded","size":"body","stroke":"#c9527f","text":"**אין היום**\nחזרה לשלב שכבר נסגר, כשמידע חדש סותר אותו.","type":"shape","w":270,"x":-320,"y":4399},"e24":{"color":"blue","h":142,"kind":"rounded","size":"body","stroke":"blue","text":"‏**19 · שלב 7: לוח ההכרעה**\nמתי: היעד נאמר, והלוח עוד לא הוצג.","type":"shape","w":270,"x":-320,"y":3873},"e25":{"color":"gray","h":122,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**21 · סוף הראיון**\nמתי: ההכרעה חדה מול הלוח, ומבחן החבילה עבר.","type":"shape","w":270,"x":-320,"y":4249},"e26":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**14** · התשובה תקינה?","type":"shape","w":250,"x":150,"y":2961},"e27":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":110,"y":631},"e31":{"from":"e9","fromSide":"bottom","head":"both","to":"e10","toSide":"top","type":"arrow"},"e34":{"from":"e12","fromSide":"bottom","to":"e13","toSide":"top","type":"arrow"},"e35":{"from":"e13","fromSide":"bottom","to":"e56","toSide":"top","type":"arrow"},"e36":{"from":"e14","fromSide":"left","label":"כן","to":"e15","toSide":"right","type":"arrow"},"e37":{"from":"e14","fromSide":"bottom","label":"לא","to":"e16","toSide":"top","type":"arrow"},"e38":{"from":"e57","fromSide":"bottom","to":"e17","toSide":"top","type":"arrow"},"e39":{"from":"e17","fromSide":"left","label":"כן","to":"e18","toSide":"right","type":"arrow"},"e40":{"from":"e17","fromSide":"bottom","label":"לא","to":"e58","toSide":"top","type":"arrow"},"e41":{"from":"e134","fromSide":"right","label":"כן","to":"e58","toSide":"left","type":"arrow"},"e42":{"from":"e19","fromSide":"bottom","to":"e26","toSide":"top","type":"arrow"},"e43":{"from":[-350,3488],"to":"e21","toSide":"left","type":"arrow"},"e44":{"from":[-350,3716],"to":"e22","toSide":"left","type":"arrow"},"e46":{"from":[-350,3944],"to":"e24","toSide":"left","type":"arrow"},"e47":{"from":[-350,4310],"to":"e25","toSide":"left","type":"arrow"},"e48":{"from":"e21","fromSide":"right","to":"e61","toSide":"left","type":"arrow"},"e49":{"from":"e22","fromSide":"right","to":"e62","toSide":"left","type":"arrow"},"e51":{"from":"e24","fromSide":"right","to":"e63","toSide":"left","type":"arrow"},"e52":{"from":"e61","fromSide":"right","head":"none","to":[530,3488],"type":"arrow"},"e53":{"bends":["h",201],"from":"e56","label":"התשובה","to":"e58","type":"arrow"},"e54":{"color":"pink","h":44,"kind":"pill","size":"small","stroke":"#c9527f","text":"אין לזה מענה היום","type":"shape","w":288,"x":-172,"y":-178},"e55":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"היום את הגאפ מחשב הקוד","type":"shape","w":226,"x":-140,"y":1555},"e56":{"color":"gray","h":164,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**5 · הקוד אוסף את התשובה**\nמחכה 3 שניות. כמה הודעות ברצף הן תור אחד. הודעה שנשלחת בזמן שהמודל עובד מבטלת את התור, ומתחילים אותו מחדש עם הכול.","type":"shape","w":330,"x":110,"y":1051},"e57":{"color":"blue","h":160,"kind":"rounded","size":"body","stroke":"blue","text":"‏**9 · זו תוספת לתשובה הקודמת?**\nלמשל \"וגם עלבון\", אחרי שכבר נשאלה השאלה הבאה. אם כן, המראיין קולט את התוספת ושואל שוב את השאלה שלו. הבדיקה רצה יחד עם 8.","type":"shape","w":330,"x":110,"y":1767},"e58":{"color":"gray","h":284,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**12 · הקוד מרכיב את הפנייה למראיין**\nהתשובה של המשתמש, והשיחה האחרונה.\nמהגרף: הסיפור המלא, מה התחדש, ומה כבר רשום בנושאים של השלב.\nהציונים עד עכשיו.\nהקושי שסומן ב-8, וכמה תורות ברצף הוא נמשך. עוד לא בקוד.\nהנחיות: המשותפות, ושל השלב.\nשאלת הרשם, אם לא הוצגה ישר (11ב).\nחזרה לשאלה הקודמת, כשהתשובה נמשכה.","type":"shape","w":330,"x":110,"y":2259},"e59":{"color":"yellow","h":142,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**15 · תור שאבד**\nמוצגת הודעה עם כפתור \"נסה שוב\". שום דבר לא נספר, ומה שהרשם רשם נשמר.","type":"shape","w":270,"x":-320,"y":2972},"e60":{"color":"blue","h":142,"kind":"rounded","size":"body","stroke":"blue","text":"‏**20 · שלב 7: חוזרים לשלב 6**\nמתי: המשתמש רוצה גם וגם, ובאמת אפשר.","type":"shape","w":270,"x":-320,"y":4079},"e61":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** השאלה שהמראיין ניסח ב-13.","type":"shape","w":330,"x":110,"y":3440},"e62":{"color":"yellow","h":140,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג, בהודעה אחת:** סיכום קצר, ואחריו שאלת הפתיחה של השלב הבא. השאלה מ-13 לא מוצגת.","type":"shape","w":330,"x":110,"y":3646},"e63":{"color":"yellow","h":118,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** הלוח, עם האפשרויות שהמשתמש העלה, ושאלה אחת: במה הוא בוחר.","type":"shape","w":330,"x":110,"y":3885},"e64":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** הסבר קצר למה חזרנו, ושאלה.","type":"shape","w":330,"x":110,"y":4102},"e65":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** המשפט האחרון של המראיין, ואז מסך הסיום.","type":"shape","w":330,"x":110,"y":4262},"e66":{"size":"large","text":"כל המצבים, צעד אחר צעד לפי המספרים","textAlign":"right","type":"text","wrap":945,"x":-385,"y":4607},"e67":{"size":"body","text":"החץ אומר \"ואז\". מספר בלי מילים: הצעד קורה כמו בתור רגיל (שורה ד). הפניות למודל נספרות לתור אחד.","textAlign":"right","type":"text","wrap":945,"x":-385,"y":4655},"e68":{"cols":{"c1":{"at":1,"w":220},"c2":{"at":2,"w":96},"c3":{"at":3,"w":409},"c4":{"at":4,"w":220}},"fills":{"r1":{"c1":"yellow","c2":"blue"},"r13":{"c4":"orange"},"r19":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r2":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r23":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r29":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r32":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r33":{"c4":"pink"},"r34":{"c4":"pink"},"r35":{"c4":"pink"},"r36":{"c4":"pink"},"r37":{"c4":"pink"},"r38":{"c4":"pink"},"r5":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r6":{"c4":"orange"},"r8":{"c4":"orange"},"r9":{"c4":"orange"}},"rows":{"r1":{"at":1,"c1":"מה המשתמש רואה","c2":"פניות למודל","c3":"הצעדים, לפי המספרים בתרשים","c4":"המצב"},"r10":{"at":10,"c1":"שאלה אחת, על הכול","c2":"‏3, ומה שבוטל","c3":"‏4 עוד הודעה ← 5 התור שכבר יצא מתבטל, וכל ההודעות הן תור אחד ← 6 ← וממשיכים כמו בתור רגיל","c4":"ו. כמה הודעות ברצף, או הודעה בזמן שהמודל עובד"},"r11":{"at":11,"c1":"אותה שאלה, במילים חדשות","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 ← 9 כן, זו תוספת ← 10 שאלה של הרשם מחכה לתור הבא ← 12 ← 13 המראיין קולט את התוספת וחוזר לשאלה שלו ← 14 ← 16 ← 17 ← 4","c4":"ז. ההודעה היא תוספת לתשובה הקודמת"},"r12":{"at":12,"c1":"תשובה קצרה, ואחריה שאלה אחת","c2":"‏3 או 4","c3":"‏4 ← 5 ← 6 ← 8 ← 9 ← 10 ← 12 ← 13 המראיין עונה לו, ואז שואל ← 14 אם לא ענה, חוזרים ל-13 פעם אחת ← 16 ← 17 ← 4","c4":"ח. המשתמש שואל שאלה"},"r13":{"at":13,"c1":"שאלה אחת, שמתאימה למצב","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 הרשם מסמן את הקושי ← 9 ← 10 ← 12 הקוד סופר כמה תורות ברצף הוא נמשך, וקובע: שאלה פתוחה, ובבריחה שאלה סגורה ← 13 המראיין מתחשב בקושי ← 14 ← 16 ← 17 ← 4","c4":"ט. המשתמש מתוסכל, מוצף, מתחמק, בורח מהנושא או ציני"},"r14":{"at":14,"c1":"נוסח אחד: המתוקן, או הראשון אם התיקון לא טוב ממנו","c2":"‏4","c3":"‏13 ← 14 שתי שאלות, הקדמה ארוכה, שאלה שכבר נשאלה או ציטוט של נושא רגיש ← 13 תיקון אחד ← 14 ← 16","c4":"י. המראיין החזיר נוסח לא תקין"},"r15":{"at":15,"c1":"השאלה. הציונים לא משתנים בתור הזה","c2":"‏עד 5","c3":"‏13 ← 14 שלושה ניסיונות, והתשובה הראשונה היא שאלה אחת ברורה ← 16 ← 17 ← 4","c4":"יא. יש שאלה, אבל אי אפשר לקרוא את הציונים"},"r16":{"at":16,"c1":"המילים שלו נשארות, ומתחתן \"נסה שוב\"","c2":"‏עד 5","c3":"‏13 ← 14 אין מה להציג ← 15 מוצגת הודעה ← המשתמש לוחץ \"נסה שוב\" ← 5 אותן מילים, בלי לחכות ← 6 ← 9 ← 10 ← 12 ← 13. את 8 לא מפעילים שוב, אם הוא כבר רשם","c4":"יב. אין תשובה מהמודל"},"r17":{"at":17,"c1":"שאלה רגילה","c2":"‏3 או 4","c3":"‏8 שני ניסיונות, ואין עדכון ← 9 ← 10 ← 12 הסיפור בלי התשובה האחרונה ← 13 ← 14 ← 16 ← 17 ← 4. בתור הבא 8 משלים את מה שחסר","c4":"יג. הרשם נכשל"},"r18":{"at":18,"c1":"מסך הסיסמה, ואז אותו ראיון","c2":"‏0","c3":"‏8 או 13 השרת מסרב ← שום דבר לא נספר, וההודעה חוזרת לשדה הכתיבה ← מסך הסיסמה ← 4","c4":"יד. סיסמת הכניסה נדחית באמצע"},"r19":{"at":19,"c1":"","c2":"","c3":"","c4":"סוף של שלב"},"r2":{"at":2,"c1":"","c2":"","c3":"","c4":"פתיחה: תשאול ראשוני - מטא מידע"},"r20":{"at":20,"c1":"סיכום קצר ושאלת הפתיחה של השלב הבא","c2":"‏5","c3":"‏16 כל הנושאים בציון 2. בשלב 1 מספיקים 4 מתוך 5, אחרי שני תורות בלי מידע חדש. או שהגיעו ל-20 שאלות (15 בשלב 5) ← 18 סיכום, ואז המראיין הבא פותח ← 4","c4":"טו. השלב נסגר"},"r21":{"at":21,"c1":"עוד שאלה של המראיין","c2":"‏3","c3":"‏16 בשלב 1 יש דמות שלא ברור מי היא, או שבשלב 6 לא נאספה אף אפשרות ← 17 ← 4","c4":"טז. הנושאים כוסו, אבל עוד אסור לעבור"},"r22":{"at":22,"c1":"השאלה מ-13, או סיכום ומשפט קבוע","c2":"‏4 או 5","c3":"‏16 השלב אמור להיסגר ← 18 הסיכום נכשל ← 17 נשארים עוד תור ← 4. או: הפתיח נכשל ← משפט פתיחה קבוע של השלב ← 4","c4":"יז. הסיכום או הפתיח נכשלו"},"r23":{"at":23,"c1":"","c2":"","c3":"","c4":"שלב 7, ההכרעה"},"r24":{"at":24,"c1":"שאלה על היעד","c2":"‏3","c3":"‏16 ← 17 המראיין שואל על היעד ← 4","c4":"יח. היעד עוד לא נאמר"},"r25":{"at":25,"c1":"הלוח ושאלה אחת","c2":"‏4","c3":"‏16 ← 19 הלוח נכתב מהאפשרויות שנאספו ← 4","c4":"יט. היעד נאמר, או שהתשובה היא \"לא יודע\""},"r26":{"at":26,"c1":"עוד שאלה של המראיין","c2":"‏3","c3":"‏16 ← 17 ← 4","c4":"כ. עוד אין הכרעה, או שהיא מעורפלת"},"r27":{"at":27,"c1":"הסבר קצר למה חזרנו, ושאלה","c2":"‏4","c3":"‏16 ← 20 חוזרים לשלב 6 ← 4 ← 18 ← 19 לוח חדש","c4":"כא. המשתמש רוצה גם וגם, ובאמת אפשר"},"r28":{"at":28,"c1":"המשפט האחרון של המראיין, ומסך הסיום","c2":"‏3","c3":"‏16 ההכרעה חדה, ומבחן החבילה עבר ← 21","c4":"כב. הכרעה חדה"},"r29":{"at":29,"c1":"","c2":"","c3":"","c4":"עצירה ויציאה"},"r3":{"at":3,"c1":"שאלת הפתיחה הבאה","c2":"‏0","c3":"‏1 מוצגת שאלה ← 1 המשתמש עונה ← 1 השאלה הבאה","c4":"א. שאלת פתיחה רגילה"},"r30":{"at":30,"c1":"הודעת עצירה. הראיון נגמר","c2":"‏0","c3":"‏4 או 1 ← 6 כן, מיד ובלי לחכות ← 7","c4":"כג. מצוקה חריפה, גם בפתיחה"},"r31":{"at":31,"c1":"מסך הסיום","c2":"‏0","c3":"‏4 המשתמש לוחץ \"סיום\" ← מסך הסיום והקובץ. כשפותחים את הקובץ ממשיכים מ-4","c4":"כד. יציאה באמצע"},"r32":{"at":32,"c1":"","c2":"","c3":"","c4":"אין לזה מענה היום"},"r33":{"at":33,"c1":"שאלה רגילה. השלב לא נפתח מחדש","c2":"‏3","c3":"‏8 הרשם מעדכן את הגרף ← 16 לראוטר אין דרך חזרה ← 17 ← 4","c4":"כה. מידע חדש סותר שלב שכבר נסגר"},"r34":{"at":34,"c1":"עוד ועוד שאלות באותו שלב","c2":"‏3 בכל תור","c3":"‏16 \"לא ידוע\" לא נחשב כוסה ← 17 ← 4, שוב ושוב עד מקסימום השאלות, ורק אז 18","c4":"כו. המשתמש לא יודע לענות על נושא, בשלבים 2 עד 5"},"r35":{"at":35,"c1":"הראיון נתקע בשלב 4","c2":"‏3 בכל תור","c3":"‏16 בסוף שלב 4: שלב 5 תלוי בשלב 2 ← 17 ← 4, בלי סוף","c4":"כז. שלב 2 נסגר במקסימום השאלות, ונושא בו לא הושלם"},"r36":{"at":36,"c1":"הראיון נתקע בשלב 6","c2":"‏3 בכל תור","c3":"‏16 שלב 7 תלוי בשלב 6 ← 17 ← 4, בלי סוף, גם אחרי 20 שאלות","c4":"כח. נושא בשלב 6 לא הושלם"},"r37":{"at":37,"c1":"לוח ריק","c2":"‏4","c3":"‏16 הגיעו ל-20 שאלות ← 18 ← 4 ← 19 אין ממה לבנות לוח ← 4","c4":"כט. שלב 6 נסגר בלי אף אפשרות"},"r38":{"at":38,"c1":"עוד שאלות, עד שהוא לוחץ \"סיום\"","c2":"‏3 בכל תור","c3":"‏16 ← 17 ← 4, בלי מקסימום שאלות","c4":"ל. שלב 7 בלי הכרעה"},"r4":{"at":4,"c1":"השאלה הבאה. אם כבר התחיל לספר, לפניה המשפט: \"אני רוצה לשמוע הכל, אבל לפני שנתחיל אני רוצה קצת רקע\"","c2":"‏1","c3":"‏1 המשתמש עונה ← 2 סוכן הפתיחה קורא את התשובה ← 1 השאלה הבאה","c4":"ב. תשובת פתיחה על האירוע או על המועד"},"r5":{"at":5,"c1":"","c2":"","c3":"","c4":"מהלך הראיון"},"r6":{"at":6,"c1":"השאלה הראשונה על האירוע","c2":"‏2 (היום 0)","c3":"‏2 סוכן הפתיחה מסיים ומעביר הכול לרשם ← 2א הרשם מתחיל מהתשובות את הגרף ← 3 המראיין מקבל ממנו את הרקע, ומנסח את השאלה הראשונה ← 4","c4":"ג. הצעד הראשון: השרביט עובר למראיין עובדות המקרה"},"r7":{"at":7,"c1":"השאלה שהמראיין ניסח","c2":"‏3 (בתשובה הראשונה 2)","c3":"‏4 המשתמש עונה ← 5 הקוד אוסף את התשובה ← 6 אין מצוקה ← 8 הרשם מעדכן את הגרף ← 9 במקביל ל-8: זו לא תוספת לתשובה הקודמת ← 10 לרשם לא חסר מידע ← 12 הקוד מרכיב את הפנייה ← 13 המראיין נותן ציונים, בוחר אסטרטגיה ומנסח שאלה ← 14 התשובה תקינה ← 16 הראוטר בודק את הציונים ← 17 נשארים בשלב ← 4","c4":"ד. תור רגיל"},"r8":{"at":8,"c1":"שאלה שעושה סדר בסיפור","c2":"‏2 (היום 3)","c3":"‏4 ← 5 ← 6 ← 8 הרשם מגלה שחסר לו מידע, ולא מסמן קושי ← 9 ← 10 כן ← 11 הקוד בוחר שאלה אחת שלו ← 11א לא צריך את המראיין ← 11ב השאלה של הרשם מוצגת ישר ← 4","c4":"ה1. הרשם לוקח את המושכות, והשאלה שלו מוצגת ישר"},"r9":{"at":9,"c1":"שאלה שעושה סדר בסיפור, אחרי תגובה קצרה","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 הרשם מגלה שחסר לו מידע ← 9 ← 10 כן ← 11 הקוד בוחר שאלה אחת שלו ← 11א כן: המשתמש שאל משהו, או שסומן קושי, או שהניסוח לא תקין ← 12 ← 13 המראיין מתייחס למשתמש, ואז שואל במילים שלו את השאלה של הרשם ← 14 ← 16 ← 17 ← 4","c4":"ה2. הרשם לוקח את המושכות, דרך המראיין"}},"size":"body","textAlign":"right","type":"table","x":-385,"y":4713},"e69":{"from":"e56","fromSide":"bottom","to":"e14","toSide":"top","type":"arrow"},"e70":{"from":"e16","fromSide":"bottom","to":"e57","toSide":"top","type":"arrow"},"e71":{"from":"e58","fromSide":"bottom","to":"e19","toSide":"top","type":"arrow"},"e72":{"bends":["h",201],"from":"e26","label":"תיקון אחד","to":"e19","type":"arrow"},"e73":{"from":"e26","fromSide":"left","label":"אין תשובה","to":"e59","toSide":"right","type":"arrow"},"e74":{"from":"e26","fromSide":"bottom","label":"כן","to":"e20","toSide":"top","type":"arrow"},"e75":{"bends":["h",-165],"from":"e59","label":"נסה שוב","to":"e56","type":"arrow"},"e76":{"from":[-350,4150],"to":"e60","toSide":"left","type":"arrow"},"e77":{"from":"e60","fromSide":"right","to":"e64","toSide":"left","type":"arrow"},"e78":{"from":"e25","fromSide":"right","to":"e65","toSide":"left","type":"arrow"},"e79":{"from":"e62","fromSide":"right","head":"none","to":[530,3716],"type":"arrow"},"e80":{"from":"e63","fromSide":"right","head":"none","to":[530,3944],"type":"arrow"},"e81":{"from":"e64","fromSide":"right","head":"none","to":[530,4150],"type":"arrow"},"e82":{"color":"gray","h":4643,"hollow":true,"kind":"rounded","size":"body","stroke":"ink","text":"","type":"shape","w":480,"x":-980,"y":-66},"e83":{"size":"large","text":"הגרף","textAlign":"right","type":"text","wrap":440,"x":-960,"y":-48},"e84":{"size":"body","text":"‏**Knowledge graph**\nהסיפור, מפורק לפרטים ולקשרים ביניהם. נבנה לאורך כל הראיון. ממנו מצויר גם האיור.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":-4},"e85":{"size":"body","text":"**דוגמה**\nהמשתמש כתב: \"חבר שלי ביטל ברגע האחרון, ונעלבתי\". כך זה נרשם:","textAlign":"right","type":"text","wrap":440,"x":-960,"y":81},"e86":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":110,"y":349},"e87":{"size":"body","text":"**בכל תור**\nפרטים חדשים, תיקונים וקשרים. כל פרט מסומן בנושא שלו, גם כשהנושא שייך לשלב אחר.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":1583},"e88":{"size":"body","text":"**מה שלא ברור**\nשאלות שהרשם רשם. אחת מהן היא השאלה הבאה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":2061},"e89":{"size":"body","text":"**אל המראיין של השלב**\nהקוד הופך את הגרף לטקסט: הסיפור המלא, מה התחדש, ומה כבר רשום בנושאים של השלב.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":2251},"e90":{"size":"body","text":"**בסוף שלב, ובשלב 7**\nהסיפור המלא עובר לסיכום, למראיין הבא וללוח.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":3654},"e91":{"from":"e129","fromSide":"left","to":[-500,453],"type":"arrow"},"e92":{"from":[-500,745],"to":"e12","toSide":"left","type":"arrow"},"e93":{"from":"e16","fromSide":"left","to":[-500,1615],"type":"arrow"},"e94":{"from":[-500,2083],"to":"e18","toSide":"left","type":"arrow"},"e95":{"from":[-500,2283],"to":[110,2283],"type":"arrow"},"e96":{"from":[-500,3676],"to":[-320,3676],"type":"arrow"},"e97":{"from":[-500,3904],"to":[-320,3904],"type":"arrow"},"e98":{"from":[-500,4110],"to":[-320,4110],"type":"arrow"},"e99":{"size":"body","text":"**אל המראיין הראשון**\nמה שנכתב בפתיחה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":723},"e100":{"cols":{"c1":{"at":1,"w":160},"c2":{"at":2,"w":150},"c3":{"at":3,"w":60}},"fills":{"r1":{"c1":"blue","c2":"blue","c3":"blue"}},"rows":{"r1":{"at":1,"c1":"שם הסוכן","c2":"הנושא","c3":"שלב"},"r2":{"at":2,"c1":"Facts","c2":"עובדות","c3":"1"},"r3":{"at":3,"c1":"Interpretation","c2":"פרשנות","c3":"2"},"r4":{"at":4,"c1":"Emotion","c2":"רגש","c3":"3"},"r5":{"at":5,"c1":"Reaction","c2":"תגובה","c3":"4"},"r6":{"at":6,"c1":"Perspective","c2":"פרשנות חלופית","c3":"5"},"r7":{"at":7,"c1":"Alternatives","c2":"חלופות","c3":"6"},"r8":{"at":8,"c1":"Decision","c2":"הכרעה","c3":"7"}},"size":"body","textAlign":"right","type":"table","x":-318,"y":771},"e101":{"color":"blue","h":4643,"kind":"rounded","size":"body","stroke":"blue","text":"","type":"shape","w":280,"x":620,"y":-66},"e102":{"size":"large","text":"LLM","textAlign":"right","type":"text","wrap":240,"x":640,"y":-48},"e103":{"size":"body","text":"**המודל עצמו**\nכל חץ כחול הוא פנייה אליו, והתשובה חוזרת באותו חץ.","textAlign":"right","type":"text","wrap":240,"x":640,"y":-6},"e104":{"color":"blue","h":136,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**בפתיחה: Intake**\nפנייה אחת אחרי התשובה על האירוע, ואחת אחרי התשובה על המועד.","type":"shape","w":240,"x":640,"y":181},"e105":{"color":"blue","h":116,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**השאלה הראשונה: Facts**\nפנייה אחת. המראיין מנסח אותה.","type":"shape","w":240,"x":640,"y":687},"e106":{"color":"blue","h":152,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 1 בתור: הרשם**\nמעדכן את הגרף, ומסמן קושי של המשתמש. אם אי אפשר לקרוא את התשובה שלו, פונים שוב.","type":"shape","w":240,"x":640,"y":1539},"e107":{"color":"blue","h":152,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 2, יחד עם 1**\nהאם זו תוספת לתשובה הקודמת? לא נשלחת אחרי התשובה הראשונה בראיון.","type":"shape","w":240,"x":640,"y":1771},"e108":{"color":"blue","h":176,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 3: המראיין**\nציונים, אסטרטגיה ושאלה. אם התשובה לא תקינה (14), פונים שוב. לא יוצאת כשהשאלה של הרשם מוצגת ישר (11ב).","type":"shape","w":240,"x":640,"y":2631},"e109":{"color":"blue","h":128,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**השלב נסגר: עוד 2 פניות**\nסיכום, ואז הפתיח של המראיין הבא.","type":"shape","w":240,"x":640,"y":3527},"e110":{"color":"blue","h":84,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**לוח ההכרעה**\nעוד פנייה אחת.","type":"shape","w":240,"x":640,"y":3799},"e111":{"color":"blue","h":84,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**חזרה לשלב 6**\nעוד פנייה אחת.","type":"shape","w":240,"x":640,"y":4005},"e112":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":640,"y":647},"e113":{"color":"blue","from":"e10","fromSide":"right","head":"both","to":"e104","toSide":"left","type":"arrow"},"e114":{"color":"blue","from":"e12","fromSide":"right","head":"both","to":"e105","toSide":"left","type":"arrow"},"e115":{"color":"blue","from":"e16","fromSide":"right","head":"both","to":"e106","toSide":"left","type":"arrow"},"e116":{"color":"blue","from":"e57","fromSide":"right","head":"both","to":"e107","toSide":"left","type":"arrow"},"e117":{"color":"blue","from":[440,2719],"head":"both","to":"e108","toSide":"left","type":"arrow"},"e118":{"color":"blue","from":"e22","fromSide":"top","head":"both","to":"e109","toSide":"left","type":"arrow"},"e119":{"color":"blue","from":"e24","fromSide":"top","head":"both","to":"e110","toSide":"left","type":"arrow"},"e120":{"color":"blue","from":"e60","fromSide":"top","head":"both","to":"e111","toSide":"left","type":"arrow"},"e121":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"החבר","type":"shape","w":148,"x":-668,"y":166},"e122":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"ביטל ברגע האחרון","type":"shape","w":148,"x":-960,"y":166},"e123":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"המשתמש","type":"shape","w":148,"x":-668,"y":318},"e124":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"עלבון","type":"shape","w":148,"x":-960,"y":318},"e125":{"from":"e121","fromSide":"left","label":"עשה","to":"e122","toSide":"right","type":"arrow"},"e126":{"from":"e123","fromSide":"left","label":"הרגיש","to":"e124","toSide":"right","type":"arrow"},"e127":{"from":"e124","fromSide":"top","label":"על","to":"e122","toSide":"bottom","type":"arrow"},"e128":{"size":"body","text":"**בסוף הפתיחה**\nהפרטים הראשונים: מה האירוע, ומתי הוא קרה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":431},"e129":{"color":"blue","h":128,"kind":"rounded","size":"body","stroke":"blue","text":"‏**2א · הרשם: Registrar**\nמקבל את תשובות הפתיחה, ומתחיל מהן את הגרף. היום הוא מתחיל רק אחרי התשובה הראשונה בראיון.","type":"shape","w":330,"x":110,"y":389},"e130":{"color":"blue","h":116,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**בסוף הפתיחה: הרשם**\nפנייה אחת. מתחיל את הגרף מהתשובות.","type":"shape","w":240,"x":640,"y":395},"e131":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":640,"y":355},"e132":{"from":"e10","fromSide":"bottom","to":"e129","toSide":"top","type":"arrow"},"e133":{"color":"blue","from":"e129","fromSide":"right","head":"both","to":"e130","toSide":"left","type":"arrow"},"e134":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**11א** · צריך את המראיין?","type":"shape","w":250,"x":-310,"y":2319},"e135":{"color":"yellow","h":100,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**11ב · מוצג:** השאלה של הרשם, ישר. הציונים מחכים לתור הבא של המראיין.","type":"shape","w":270,"x":-320,"y":2567},"e136":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":-26,"y":2557},"e137":{"from":"e18","fromSide":"bottom","to":"e134","toSide":"top","type":"arrow"},"e138":{"from":"e134","fromSide":"bottom","label":"לא","to":"e135","toSide":"top","type":"arrow"},"e139":{"from":"e135","fromSide":"right","head":"none","to":[530,2617],"type":"arrow"},"e140":{"size":"small","text":"רק כשהמשתמש שאל משהו, כשהרשם סימן קושי (8), או כשניסוח השאלה לא תקין","textAlign":"right","type":"text","wrap":146,"x":-46,"y":2421},"e141":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"היום את הקושי מסמן המראיין","type":"shape","w":246,"x":-160,"y":1639},"e143":{"size":"large","text":"מוצג עכשיו: הכול","textAlign":"right","type":"text","wrap":600,"x":964,"y":-160},"e144":{"from":"e20","fromSide":"left","head":"none","to":[-350,3291],"type":"arrow"},"e145":{"from":[-350,3291],"head":"none","to":[-350,3488],"type":"arrow"},"e146":{"from":[-350,3488],"head":"none","to":[-350,3716],"type":"arrow"},"e147":{"from":[-350,3716],"head":"none","to":[-350,3944],"type":"arrow"},"e148":{"from":[-350,3944],"head":"none","to":[-350,4150],"type":"arrow"},"e149":{"from":[-350,4150],"head":"none","to":[-350,4310],"type":"arrow"},"e150":{"from":[530,4150],"head":"none","to":[530,3944],"type":"arrow"},"e151":{"from":[530,3944],"head":"none","to":[530,3716],"type":"arrow"},"e152":{"from":[530,3716],"head":"none","to":[530,3488],"type":"arrow"},"e153":{"from":[530,3488],"head":"none","to":[530,2617],"type":"arrow"},"e154":{"from":[530,2617],"head":"none","to":[530,935],"type":"arrow"},"e155":{"from":[530,935],"to":"e13","toSide":"right","type":"arrow"}}</script>
+<header>
+  <h1>תרשים הסוכנים לפי flow</h1>
+  <p>מתחת לתרשים יש טבלה של כל ה-flows. מסמנים flow, ורק התחנות שלו נשארות צבועות.</p>
+  <ul id="legend" aria-label="מה אומר כל צבע"></ul>
+</header>
+<main id="wrap"><div id="draw"></div></main>
+<section id="flows" aria-labelledby="title">
+  <h2 id="title"></h2>
+  <p id="how"></p>
+  <table><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<div id="bar"><div>
+  <span id="now" role="status" hidden></span>
+  <button type="button" id="go"></button>
+  <button type="button" id="clear" hidden>ניקוי הסימון</button>
+</div></div>
+
+<script id="snapshot" type="application/json">{"e1":{"size":"title","text":"לוגיקת עבודת הסוכנים","textAlign":"right","type":"text","wrap":760,"x":-320,"y":-518},"e2":{"size":"body","text":"בתור רגיל פונים למודל שלוש פעמים: הרשם, בדיקה אם ההודעה היא תוספת לתשובה הקודמת, והמראיין של השלב. כששלב נסגר פונים עוד פעמיים: סיכום, והפתיח של המראיין הבא. מי שמחליט אם נשארים בשלב או עוברים הוא הקוד, לא המודל. הולכים לפי המספרים, מלמעלה למטה. המלבן הארוך משמאל הוא הגרף: הסיפור, מפורק לפרטים ולקשרים. הרשם כותב לתוכו בכל תור, והמראיינים מקבלים ממנו את הסיפור. המלבן הארוך מימין הוא ה-LLM: כל חץ כחול אליו הוא פנייה. מתחת לתרשים יש 31 מצבים, צעד אחר צעד: ל-25 יש מענה, ול-6 אין היום. כדי לראות על התרשים מצב אחד, מסמנים אותו בטבלה שבעמוד \"תרשים הסוכנים לפי flow\". הקישור אליו ליד הטבלה.","textAlign":"right","type":"text","wrap":760,"x":-320,"y":-440},"e3":{"h":615,"text":"פתיחה: תשאול ראשוני - מטא מידע","type":"container","w":945,"x":-385,"y":-66},"e4":{"h":3942,"text":"מהלך הראיון: ראיון חצי מובנה מנוהל ע״י 7 סוכנים","type":"container","w":945,"x":-385,"y":609},"e5":{"color":"yellow","h":44,"kind":"pill","size":"small","stroke":"#cfae00","text":"מה שהמשתמש רואה או כותב","type":"shape","w":300,"x":140,"y":-238},"e6":{"color":"blue","h":44,"kind":"pill","size":"small","stroke":"blue","text":"פנייה למודל (LLM)","type":"shape","w":288,"x":-172,"y":-238},"e7":{"color":"gray","h":44,"kind":"pill","size":"small","stroke":"#8d8d8d","text":"הקוד, לפי כללים","type":"shape","w":189,"x":-385,"y":-238},"e8":{"color":"orange","h":44,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"הוכרע, עוד לא בקוד","type":"shape","w":300,"x":140,"y":-178},"e9":{"color":"yellow","h":132,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**1 · שאלות הפתיחה**\nשש שאלות קבועות, אחת בכל פעם. כל תשובה מוקלדת עוברת קודם בדיקת מצוקה (6).","type":"shape","w":330,"x":110,"y":-23},"e10":{"color":"blue","h":152,"kind":"rounded","size":"body","stroke":"blue","text":"‏**2 · סוכן הפתיחה: Intake**\nמנהל את הפתיחה. קורא את התשובות על האירוע ועל המועד, ובודק אם הסיפור כבר התחיל. בסוף מעביר הכול לרשם.","type":"shape","w":330,"x":110,"y":173},"e12":{"color":"blue","h":148,"kind":"rounded","size":"body","stroke":"blue","text":"‏**3 · מראיין העובדות: Facts**\nפותח את הראיון. מקבל מהגרף את מה שהרשם כתב בפתיחה, ומנסח לפיו את השאלה הראשונה. היום מוצגת שאלה קבועה.","type":"shape","w":330,"x":110,"y":671},"e13":{"color":"yellow","h":104,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**4 · המשתמש**\nרואה הודעה אחת, ועונה במילים שלו.","type":"shape","w":330,"x":110,"y":883},"e14":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**6** · מצוקה חריפה?","type":"shape","w":250,"x":150,"y":1279},"e15":{"color":"yellow","h":122,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**7 · עצירה בטוחה**\nמוצגת הודעת עצירה, והראיון נגמר. לא פונים למודל.","type":"shape","w":270,"x":-320,"y":1300},"e16":{"color":"blue","h":176,"kind":"rounded","size":"body","stroke":"blue","text":"‏**8 · הרשם: Registrar**\nמפרק את התשובה לפרטים ולקשרים, וכותב אותם לגרף.\nמסכם את הגאפ: מה התחדש בתור.\nמסמן קושי: המשתמש מתוסכל, מוצף, מתחמק, בורח מהנושא או ציני.","type":"shape","w":330,"x":110,"y":1527},"e17":{"color":"gray","h":184,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**10** · חסר לרשם מידע שעושה סדר בסיפור?","type":"shape","w":290,"x":130,"y":1991},"e18":{"color":"gray","h":164,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**11 · הרשם לוקח את המושכות**\nהקוד בוחר שאלה אחת של הרשם. עד 4 תורות ברצף, ולא בשלב 7.","type":"shape","w":270,"x":-320,"y":2001},"e19":{"color":"blue","h":240,"kind":"rounded","size":"body","stroke":"blue","text":"‏**13 · המראיין של השלב, אחד מ-7**\nפנייה אחת למודל, בסדר הזה:\nא. ציון לכל נושא (0, 1, 2 או לא ידוע), לפי הסיפור המלא והמידע החדש.\nב. בחירת אסטרטגיה: מיצוי או הרחבה.\nג. ניסוח השאלה הבאה.","type":"shape","w":330,"x":110,"y":2657},"e20":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**16** · הראוטר מחליט לפי הציונים","type":"shape","w":250,"x":150,"y":3209},"e21":{"color":"gray","h":142,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**17 · נשארים בשלב**\nמתי: יש נושאים שעוד לא כוסו, או שחסר תנאי למעבר.","type":"shape","w":270,"x":-320,"y":3417},"e22":{"color":"blue","h":186,"kind":"rounded","size":"body","stroke":"blue","text":"‏**18 · השלב נסגר**\nמתי: כל הנושאים בציון 2, או שהגיע מקסימום השאלות.\nסיכום, ואז הפתיח של המראיין הבא.","type":"shape","w":270,"x":-320,"y":3623},"e23":{"color":"pink","h":122,"kind":"rounded","size":"body","stroke":"#c9527f","text":"**אין היום**\nחזרה לשלב שכבר נסגר, כשמידע חדש סותר אותו.","type":"shape","w":270,"x":-320,"y":4399},"e24":{"color":"blue","h":142,"kind":"rounded","size":"body","stroke":"blue","text":"‏**19 · שלב 7: לוח ההכרעה**\nמתי: היעד נאמר, והלוח עוד לא הוצג.","type":"shape","w":270,"x":-320,"y":3873},"e25":{"color":"gray","h":122,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**21 · סוף הראיון**\nמתי: ההכרעה חדה מול הלוח, ומבחן החבילה עבר.","type":"shape","w":270,"x":-320,"y":4249},"e26":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**14** · התשובה תקינה?","type":"shape","w":250,"x":150,"y":2961},"e27":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":110,"y":631},"e31":{"from":"e9","fromSide":"bottom","head":"both","to":"e10","toSide":"top","type":"arrow"},"e34":{"from":"e12","fromSide":"bottom","to":"e13","toSide":"top","type":"arrow"},"e35":{"from":"e13","fromSide":"bottom","to":"e56","toSide":"top","type":"arrow"},"e36":{"from":"e14","fromSide":"left","label":"כן","to":"e15","toSide":"right","type":"arrow"},"e37":{"from":"e14","fromSide":"bottom","label":"לא","to":"e16","toSide":"top","type":"arrow"},"e38":{"from":"e57","fromSide":"bottom","to":"e17","toSide":"top","type":"arrow"},"e39":{"from":"e17","fromSide":"left","label":"כן","to":"e18","toSide":"right","type":"arrow"},"e40":{"from":"e17","fromSide":"bottom","label":"לא","to":"e58","toSide":"top","type":"arrow"},"e41":{"from":"e134","fromSide":"right","label":"כן","to":"e58","toSide":"left","type":"arrow"},"e42":{"from":"e19","fromSide":"bottom","to":"e26","toSide":"top","type":"arrow"},"e43":{"from":[-350,3488],"to":"e21","toSide":"left","type":"arrow"},"e44":{"from":[-350,3716],"to":"e22","toSide":"left","type":"arrow"},"e46":{"from":[-350,3944],"to":"e24","toSide":"left","type":"arrow"},"e47":{"from":[-350,4310],"to":"e25","toSide":"left","type":"arrow"},"e48":{"from":"e21","fromSide":"right","to":"e61","toSide":"left","type":"arrow"},"e49":{"from":"e22","fromSide":"right","to":"e62","toSide":"left","type":"arrow"},"e51":{"from":"e24","fromSide":"right","to":"e63","toSide":"left","type":"arrow"},"e52":{"from":"e61","fromSide":"right","head":"none","to":[530,3488],"type":"arrow"},"e53":{"bends":["h",201],"from":"e56","label":"התשובה","to":"e58","type":"arrow"},"e54":{"color":"pink","h":44,"kind":"pill","size":"small","stroke":"#c9527f","text":"אין לזה מענה היום","type":"shape","w":288,"x":-172,"y":-178},"e55":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"היום את הגאפ מחשב הקוד","type":"shape","w":226,"x":-140,"y":1555},"e56":{"color":"gray","h":164,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**5 · הקוד אוסף את התשובה**\nמחכה 3 שניות. כמה הודעות ברצף הן תור אחד. הודעה שנשלחת בזמן שהמודל עובד מבטלת את התור, ומתחילים אותו מחדש עם הכול.","type":"shape","w":330,"x":110,"y":1051},"e57":{"color":"blue","h":160,"kind":"rounded","size":"body","stroke":"blue","text":"‏**9 · זו תוספת לתשובה הקודמת?**\nלמשל \"וגם עלבון\", אחרי שכבר נשאלה השאלה הבאה. אם כן, המראיין קולט את התוספת ושואל שוב את השאלה שלו. הבדיקה רצה יחד עם 8.","type":"shape","w":330,"x":110,"y":1767},"e58":{"color":"gray","h":284,"kind":"rounded","size":"body","stroke":"#8d8d8d","text":"‏**12 · הקוד מרכיב את הפנייה למראיין**\nהתשובה של המשתמש, והשיחה האחרונה.\nמהגרף: הסיפור המלא, מה התחדש, ומה כבר רשום בנושאים של השלב.\nהציונים עד עכשיו.\nהקושי שסומן ב-8, וכמה תורות ברצף הוא נמשך. עוד לא בקוד.\nהנחיות: המשותפות, ושל השלב.\nשאלת הרשם, אם לא הוצגה ישר (11ב).\nחזרה לשאלה הקודמת, כשהתשובה נמשכה.","type":"shape","w":330,"x":110,"y":2259},"e59":{"color":"yellow","h":142,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**15 · תור שאבד**\nמוצגת הודעה עם כפתור \"נסה שוב\". שום דבר לא נספר, ומה שהרשם רשם נשמר.","type":"shape","w":270,"x":-320,"y":2972},"e60":{"color":"blue","h":142,"kind":"rounded","size":"body","stroke":"blue","text":"‏**20 · שלב 7: חוזרים לשלב 6**\nמתי: המשתמש רוצה גם וגם, ובאמת אפשר.","type":"shape","w":270,"x":-320,"y":4079},"e61":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** השאלה שהמראיין ניסח ב-13.","type":"shape","w":330,"x":110,"y":3440},"e62":{"color":"yellow","h":140,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג, בהודעה אחת:** סיכום קצר, ואחריו שאלת הפתיחה של השלב הבא. השאלה מ-13 לא מוצגת.","type":"shape","w":330,"x":110,"y":3646},"e63":{"color":"yellow","h":118,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** הלוח, עם האפשרויות שהמשתמש העלה, ושאלה אחת: במה הוא בוחר.","type":"shape","w":330,"x":110,"y":3885},"e64":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** הסבר קצר למה חזרנו, ושאלה.","type":"shape","w":330,"x":110,"y":4102},"e65":{"color":"yellow","h":96,"kind":"rounded","size":"body","stroke":"#cfae00","text":"**מוצג:** המשפט האחרון של המראיין, ואז מסך הסיום.","type":"shape","w":330,"x":110,"y":4262},"e66":{"size":"large","text":"כל המצבים, צעד אחר צעד לפי המספרים","textAlign":"right","type":"text","wrap":945,"x":-385,"y":4607},"e67":{"size":"body","text":"החץ אומר \"ואז\". מספר בלי מילים: הצעד קורה כמו בתור רגיל (שורה ד). הפניות למודל נספרות לתור אחד.","textAlign":"right","type":"text","wrap":945,"x":-385,"y":4655},"e68":{"cols":{"c1":{"at":1,"w":220},"c2":{"at":2,"w":96},"c3":{"at":3,"w":409},"c4":{"at":4,"w":220}},"fills":{"r1":{"c1":"yellow","c2":"blue"},"r13":{"c4":"orange"},"r19":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r2":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r23":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r29":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r32":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r33":{"c4":"pink"},"r34":{"c4":"pink"},"r35":{"c4":"pink"},"r36":{"c4":"pink"},"r37":{"c4":"pink"},"r38":{"c4":"pink"},"r5":{"c1":"#e6eaee","c2":"#e6eaee","c3":"#e6eaee","c4":"#e6eaee"},"r6":{"c4":"orange"},"r8":{"c4":"orange"},"r9":{"c4":"orange"}},"rows":{"r1":{"at":1,"c1":"מה המשתמש רואה","c2":"פניות למודל","c3":"הצעדים, לפי המספרים בתרשים","c4":"המצב"},"r10":{"at":10,"c1":"שאלה אחת, על הכול","c2":"‏3, ומה שבוטל","c3":"‏4 עוד הודעה ← 5 התור שכבר יצא מתבטל, וכל ההודעות הן תור אחד ← 6 ← וממשיכים כמו בתור רגיל","c4":"ו. כמה הודעות ברצף, או הודעה בזמן שהמודל עובד"},"r11":{"at":11,"c1":"אותה שאלה, במילים חדשות","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 ← 9 כן, זו תוספת ← 10 שאלה של הרשם מחכה לתור הבא ← 12 ← 13 המראיין קולט את התוספת וחוזר לשאלה שלו ← 14 ← 16 ← 17 ← 4","c4":"ז. ההודעה היא תוספת לתשובה הקודמת"},"r12":{"at":12,"c1":"תשובה קצרה, ואחריה שאלה אחת","c2":"‏3 או 4","c3":"‏4 ← 5 ← 6 ← 8 ← 9 ← 10 ← 12 ← 13 המראיין עונה לו, ואז שואל ← 14 אם לא ענה, חוזרים ל-13 פעם אחת ← 16 ← 17 ← 4","c4":"ח. המשתמש שואל שאלה"},"r13":{"at":13,"c1":"שאלה אחת, שמתאימה למצב","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 הרשם מסמן את הקושי ← 9 ← 10 ← 12 הקוד סופר כמה תורות ברצף הוא נמשך, וקובע: שאלה פתוחה, ובבריחה שאלה סגורה ← 13 המראיין מתחשב בקושי ← 14 ← 16 ← 17 ← 4","c4":"ט. המשתמש מתוסכל, מוצף, מתחמק, בורח מהנושא או ציני"},"r14":{"at":14,"c1":"נוסח אחד: המתוקן, או הראשון אם התיקון לא טוב ממנו","c2":"‏4","c3":"‏13 ← 14 שתי שאלות, הקדמה ארוכה, שאלה שכבר נשאלה או ציטוט של נושא רגיש ← 13 תיקון אחד ← 14 ← 16","c4":"י. המראיין החזיר נוסח לא תקין"},"r15":{"at":15,"c1":"השאלה. הציונים לא משתנים בתור הזה","c2":"‏עד 5","c3":"‏13 ← 14 שלושה ניסיונות, והתשובה הראשונה היא שאלה אחת ברורה ← 16 ← 17 ← 4","c4":"יא. יש שאלה, אבל אי אפשר לקרוא את הציונים"},"r16":{"at":16,"c1":"המילים שלו נשארות, ומתחתן \"נסה שוב\"","c2":"‏עד 5","c3":"‏13 ← 14 אין מה להציג ← 15 מוצגת הודעה ← המשתמש לוחץ \"נסה שוב\" ← 5 אותן מילים, בלי לחכות ← 6 ← 9 ← 10 ← 12 ← 13. את 8 לא מפעילים שוב, אם הוא כבר רשם","c4":"יב. אין תשובה מהמודל"},"r17":{"at":17,"c1":"שאלה רגילה","c2":"‏3 או 4","c3":"‏8 שני ניסיונות, ואין עדכון ← 9 ← 10 ← 12 הסיפור בלי התשובה האחרונה ← 13 ← 14 ← 16 ← 17 ← 4. בתור הבא 8 משלים את מה שחסר","c4":"יג. הרשם נכשל"},"r18":{"at":18,"c1":"מסך הסיסמה, ואז אותו ראיון","c2":"‏0","c3":"‏8 או 13 השרת מסרב ← שום דבר לא נספר, וההודעה חוזרת לשדה הכתיבה ← מסך הסיסמה ← 4","c4":"יד. סיסמת הכניסה נדחית באמצע"},"r19":{"at":19,"c1":"","c2":"","c3":"","c4":"סוף של שלב"},"r2":{"at":2,"c1":"","c2":"","c3":"","c4":"פתיחה: תשאול ראשוני - מטא מידע"},"r20":{"at":20,"c1":"סיכום קצר ושאלת הפתיחה של השלב הבא","c2":"‏5","c3":"‏16 כל הנושאים בציון 2. בשלב 1 מספיקים 4 מתוך 5, אחרי שני תורות בלי מידע חדש. או שהגיעו ל-20 שאלות (15 בשלב 5) ← 18 סיכום, ואז המראיין הבא פותח ← 4","c4":"טו. השלב נסגר"},"r21":{"at":21,"c1":"עוד שאלה של המראיין","c2":"‏3","c3":"‏16 בשלב 1 יש דמות שלא ברור מי היא, או שבשלב 6 לא נאספה אף אפשרות ← 17 ← 4","c4":"טז. הנושאים כוסו, אבל עוד אסור לעבור"},"r22":{"at":22,"c1":"השאלה מ-13, או סיכום ומשפט קבוע","c2":"‏4 או 5","c3":"‏16 השלב אמור להיסגר ← 18 הסיכום נכשל ← 17 נשארים עוד תור ← 4. או: הפתיח נכשל ← משפט פתיחה קבוע של השלב ← 4","c4":"יז. הסיכום או הפתיח נכשלו"},"r23":{"at":23,"c1":"","c2":"","c3":"","c4":"שלב 7, ההכרעה"},"r24":{"at":24,"c1":"שאלה על היעד","c2":"‏3","c3":"‏16 ← 17 המראיין שואל על היעד ← 4","c4":"יח. היעד עוד לא נאמר"},"r25":{"at":25,"c1":"הלוח ושאלה אחת","c2":"‏4","c3":"‏16 ← 19 הלוח נכתב מהאפשרויות שנאספו ← 4","c4":"יט. היעד נאמר, או שהתשובה היא \"לא יודע\""},"r26":{"at":26,"c1":"עוד שאלה של המראיין","c2":"‏3","c3":"‏16 ← 17 ← 4","c4":"כ. עוד אין הכרעה, או שהיא מעורפלת"},"r27":{"at":27,"c1":"הסבר קצר למה חזרנו, ושאלה","c2":"‏4","c3":"‏16 ← 20 חוזרים לשלב 6 ← 4 ← 18 ← 19 לוח חדש","c4":"כא. המשתמש רוצה גם וגם, ובאמת אפשר"},"r28":{"at":28,"c1":"המשפט האחרון של המראיין, ומסך הסיום","c2":"‏3","c3":"‏16 ההכרעה חדה, ומבחן החבילה עבר ← 21","c4":"כב. הכרעה חדה"},"r29":{"at":29,"c1":"","c2":"","c3":"","c4":"עצירה ויציאה"},"r3":{"at":3,"c1":"שאלת הפתיחה הבאה","c2":"‏0","c3":"‏1 מוצגת שאלה ← 1 המשתמש עונה ← 1 השאלה הבאה","c4":"א. שאלת פתיחה רגילה"},"r30":{"at":30,"c1":"הודעת עצירה. הראיון נגמר","c2":"‏0","c3":"‏4 או 1 ← 6 כן, מיד ובלי לחכות ← 7","c4":"כג. מצוקה חריפה, גם בפתיחה"},"r31":{"at":31,"c1":"מסך הסיום","c2":"‏0","c3":"‏4 המשתמש לוחץ \"סיום\" ← מסך הסיום והקובץ. כשפותחים את הקובץ ממשיכים מ-4","c4":"כד. יציאה באמצע"},"r32":{"at":32,"c1":"","c2":"","c3":"","c4":"אין לזה מענה היום"},"r33":{"at":33,"c1":"שאלה רגילה. השלב לא נפתח מחדש","c2":"‏3","c3":"‏8 הרשם מעדכן את הגרף ← 16 לראוטר אין דרך חזרה ← 17 ← 4","c4":"כה. מידע חדש סותר שלב שכבר נסגר"},"r34":{"at":34,"c1":"עוד ועוד שאלות באותו שלב","c2":"‏3 בכל תור","c3":"‏16 \"לא ידוע\" לא נחשב כוסה ← 17 ← 4, שוב ושוב עד מקסימום השאלות, ורק אז 18","c4":"כו. המשתמש לא יודע לענות על נושא, בשלבים 2 עד 5"},"r35":{"at":35,"c1":"הראיון נתקע בשלב 4","c2":"‏3 בכל תור","c3":"‏16 בסוף שלב 4: שלב 5 תלוי בשלב 2 ← 17 ← 4, בלי סוף","c4":"כז. שלב 2 נסגר במקסימום השאלות, ונושא בו לא הושלם"},"r36":{"at":36,"c1":"הראיון נתקע בשלב 6","c2":"‏3 בכל תור","c3":"‏16 שלב 7 תלוי בשלב 6 ← 17 ← 4, בלי סוף, גם אחרי 20 שאלות","c4":"כח. נושא בשלב 6 לא הושלם"},"r37":{"at":37,"c1":"לוח ריק","c2":"‏4","c3":"‏16 הגיעו ל-20 שאלות ← 18 ← 4 ← 19 אין ממה לבנות לוח ← 4","c4":"כט. שלב 6 נסגר בלי אף אפשרות"},"r38":{"at":38,"c1":"עוד שאלות, עד שהוא לוחץ \"סיום\"","c2":"‏3 בכל תור","c3":"‏16 ← 17 ← 4, בלי מקסימום שאלות","c4":"ל. שלב 7 בלי הכרעה"},"r4":{"at":4,"c1":"השאלה הבאה. אם כבר התחיל לספר, לפניה המשפט: \"אני רוצה לשמוע הכל, אבל לפני שנתחיל אני רוצה קצת רקע\"","c2":"‏1","c3":"‏1 המשתמש עונה ← 2 סוכן הפתיחה קורא את התשובה ← 1 השאלה הבאה","c4":"ב. תשובת פתיחה על האירוע או על המועד"},"r5":{"at":5,"c1":"","c2":"","c3":"","c4":"מהלך הראיון"},"r6":{"at":6,"c1":"השאלה הראשונה על האירוע","c2":"‏2 (היום 0)","c3":"‏2 סוכן הפתיחה מסיים ומעביר הכול לרשם ← 2א הרשם מתחיל מהתשובות את הגרף ← 3 המראיין מקבל ממנו את הרקע, ומנסח את השאלה הראשונה ← 4","c4":"ג. הצעד הראשון: השרביט עובר למראיין עובדות המקרה"},"r7":{"at":7,"c1":"השאלה שהמראיין ניסח","c2":"‏3 (בתשובה הראשונה 2)","c3":"‏4 המשתמש עונה ← 5 הקוד אוסף את התשובה ← 6 אין מצוקה ← 8 הרשם מעדכן את הגרף ← 9 במקביל ל-8: זו לא תוספת לתשובה הקודמת ← 10 לרשם לא חסר מידע ← 12 הקוד מרכיב את הפנייה ← 13 המראיין נותן ציונים, בוחר אסטרטגיה ומנסח שאלה ← 14 התשובה תקינה ← 16 הראוטר בודק את הציונים ← 17 נשארים בשלב ← 4","c4":"ד. תור רגיל"},"r8":{"at":8,"c1":"שאלה שעושה סדר בסיפור","c2":"‏2 (היום 3)","c3":"‏4 ← 5 ← 6 ← 8 הרשם מגלה שחסר לו מידע, ולא מסמן קושי ← 9 ← 10 כן ← 11 הקוד בוחר שאלה אחת שלו ← 11א לא צריך את המראיין ← 11ב השאלה של הרשם מוצגת ישר ← 4","c4":"ה1. הרשם לוקח את המושכות, והשאלה שלו מוצגת ישר"},"r9":{"at":9,"c1":"שאלה שעושה סדר בסיפור, אחרי תגובה קצרה","c2":"‏3","c3":"‏4 ← 5 ← 6 ← 8 הרשם מגלה שחסר לו מידע ← 9 ← 10 כן ← 11 הקוד בוחר שאלה אחת שלו ← 11א כן: המשתמש שאל משהו, או שסומן קושי, או שהניסוח לא תקין ← 12 ← 13 המראיין מתייחס למשתמש, ואז שואל במילים שלו את השאלה של הרשם ← 14 ← 16 ← 17 ← 4","c4":"ה2. הרשם לוקח את המושכות, דרך המראיין"}},"size":"body","textAlign":"right","type":"table","x":-385,"y":4713},"e69":{"from":"e56","fromSide":"bottom","to":"e14","toSide":"top","type":"arrow"},"e70":{"from":"e16","fromSide":"bottom","to":"e57","toSide":"top","type":"arrow"},"e71":{"from":"e58","fromSide":"bottom","to":"e19","toSide":"top","type":"arrow"},"e72":{"bends":["h",201],"from":"e26","label":"תיקון אחד","to":"e19","type":"arrow"},"e73":{"from":"e26","fromSide":"left","label":"אין תשובה","to":"e59","toSide":"right","type":"arrow"},"e74":{"from":"e26","fromSide":"bottom","label":"כן","to":"e20","toSide":"top","type":"arrow"},"e75":{"bends":["h",-165],"from":"e59","label":"נסה שוב","to":"e56","type":"arrow"},"e76":{"from":[-350,4150],"to":"e60","toSide":"left","type":"arrow"},"e77":{"from":"e60","fromSide":"right","to":"e64","toSide":"left","type":"arrow"},"e78":{"from":"e25","fromSide":"right","to":"e65","toSide":"left","type":"arrow"},"e79":{"from":"e62","fromSide":"right","head":"none","to":[530,3716],"type":"arrow"},"e80":{"from":"e63","fromSide":"right","head":"none","to":[530,3944],"type":"arrow"},"e81":{"from":"e64","fromSide":"right","head":"none","to":[530,4150],"type":"arrow"},"e82":{"color":"gray","h":4643,"hollow":true,"kind":"rounded","size":"body","stroke":"ink","text":"","type":"shape","w":480,"x":-980,"y":-66},"e83":{"size":"large","text":"הגרף","textAlign":"right","type":"text","wrap":440,"x":-960,"y":-48},"e84":{"size":"body","text":"‏**Knowledge graph**\nהסיפור, מפורק לפרטים ולקשרים ביניהם. נבנה לאורך כל הראיון. ממנו מצויר גם האיור.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":-4},"e85":{"size":"body","text":"**דוגמה**\nהמשתמש כתב: \"חבר שלי ביטל ברגע האחרון, ונעלבתי\". כך זה נרשם:","textAlign":"right","type":"text","wrap":440,"x":-960,"y":81},"e86":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":110,"y":349},"e87":{"size":"body","text":"**בכל תור**\nפרטים חדשים, תיקונים וקשרים. כל פרט מסומן בנושא שלו, גם כשהנושא שייך לשלב אחר.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":1583},"e88":{"size":"body","text":"**מה שלא ברור**\nשאלות שהרשם רשם. אחת מהן היא השאלה הבאה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":2061},"e89":{"size":"body","text":"**אל המראיין של השלב**\nהקוד הופך את הגרף לטקסט: הסיפור המלא, מה התחדש, ומה כבר רשום בנושאים של השלב.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":2251},"e90":{"size":"body","text":"**בסוף שלב, ובשלב 7**\nהסיפור המלא עובר לסיכום, למראיין הבא וללוח.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":3654},"e91":{"from":"e129","fromSide":"left","to":[-500,453],"type":"arrow"},"e92":{"from":[-500,745],"to":"e12","toSide":"left","type":"arrow"},"e93":{"from":"e16","fromSide":"left","to":[-500,1615],"type":"arrow"},"e94":{"from":[-500,2083],"to":"e18","toSide":"left","type":"arrow"},"e95":{"from":[-500,2283],"to":[110,2283],"type":"arrow"},"e96":{"from":[-500,3676],"to":[-320,3676],"type":"arrow"},"e97":{"from":[-500,3904],"to":[-320,3904],"type":"arrow"},"e98":{"from":[-500,4110],"to":[-320,4110],"type":"arrow"},"e99":{"size":"body","text":"**אל המראיין הראשון**\nמה שנכתב בפתיחה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":723},"e100":{"cols":{"c1":{"at":1,"w":160},"c2":{"at":2,"w":150},"c3":{"at":3,"w":60}},"fills":{"r1":{"c1":"blue","c2":"blue","c3":"blue"}},"rows":{"r1":{"at":1,"c1":"שם הסוכן","c2":"הנושא","c3":"שלב"},"r2":{"at":2,"c1":"Facts","c2":"עובדות","c3":"1"},"r3":{"at":3,"c1":"Interpretation","c2":"פרשנות","c3":"2"},"r4":{"at":4,"c1":"Emotion","c2":"רגש","c3":"3"},"r5":{"at":5,"c1":"Reaction","c2":"תגובה","c3":"4"},"r6":{"at":6,"c1":"Perspective","c2":"פרשנות חלופית","c3":"5"},"r7":{"at":7,"c1":"Alternatives","c2":"חלופות","c3":"6"},"r8":{"at":8,"c1":"Decision","c2":"הכרעה","c3":"7"}},"size":"body","textAlign":"right","type":"table","x":-318,"y":771},"e101":{"color":"blue","h":4643,"kind":"rounded","size":"body","stroke":"blue","text":"","type":"shape","w":280,"x":620,"y":-66},"e102":{"size":"large","text":"LLM","textAlign":"right","type":"text","wrap":240,"x":640,"y":-48},"e103":{"size":"body","text":"**המודל עצמו**\nכל חץ כחול הוא פנייה אליו, והתשובה חוזרת באותו חץ.","textAlign":"right","type":"text","wrap":240,"x":640,"y":-6},"e104":{"color":"blue","h":136,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**בפתיחה: Intake**\nפנייה אחת אחרי התשובה על האירוע, ואחת אחרי התשובה על המועד.","type":"shape","w":240,"x":640,"y":181},"e105":{"color":"blue","h":116,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**השאלה הראשונה: Facts**\nפנייה אחת. המראיין מנסח אותה.","type":"shape","w":240,"x":640,"y":687},"e106":{"color":"blue","h":152,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 1 בתור: הרשם**\nמעדכן את הגרף, ומסמן קושי של המשתמש. אם אי אפשר לקרוא את התשובה שלו, פונים שוב.","type":"shape","w":240,"x":640,"y":1539},"e107":{"color":"blue","h":152,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 2, יחד עם 1**\nהאם זו תוספת לתשובה הקודמת? לא נשלחת אחרי התשובה הראשונה בראיון.","type":"shape","w":240,"x":640,"y":1771},"e108":{"color":"blue","h":176,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**פנייה 3: המראיין**\nציונים, אסטרטגיה ושאלה. אם התשובה לא תקינה (14), פונים שוב. לא יוצאת כשהשאלה של הרשם מוצגת ישר (11ב).","type":"shape","w":240,"x":640,"y":2631},"e109":{"color":"blue","h":128,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**השלב נסגר: עוד 2 פניות**\nסיכום, ואז הפתיח של המראיין הבא.","type":"shape","w":240,"x":640,"y":3527},"e110":{"color":"blue","h":84,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**לוח ההכרעה**\nעוד פנייה אחת.","type":"shape","w":240,"x":640,"y":3799},"e111":{"color":"blue","h":84,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**חזרה לשלב 6**\nעוד פנייה אחת.","type":"shape","w":240,"x":640,"y":4005},"e112":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":640,"y":647},"e113":{"color":"blue","from":"e10","fromSide":"right","head":"both","to":"e104","toSide":"left","type":"arrow"},"e114":{"color":"blue","from":"e12","fromSide":"right","head":"both","to":"e105","toSide":"left","type":"arrow"},"e115":{"color":"blue","from":"e16","fromSide":"right","head":"both","to":"e106","toSide":"left","type":"arrow"},"e116":{"color":"blue","from":"e57","fromSide":"right","head":"both","to":"e107","toSide":"left","type":"arrow"},"e117":{"color":"blue","from":[440,2719],"head":"both","to":"e108","toSide":"left","type":"arrow"},"e118":{"color":"blue","from":"e22","fromSide":"top","head":"both","to":"e109","toSide":"left","type":"arrow"},"e119":{"color":"blue","from":"e24","fromSide":"top","head":"both","to":"e110","toSide":"left","type":"arrow"},"e120":{"color":"blue","from":"e60","fromSide":"top","head":"both","to":"e111","toSide":"left","type":"arrow"},"e121":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"החבר","type":"shape","w":148,"x":-668,"y":166},"e122":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"ביטל ברגע האחרון","type":"shape","w":148,"x":-960,"y":166},"e123":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"המשתמש","type":"shape","w":148,"x":-668,"y":318},"e124":{"color":"gray","h":80,"hollow":true,"kind":"ellipse","size":"body","stroke":"ink","text":"עלבון","type":"shape","w":148,"x":-960,"y":318},"e125":{"from":"e121","fromSide":"left","label":"עשה","to":"e122","toSide":"right","type":"arrow"},"e126":{"from":"e123","fromSide":"left","label":"הרגיש","to":"e124","toSide":"right","type":"arrow"},"e127":{"from":"e124","fromSide":"top","label":"על","to":"e122","toSide":"bottom","type":"arrow"},"e128":{"size":"body","text":"**בסוף הפתיחה**\nהפרטים הראשונים: מה האירוע, ומתי הוא קרה.","textAlign":"right","type":"text","wrap":440,"x":-960,"y":431},"e129":{"color":"blue","h":128,"kind":"rounded","size":"body","stroke":"blue","text":"‏**2א · הרשם: Registrar**\nמקבל את תשובות הפתיחה, ומתחיל מהן את הגרף. היום הוא מתחיל רק אחרי התשובה הראשונה בראיון.","type":"shape","w":330,"x":110,"y":389},"e130":{"color":"blue","h":116,"hollow":true,"kind":"rounded","size":"body","stroke":"blue","text":"**בסוף הפתיחה: הרשם**\nפנייה אחת. מתחיל את הגרף מהתשובות.","type":"shape","w":240,"x":640,"y":395},"e131":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":640,"y":355},"e132":{"from":"e10","fromSide":"bottom","to":"e129","toSide":"top","type":"arrow"},"e133":{"color":"blue","from":"e129","fromSide":"right","head":"both","to":"e130","toSide":"left","type":"arrow"},"e134":{"color":"gray","h":164,"kind":"diamond","size":"body","stroke":"#8d8d8d","text":"‏**11א** · צריך את המראיין?","type":"shape","w":250,"x":-310,"y":2319},"e135":{"color":"yellow","h":100,"kind":"rounded","size":"body","stroke":"#cfae00","text":"‏**11ב · מוצג:** השאלה של הרשם, ישר. הציונים מחכים לתור הבא של המראיין.","type":"shape","w":270,"x":-320,"y":2567},"e136":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"עוד לא בקוד","type":"shape","w":132,"x":-26,"y":2557},"e137":{"from":"e18","fromSide":"bottom","to":"e134","toSide":"top","type":"arrow"},"e138":{"from":"e134","fromSide":"bottom","label":"לא","to":"e135","toSide":"top","type":"arrow"},"e139":{"from":"e135","fromSide":"right","head":"none","to":[530,2617],"type":"arrow"},"e140":{"size":"small","text":"רק כשהמשתמש שאל משהו, כשהרשם סימן קושי (8), או כשניסוח השאלה לא תקין","textAlign":"right","type":"text","wrap":146,"x":-46,"y":2421},"e141":{"color":"orange","h":36,"kind":"pill","size":"small","stroke":"#cf6a3c","text":"היום את הקושי מסמן המראיין","type":"shape","w":246,"x":-160,"y":1639},"e144":{"from":"e20","fromSide":"left","head":"none","to":[-350,3291],"type":"arrow"},"e145":{"from":[-350,3291],"head":"none","to":[-350,3488],"type":"arrow"},"e146":{"from":[-350,3488],"head":"none","to":[-350,3716],"type":"arrow"},"e147":{"from":[-350,3716],"head":"none","to":[-350,3944],"type":"arrow"},"e148":{"from":[-350,3944],"head":"none","to":[-350,4150],"type":"arrow"},"e149":{"from":[-350,4150],"head":"none","to":[-350,4310],"type":"arrow"},"e150":{"from":[530,4150],"head":"none","to":[530,3944],"type":"arrow"},"e151":{"from":[530,3944],"head":"none","to":[530,3716],"type":"arrow"},"e152":{"from":[530,3716],"head":"none","to":[530,3488],"type":"arrow"},"e153":{"from":[530,3488],"head":"none","to":[530,2617],"type":"arrow"},"e154":{"from":[530,2617],"head":"none","to":[530,935],"type":"arrow"},"e155":{"from":[530,935],"to":"e13","toSide":"right","type":"arrow"}}</script>
 <script type="module">
 {
 const $ = (id) => document.getElementById(id);
@@ -138,14 +129,14 @@ const TURN = '4 5 6 8 9 10 12 13 14 16 17 4';
 const FLOWS = {
   'א': { only: '1' },
   'ב': { path: ['1 2 1'] },
-  'ג': { path: ['2 2א 3 4'], bare: '2', mark: 'new' },
+  'ג': { path: ['2 2א 3 4'], bare: '2' },
   'ד': { path: [TURN] },
-  'ה1': { path: ['4 5 6 8 9 10 11 11א 11ב 4'], mark: 'new' },
-  'ה2': { path: ['4 5 6 8 9 10 11 11א 12 13 14 16 17 4'], mark: 'new' },
+  'ה1': { path: ['4 5 6 8 9 10 11 11א 11ב 4'] },
+  'ה2': { path: ['4 5 6 8 9 10 11 11א 12 13 14 16 17 4'] },
   'ו': { path: [TURN] },
   'ז': { path: [TURN] },
   'ח': { path: [TURN, '14 13'] },
-  'ט': { path: [TURN], mark: 'new' },
+  'ט': { path: [TURN] },
   'י': { path: ['13 14 13', '14 16'] },
   'יא': { path: ['13 14 13', '14 16 17 4'] },
   'יב': { path: ['13 14 15 5 6 8 9 10 12 13'], pass: '8' },
@@ -168,7 +159,6 @@ const FLOWS = {
   'כט': { path: ['16 18 4', '16 19 4'] },
   'ל': { path: ['16 17 4'] },
 };
-const MARK = { new: 'הוכרע, עוד לא בקוד' };
 const words = (s) => (s ? s.split(' ') : []);
 const litOf = (f) => {
   const lit = new Set();
@@ -189,310 +179,201 @@ const litOf = (f) => {
   for (const id of f.cut ?? []) lit.delete(id);
   return lit;
 };
-// Everything a choice may change. The rest of the board is never touched.
+// Everything a mark may change. The rest of the diagram keeps its look.
 const MANAGED = new Set([...Object.values(AT), ...Object.values(WITH).flat(), ...Object.values(LINE).flat(), 'e53', 'e101']);
 
 // ── the words: the table of flows ────────────────────────────────────────────
-const TABLE = 'e68', SAYS = 'e143';
-const clean = (s) => String(s ?? '').replace(/[\u200e\u200f]/g, '').trim();
-const readFlows = (rows) => {
-  // Each row, from the left: what the person sees, calls, steps, name.
-  const out = [];
-  let group = '';
-  for (const r of rows.slice(1)) {
-    const [sees, calls, steps, name] = r.map(clean);
-    const m = name.match(/^([א-ת]{1,2}\d?)\.\s+(.*)$/);
-    if (!m) { group = name; continue; }
-    if (FLOWS[m[1]]) out.push({ key: m[1], name: m[2], sees, calls, steps, group, ...FLOWS[m[1]], lit: litOf(FLOWS[m[1]]) });
-  }
-  return out;
-};
-const nameOf = (items) => {
-  const by = {};
-  for (const [k, id] of Object.entries(AT)) {
-    const m = clean(items[id]?.text).replace(/\*\*/g, '').split('\n')[0].match(/^\d+[אב]?\s*·\s*(.*)$/);
-    if (m) by[k] = m[1].trim();
-  }
-  return by;
-};
-const readSteps = (text) => text.split('←').flatMap((part) => {
-  const t = part.trim();
-  const m = t.match(/^(\d+[אב]?)(?![\d])\s*([,.:])?\s*([\s\S]*)$/);
-  if (!m) return [{ say: t }];
-  if (m[2] === '.' && m[3]) return [{ n: m[1], say: '' }, { say: m[3] }];
-  return [{ n: m[1], say: m[3] }];
-});
-
-// ── what the board is, from whichever side it comes ──────────────────────────
 const SNAP = JSON.parse($('snapshot').textContent);
-let items = SNAP;            // id → element
-let flows = [];
-let names = {};
-let cur = null;              // the chosen flow's key
-let board = null;            // the live board, once it answers
-const rowsOf = (t) => (Array.isArray(t?.rows) ? t.rows : Object.values(t?.rows ?? {}).sort((a, b) => a.at - b.at).map((r) => ['c1', 'c2', 'c3', 'c4'].map((c) => r[c] ?? '')));
-const learn = () => { flows = readFlows(rowsOf(items[TABLE])); names = nameOf(items); };
-
-const plainWords = (n, i) => {
-  if (n === '4' && i) return 'חוזר למשתמש';
-  const usual = readSteps(flows.find((f) => f.key === 'ד')?.steps ?? '').find((s) => s.n === n && s.say);
-  return usual?.say ?? names[n] ?? '';
-};
-
-// ── the list ─────────────────────────────────────────────────────────────────
-const drawList = () => {
-  const list = $('list');
-  const at = document.activeElement?.id;
-  list.replaceChildren();
-  let group = null;
-  for (const f of flows) {
-    if (f.group !== group) { group = f.group; if (group) list.append(el('h2', '', group)); }
-    const on = f.key === cur;
-    const box = el('div', `flow${on ? ' on' : ''}`);
-    const b = el('button'); b.type = 'button'; b.id = `flow-${flows.indexOf(f)}`; b.setAttribute('aria-expanded', String(on));
-    const label = el('span', '', f.name);
-    if (f.mark) label.append(el('small', f.mark, MARK[f.mark]));
-    b.append(el('b', 'key', `${f.key}.`), label);
-    b.onclick = () => choose(on ? null : f.key);
-    box.append(b);
-    if (on) {
-      const ol = el('ol', 'steps');
-      readSteps(f.steps).forEach((s, i) => {
-        const li = el('li');
-        const known = s.n && AT[s.n];
-        const row = el(known ? 'button' : 'div', known ? '' : 'say');
-        row.append(s.n ? el('span', 'n', s.n) : el('span'));
-        row.append(s.say ? el('span', '', s.say) : el('span', 'plain', plainWords(s.n, i)));
-        if (known) { row.type = 'button'; row.onclick = () => goTo(AT[s.n]); }
-        li.append(row); ol.append(li);
-      });
-      const facts = el('div', 'facts');
-      for (const [k, v] of [['פניות למודל: ', f.calls], ['המשתמש רואה: ', f.sees]]) { const p = el('div'); p.append(el('b', '', k), document.createTextNode(v)); facts.append(p); }
-      box.append(ol, facts);
-    }
-    list.append(box);
+const clean = (s) => String(s ?? '').replace(/[\u200e\u200f]/g, '').trim();
+const TABLE = SNAP.e68;
+const TAGS = { orange: 'e8', pink: 'e54' };   // the canvas's own marks on a name, and their words in the legend
+const edgeOf = (e) => ({ ink: 'var(--ink)', blue: 'var(--stroke-blue)' }[e.stroke] ?? e.stroke);
+const flows = [];
+const head = {};
+{
+  // Each row of the canvas's table, from its left: what the user sees, the calls, the steps, the name.
+  const body = $('rows');
+  for (const [id, r] of Object.entries(TABLE.rows).sort(([, a], [, b]) => a.at - b.at)) {
+    const [sees, calls, steps, name] = ['c1', 'c2', 'c3', 'c4'].map((c) => clean(r[c]));
+    if (r.at === 1) { Object.assign(head, { sees, calls, steps, name }); continue; }
+    const m = name.match(/^([א-ת]{1,2}\d?)\.\s+(.*)$/);
+    const tr = el('tr');
+    body.append(tr);
+    if (!m) { tr.className = 'group'; const td = el('td', '', name); td.colSpan = 5; tr.append(td); continue; }
+    const f = { key: m[1], name: m[2], steps, tr, lit: litOf(FLOWS[m[1]]) };
+    flows.push(f);
+    tr.className = 'flow';
+    f.box = el('input'); f.box.type = 'checkbox'; f.box.id = `f-${flows.length}`;
+    const box = el('td', 'box'); box.append(f.box);
+    const label = el('label', '', `${f.key}. ${f.name}`); label.htmlFor = f.box.id;
+    const nm = el('td', 'name'); nm.append(label);
+    const tag = TAGS[TABLE.fills?.[id]?.c4];
+    if (tag) { const t = el('span', 'tag', clean(SNAP[tag].text)); t.style.background = `var(--${SNAP[tag].color})`; nm.append(t); }
+    const st = el('td', 'steps');
+    steps.split('←').forEach((part, i) => {
+      if (i) st.append(el('span', 'then', ' ← '));
+      const s = part.trim().match(/^(\d+[אב]?)(?!\d)([\s\S]*)$/);
+      if (s) st.append(el('b', '', s[1]), s[2]); else st.append(part.trim());
+    });
+    const cl = el('td', 'calls', calls), se = el('td', 'sees', sees);
+    cl.dataset.head = head.calls; se.dataset.head = head.sees;
+    tr.append(box, nm, st, cl, se);
+    f.box.onchange = () => { paint(); if (f.box.checked) { last = f; show(f); } };
+    tr.onclick = (e) => { if (!e.target.closest('input, label') && !String(getSelection())) f.box.click(); };
   }
-  if (at?.startsWith('flow-')) $(at)?.focus({ preventScroll: true });
-  const i = flows.findIndex((f) => f.key === cur);
-  $('prev').disabled = i === 0 || !flows.length;
-  $('next').disabled = i === flows.length - 1 || !flows.length;
-  $('all').disabled = cur == null;
-};
-const HINT = 'בוחרים flow, והתחנות שלו נשארות צבועות בתרשים. לחיצה על צעד מביאה אליו.';
-const say = (t, bad) => { $('say').textContent = t || HINT; $('say').classList.toggle('bad', !!bad); };
+  $('heads').append(el('th'), el('th', '', head.name), el('th', '', head.steps), el('th', '', head.calls), el('th', '', head.sees));
+  $('title').textContent = clean(SNAP.e66.text);
+  $('how').textContent = clean(SNAP.e67.text);
+  for (const id of ['e5', 'e6', 'e7', 'e8', 'e54']) { const li = el('li'), i = el('i'); i.style.background = `var(--${SNAP[id].color})`; i.style.borderColor = edgeOf(SNAP[id]); li.append(i, clean(SNAP[id].text)); $('legend').append(li); }
+}
 
-// ── choosing ─────────────────────────────────────────────────────────────────
-const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
-const chosen = () => flows.find((f) => f.key === cur) ?? null;
-const choose = (key) => {
-  if (board && !board.canChange) { say('רק מי שיכול לערוך את הקנבס יכול לבחור flow.', true); return; }
-  cur = key;
-  if (!board) paintOwn(true); else if (asked) again = true; else paintBoard();
-  drawList();
-  const on = document.querySelector('.flow.on');
-  if (on && !board) bringIn(on);
-};
-// The chosen flow comes into the list's view, from its name down when it is taller than the view.
-// Set directly: a scrollIntoView here is dropped while the diagram's own smooth scroll is still running.
-const bringIn = (on) => {
-  const pick = $('pick');
-  const head = $('top').offsetHeight;
-  const top = on.getBoundingClientRect().top - pick.getBoundingClientRect().top + pick.scrollTop - head - 8;
-  const spare = pick.clientHeight - head - on.offsetHeight - 16;
-  if (spare < 0 || top < pick.scrollTop) pick.scrollTop = top;
-  else if (top - spare > pick.scrollTop) pick.scrollTop = top - spare;
-};
-const step = (d) => { const i = flows.findIndex((f) => f.key === cur); const f = flows[i < 0 ? (d > 0 ? 0 : flows.length - 1) : i + d]; if (f) choose(f.key); };
-$('prev').onclick = () => step(-1);
-$('next').onclick = () => step(1);
-$('all').onclick = () => choose(null);
-$('pick').addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
-  if (e.key === 'Escape' && cur) choose(null);
-});
-
-// ── on the board: ask it to change the look, never the words or the places ───
-let embed = null;
-let asked = null;             // the change the board has not answered yet
-let again = false;           // chosen while waiting for that answer
-const lookOf = (id, f) => {
-  // The look with nothing chosen is the snapshot's: how each thing was drawn.
-  const base = SNAP[id];
-  if (!base) return null;
-  const pale = dark() ? '#4a5260' : '#d3d8e0';
-  if (base.type === 'arrow') return { color: !f || f.lit.has(id) ? base.color ?? 'ink' : pale };
-  // A box loses its fill on the board only if it has an outline, so every station here has one.
-  if (!f) return { hollow: !!base.hollow, stroke: base.stroke };
-  if (id === 'e101') return { hollow: true, stroke: base.stroke };
-  return f.lit.has(id) ? { hollow: false, stroke: base.stroke } : { hollow: true, stroke: pale };
-};
-const paintBoard = () => {
-  const f = chosen();
-  const change = [];
-  for (const id of MANAGED) {
-    const now = items[id];
-    if (!now || now.locked) continue;
-    const want = lookOf(id, f);
-    if (!want) continue;
-    const edit = {};
-    for (const [k, v] of Object.entries(want)) if ((now[k] ?? (k === 'color' ? 'ink' : false)) !== v) edit[k] = v;
-    if (Object.keys(edit).length) change.push({ id, ...edit });
-  }
-  const line = f ? `מוצג עכשיו: ${f.key}. ${f.name}` : 'מוצג עכשיו: הכול';
-  if (items[SAYS] && !items[SAYS].locked && clean(items[SAYS].text) !== line) change.push({ id: SAYS, text: line });
-  if (!change.length) return;
-  asked = Date.now();
-  embed.emit({ page: { ask: asked, change } });
-  say('');
-  const mine = asked;
-  setTimeout(() => { if (asked === mine) { asked = null; again = false; say('הקנבס לא ענה. אפשר ללחוץ שוב.', true); } }, 6000);
-};
-const glide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-const goTo = (id) => {
-  if (board) { embed.emit({ page: { show: id } }); return; }
-  const n = document.querySelector(`#draw [data-id="${id}"]`);
-  if (!n) return;
-  n.scrollIntoView({ block: 'center', inline: 'nearest', behavior: glide() });
-  document.querySelectorAll('#draw .here').forEach((x) => x.classList.remove('here'));
-  n.classList.add('here');
-  setTimeout(() => n.classList.remove('here'), 1600);
-};
-const hear = () => {
-  const page = embed?.input?.()?.page;
-  if (!page) return;
-  if (!board) { document.body.classList.add('board'); say(''); }
-  board = page;
-  items = Object.fromEntries((page.items ?? []).map((i) => [i.id, i]));
-  learn();
-  if (asked && page.answer?.ask === asked) {
-    asked = null;
-    if (!page.answer.took) say('הקנבס לא קיבל את השינוי. אפשר ללחוץ שוב בעוד רגע.', true);
-    else if (again) paintBoard();
-    again = false;
-  }
-  // Whoever opens the board sees which flow is shown: the line on the board says it.
-  if (!asked) { const m = clean(items[SAYS]?.text).match(/^מוצג עכשיו:\s*([א-ת]{1,2}\d?)\./); if (items[SAYS]) cur = m && FLOWS[m[1]] ? m[1] : null; }
-  if (!flows.length) say('לא נמצאה בקנבס טבלת המצבים.', true);
-  drawList();
-};
-
-// ── by itself: the same diagram, drawn here ──────────────────────────────────
-const SIZE = { small: 14, body: 16, large: 28, title: 48 };
+// ── the diagram ──────────────────────────────────────────────────────────────
+// The canvas's own drawing, with its empty columns closed up: that way the words are still large
+// enough to read when the whole width fits in a laptop's window.
+const COLS = [[-980, 196], [-500, 18], [-385, 32], [-320, 194], [-50, 120], [110, 244], [440, 82], [560, 16], [620, 188], [900, 0]];
+const BASE = COLS.reduce((s, [, w]) => s + w, 0);
+const TOP = -94, FONT = 13.5, SIZE = { small: .87, body: 1, large: 1.6 };
+const inside = Object.entries(SNAP).filter(([, e]) => ['shape', 'text', 'container'].includes(e.type) && e.y > -90 && e.y < SNAP.e4.y + SNAP.e4.h + 40);
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
 const rich = (node, text) => {
-  clean2(text).split('\n').forEach((line, i) => {
+  String(text ?? '').split('\n').forEach((line, i) => {
     if (i) node.append(el('br'));
-    line.split('**').forEach((p, j) => { if (p) node.append(j % 2 ? el('b', '', p) : document.createTextNode(p)); });
+    line.split('**').forEach((p, j) => { if (p) node.append(j % 2 ? el('b', '', p) : p); });
   });
   return node;
 };
-const clean2 = (s) => String(s ?? '');
-const X0 = -1000, Y0 = -110, W = 1920;
-let H = 0, scale = 1;
-const SVG = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
-const box = (id) => { const e = SNAP[id]; return { l: e.x, t: e.y, r: e.x + e.w, b: e.y + e.h, cx: e.x + e.w / 2, cy: e.y + e.h / 2 }; };
-const sidePoint = (b, side) => ({ left: [b.l, b.cy], right: [b.r, b.cy], top: [b.cx, b.t], bottom: [b.cx, b.b] }[side]);
-const route = (e) => {
-  const A = Array.isArray(e.from) ? null : box(e.from), B = Array.isArray(e.to) ? null : box(e.to);
-  const ac = A ? [A.cx, A.cy] : e.from, bc = B ? [B.cx, B.cy] : e.to;
-  if (e.bends) {
-    const x = ac[0] + e.bends[1];
-    const a = A ? [x > ac[0] ? A.r : A.l, ac[1]] : ac, b = B ? [x > bc[0] ? B.r : B.l, bc[1]] : bc;
-    return [a, [x, a[1]], [x, b[1]], b];
-  }
-  const a = A ? sidePoint(A, e.fromSide) : ac, b = B ? sidePoint(B, e.toSide) : bc;
-  if (a[0] === b[0] || a[1] === b[1]) return [a, b];
-  if (['top', 'bottom'].includes(e.fromSide)) return ['left', 'right'].includes(e.toSide) ? [a, [a[0], b[1]], b] : [a, [a[0], (a[1] + b[1]) / 2], [b[0], (a[1] + b[1]) / 2], b];
-  return [a, [(a[0] + b[0]) / 2, a[1]], [(a[0] + b[0]) / 2, b[1]], b];
-};
-const drawOwn = () => {
-  const root = $('draw');
-  root.replaceChildren();
-  const inside = Object.entries(SNAP).filter(([, e]) => e.type !== 'arrow' && e.y > -90 && e.y < SNAP.e4.y + SNAP.e4.h + 60);
-  H = SNAP.e82.y + SNAP.e82.h - Y0 + 24;
-  const place = (n, id, e) => { n.dataset.id = id; n.classList.add('it'); n.style.left = `${e.x - X0}px`; n.style.top = `${e.y - Y0}px`; };
-  for (const [id, e] of inside.filter(([, x]) => x.type === 'container')) { const n = el('div', 'container'); place(n, id, e); n.style.width = `${e.w}px`; n.style.height = `${e.h}px`; n.append(el('b', '', e.text)); root.append(n); }
+const NODE = {};
+{
+  const draw = $('draw');
+  const put = (n, id) => { n.dataset.id = id; n.classList.add('it'); NODE[id] = n; draw.append(n); };
+  for (const [id, e] of inside.filter(([, x]) => x.type === 'container')) { const n = el('div', 'container'); n.append(el('b', '', e.text)); put(n, id); }
   for (const [id, e] of inside.filter(([, x]) => x.type === 'shape')) {
-    const n = el('div', `shape ${e.kind}`); place(n, id, e);
-    n.style.width = `${e.w}px`; n.style.height = `${e.h}px`; n.style.fontSize = `${SIZE[e.size] ?? 15}px`;
-    if (e.kind === 'diamond') { const s = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none' }); s.append(svg('polygon', { points: '50,1 99,50 50,99 1,50', 'vector-effect': 'non-scaling-stroke' })); n.append(s); }
-    n.append(rich(el('span'), e.text)); root.append(n);
+    const n = el('div', `shape ${e.kind}`);
+    if (e.kind === 'diamond') { const s = svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none' }); s.append(svg('polygon', { points: '50,1 99,50 50,99 1,50', 'vector-effect': 'non-scaling-stroke', 'stroke-width': 2 })); n.append(s); }
+    n.append(rich(el('span'), e.text)); put(n, id);
   }
-  const lines = svg('svg', { width: W, height: H }); lines.id = 'lines'; root.append(lines);
-  for (const [id, e] of Object.entries(SNAP).filter(([, x]) => x.type === 'arrow')) {
-    const pts = route(e).map(([x, y]) => [x - X0, y - Y0]);
-    const g = svg('g', {}); g.dataset.id = id;
-    g.append(svg('path', { d: `M${pts.map((p) => p.join(' ')).join('L')}`, fill: 'none', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
-    const head = (p, q) => { const a = Math.atan2(p[1] - q[1], p[0] - q[0]); const w = (t) => [p[0] - 13 * Math.cos(a + t), p[1] - 13 * Math.sin(a + t)].join(','); g.append(svg('polygon', { points: `${p.join(',')} ${w(0.42)} ${w(-0.42)}`, stroke: 'none' })); };
-    if (e.head !== 'none') head(pts.at(-1), pts.at(-2)); if (e.head === 'both') head(pts[0], pts[1]);
-    if (e.label) {
-      let best = 0, at = pts[0];
-      for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (d > best) { best = d; at = [(pts[i][0] + pts[i - 1][0]) / 2, (pts[i][1] + pts[i - 1][1]) / 2]; } }
-      const t = svg('text', { x: at[0], y: at[1] + 5, 'text-anchor': 'middle', 'font-size': 15, 'paint-order': 'stroke', 'stroke-width': 6 }); t.textContent = e.label; g.append(t);
+  for (const [id, e] of inside.filter(([, x]) => x.type === 'text')) put(rich(el('div'), e.text), id);
+  const names = el('table', 'names');
+  for (const r of Object.values(SNAP.e100.rows).sort((a, b) => a.at - b.at)) { const tr = el('tr'); for (const c of ['c3', 'c2', 'c1']) tr.append(el('td', '', r[c])); names.append(tr); }
+  put(names, 'e100');
+}
+let lines = null;
+const layout = () => {
+  const draw = $('draw'), wide = $('wrap').clientWidth - 24;
+  const k = Math.min(1.42, Math.max(.94, wide / BASE));
+  const font = Math.min(16, FONT * k);
+  const X = (x) => { let at = 0; for (let i = 0; ; i++) { const [a, w] = COLS[i], b = COLS[i + 1][0]; if (x <= b || i === COLS.length - 2) return (at + (x - a) / (b - a) * w) * k; at += w; } };
+  draw.style.width = `${BASE * k}px`;
+  // Widths first; then one scale for all the heights, the smallest at which every box holds its words.
+  let tall = .8;
+  for (const [id, e] of [...inside, ['e100', SNAP.e100]]) {
+    const n = NODE[id], left = X(e.x), right = X(e.x + (e.w ?? e.wrap ?? 370));
+    n.style.fontSize = `${font * (e.type === 'container' ? 1.1 : e.kind === 'ellipse' ? .88 : SIZE[e.size] ?? 1)}px`;
+    n.style.height = ''; n.style.width = `${right - left}px`; n.style.left = `${left}px`; n.style.right = '';
+    if (e.type !== 'shape' || !e.text) continue;
+    if (e.kind === 'diamond') n.style.padding = `0 ${(right - left) * .17}px`;
+    if (e.kind === 'pill') { n.style.width = ''; if (e.x !== 110 && e.x !== 640) { n.style.left = ''; n.style.right = `${BASE * k - right}px`; } continue; }
+    const words = n.querySelector('span').offsetHeight;
+    tall = Math.max(tall, (e.kind === 'diamond' ? words / .4 : words + 20) / e.h);
+  }
+  const Y = (y) => (y - TOP) * tall;
+  const at = {};
+  let below = -Infinity;
+  for (const [id, e] of [...inside, ['e100', SNAP.e100]].sort(([, a], [, b]) => a.y - b.y)) {
+    const n = NODE[id];
+    let top = Y(e.y);
+    const h = e.h ? e.h * tall : n.offsetHeight;
+    // The words at the head of the graph need more lines here: what is under them makes room.
+    if (e.x > -970 && e.x < -500) { const row = Object.values(at).find((r) => r.y === e.y && r.graph); top = row ? row.t : Math.max(top, below); below = Math.max(below, top + h + (e.type === 'shape' ? 30 : 7)); }
+    n.style.top = `${top}px`; if (e.h) n.style.height = `${h}px`;
+    at[id] = { l: n.offsetLeft, r: n.offsetLeft + n.offsetWidth, t: top, b: top + h, y: e.y, graph: e.x > -970 && e.x < -500 };
+  }
+  draw.style.height = `${at.e82.b + 8}px`;
+  // The lines, between the boxes as they stand now.
+  lines?.remove();
+  lines = svg('svg', { width: BASE * k, height: at.e82.b }); draw.append(lines);
+  const mid = (b) => [(b.l + b.r) / 2, (b.t + b.b) / 2];
+  const side = (b, s) => ({ left: [b.l, mid(b)[1]], right: [b.r, mid(b)[1]], top: [mid(b)[0], b.t], bottom: [mid(b)[0], b.b] }[s]);
+  const route = (e) => {
+    const A = Array.isArray(e.from) ? null : at[e.from], B = Array.isArray(e.to) ? null : at[e.to];
+    const a0 = A ? mid(A) : [X(e.from[0]), Y(e.from[1])], b0 = B ? mid(B) : [X(e.to[0]), Y(e.to[1])];
+    if (e.bends) {
+      const s = SNAP[e.from], x = X(s.x + s.w / 2 + e.bends[1]);
+      return [[x > a0[0] ? A.r : A.l, a0[1]], [x, a0[1]], [x, b0[1]], [x > b0[0] ? B.r : B.l, b0[1]]];
     }
+    const a = A ? side(A, e.fromSide) : a0, b = B ? side(B, e.toSide) : b0;
+    if (Math.abs(a[0] - b[0]) < 1.5) return [a, [a[0], b[1]]];
+    if (Math.abs(a[1] - b[1]) < 1.5) return [a, [b[0], a[1]]];
+    if (['top', 'bottom'].includes(e.fromSide)) return ['left', 'right'].includes(e.toSide) ? [a, [a[0], b[1]], b] : [a, [a[0], (a[1] + b[1]) / 2], [b[0], (a[1] + b[1]) / 2], b];
+    return [a, [(a[0] + b[0]) / 2, a[1]], [(a[0] + b[0]) / 2, b[1]], b];
+  };
+  const ways = Object.entries(SNAP).filter(([, x]) => x.type === 'arrow').map(([id, e]) => [id, e, route(e)]);
+  for (const [id, e, pts] of ways) {
+    const g = svg('g', {}); g.dataset.id = id; NODE[id] = g;
     lines.append(g);
+    g.append(svg('path', { d: `M${pts.map((p) => p.join(' ')).join('L')}`, fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    const tip = (p, q) => { const t = Math.atan2(p[1] - q[1], p[0] - q[0]); const w = (d) => [p[0] - 11 * Math.cos(t + d), p[1] - 11 * Math.sin(t + d)].join(','); g.append(svg('polygon', { points: `${p.join(',')} ${w(0.42)} ${w(-0.42)}`, stroke: 'none' })); };
+    if (e.head !== 'none') tip(pts.at(-1), pts.at(-2));
+    if (e.head === 'both') tip(pts[0], pts[1]);
+    if (!e.label) continue;
+    // The label sits on the longest stretch of its line, clear of the boxes and of the other lines:
+    // near its middle, and on a line that goes around, near its start.
+    const t = svg('text', { 'text-anchor': 'middle', 'font-size': font, 'paint-order': 'stroke', 'stroke-width': 6 }); t.textContent = e.label; g.append(t);
+    const long = pts.slice(1).map((q, i) => [pts[i], q]).sort(([a, b], [c, d]) => Math.hypot(d[0] - c[0], d[1] - c[1]) - Math.hypot(b[0] - a[0], b[1] - a[1]))[0];
+    const half = t.getComputedTextLength() / 2 + 2, tall2 = font * .75;
+    const clear = ([x, y]) => !Object.entries(at).some(([o, z]) => SNAP[o].type === 'shape' && !SNAP[o].hollow && o !== 'e101' && x + half > z.l && x - half < z.r && y + tall2 > z.t && y - tall2 < z.b)
+      && !ways.some(([o, , w]) => o !== id && w.slice(1).some((q, i) => Math.max(w[i][0], q[0]) > x - half && Math.min(w[i][0], q[0]) < x + half && Math.max(w[i][1], q[1]) > y - tall2 && Math.min(w[i][1], q[1]) < y + tall2));
+    const spot = (d) => [long[0][0] + (long[1][0] - long[0][0]) * d, long[0][1] + (long[1][1] - long[0][1]) * d];
+    const tries = Array.from({ length: 81 }, (_, i) => (e.bends ? .06 + i * .01 : .5 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .01));
+    const [x, y] = spot(tries.find((d) => clear(spot(d))) ?? .5);
+    t.setAttribute('x', x); t.setAttribute('y', y + font * .35);
   }
-  for (const [id, e] of inside.filter(([, x]) => x.type === 'text')) { const n = el('div'); place(n, id, e); n.style.width = `${e.wrap ?? 400}px`; n.style.fontSize = `${SIZE[e.size] ?? 16}px`; n.style.lineHeight = 1.35; n.style.textAlign = 'right'; root.append(rich(n, e.text)); }
-  const t = SNAP.e100; const tb = el('table'); place(tb, 'e100', t);
-  for (const r of Object.values(t.rows).sort((a, b) => a.at - b.at)) { const tr = el('tr'); for (const c of ['c3', 'c2', 'c1']) { const d = el('td', '', r[c]); if (r.at === 1) { d.style.fontWeight = 700; d.style.background = 'var(--blue)'; } tr.append(d); } tb.append(tr); }
-  root.append(tb);
 };
-const INK = { ink: 'var(--ink)', blue: 'var(--stroke-blue)' };
-const FILL = { yellow: 'var(--yellow)', blue: 'var(--blue)', gray: 'var(--gray)', orange: 'var(--orange)', pink: 'var(--pink)' };
-const paintOwn = (move) => {
-  const f = chosen();
-  for (const n of document.querySelectorAll('#draw [data-id]')) {
-    const id = n.dataset.id, e = SNAP[id];
-    const managed = MANAGED.has(id), off = !!f && managed && !f.lit.has(id) && id !== 'e101';
+
+// ── the colours: with a flow marked, only its stations and lines keep theirs ──
+const paint = () => {
+  const on = flows.filter((f) => f.box.checked);
+  const lit = new Set(on.flatMap((f) => [...f.lit]));
+  for (const [id, n] of Object.entries(NODE)) {
+    const e = SNAP[id];
+    const off = on.length > 0 && MANAGED.has(id) && !lit.has(id) && id !== 'e101';
     if (e.type === 'arrow') {
-      const c = off ? 'var(--fade)' : INK[e.color ?? 'ink'];
+      const c = off ? 'var(--fade)' : e.color === 'blue' ? 'var(--stroke-blue)' : 'var(--ink)';
       n.style.stroke = c; n.style.fill = c;
-      const t = n.querySelector('text'); if (t) { t.style.fill = off ? 'var(--fade)' : 'var(--ink)'; t.style.stroke = 'var(--board)'; }
-      if (!off) n.parentNode.append(n);   // the chosen line stays on top of the faded ones
+      const t = n.querySelector('text'); if (t) { t.style.fill = c; t.style.stroke = 'var(--bg)'; }
+      if (!off) lines.append(n);   // a line that keeps its colour lies over the faded ones
     } else if (e.type === 'shape') {
-      const hollow = f && managed ? id === 'e101' || off : !!e.hollow;
-      const fill = hollow ? 'transparent' : FILL[e.color] ?? e.color;
-      const edge = off ? 'var(--fade)' : e.stroke ? INK[e.stroke] ?? e.stroke : 'transparent';
+      const bare = on.length && MANAGED.has(id) ? off || id === 'e101' : e.hollow;
+      const fill = bare ? 'transparent' : `var(--${e.color})`;
+      const edge = off ? 'var(--fade)' : e.stroke ? edgeOf(e) : 'transparent';
       const d = n.querySelector('polygon');
-      if (d) { d.style.fill = fill; d.style.stroke = off ? 'var(--fade)' : e.stroke ? INK[e.stroke] ?? e.stroke : 'transparent'; d.style.strokeWidth = 2; } else { n.style.background = fill; n.style.borderColor = edge; }
+      if (d) { d.style.fill = fill; d.style.stroke = edge; } else { n.style.background = fill; n.style.borderColor = edge; }
       n.classList.toggle('off', off);
     }
   }
-  if (move && f) {
-    const first = readSteps(f.steps).find((x) => AT[x.n]);
-    document.querySelector(`#draw [data-id="${first ? AT[first.n] : [...f.lit][0]}"]`)?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: glide() });
-  }
+  for (const f of flows) f.tr.classList.toggle('on', f.box.checked);
+  $('now').hidden = $('clear').hidden = !on.length;
+  $('now').textContent = on.length > 1 ? `${on.length} flows: ${on.map((f) => f.key).join(', ')}` : on.length ? `${on[0].key}. ${on[0].name}` : '';
 };
-// Reading right to left, the scroll starts at the right edge: the model, then the interview's columns.
-let sized = 'main';
-const size = (to, how) => {
-  const st = $('stage');
-  const y = (st.scrollTop + st.clientHeight / 2) / scale, x = (st.clientWidth / 2 - st.scrollLeft) / scale;
-  scale = Math.min(1.8, Math.max(0.25, to)); sized = how;
-  $('draw').style.transform = `scale(${scale})`; $('fit').style.width = `${W * scale}px`; $('fit').style.height = `${H * scale}px`;
-  st.scrollTop = y * scale - st.clientHeight / 2;
-  st.scrollLeft = how === 'free' ? st.clientWidth / 2 - x * scale : 0;
+
+// ── between the table and the diagram ────────────────────────────────────────
+let last = null;             // the flow marked last
+const slide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+const show = (f) => { const n = f.steps.match(/\d+[אב]?/)?.[0]; NODE[AT[n] ?? [...f.lit][0]].scrollIntoView({ block: 'start', inline: 'center', behavior: slide() }); };
+const atTable = () => $('flows').getBoundingClientRect().top < innerHeight / 2;
+const label = () => { $('go').textContent = atTable() ? 'לתרשים' : 'לטבלה'; };
+$('go').onclick = () => {
+  const f = last?.box.checked ? last : null;
+  if (!atTable()) (f?.tr ?? $('flows')).scrollIntoView({ block: f ? 'center' : 'start', behavior: slide() });
+  else if (f) show(f); else scrollTo({ top: 0, behavior: slide() });
 };
-const room = () => $('stage').clientWidth;
-const fitMain = () => size(Math.max(0.6, room() / (X0 + W - SNAP.e4.x + 24)), 'main');
-const fitAll = () => size(room() / W, 'all');
-$('in').onclick = () => size(scale * 1.2, 'free');
-$('out').onclick = () => size(scale / 1.2, 'free');
-$('wide').onclick = () => (sized === 'all' ? fitMain() : fitAll());
+$('clear').onclick = () => { for (const f of flows) f.box.checked = false; paint(); };
 
-learn(); drawOwn(); paintOwn(); fitMain(); say(''); drawList();
-addEventListener('resize', () => { if (!board && sized !== 'free') (sized === 'all' ? fitAll : fitMain)(); });
-
-// The board, if this page stands on one. It may answer late, or never.
-(async () => {
-  try {
-    embed = await window.claude?.use?.('embed');
-    if (!embed) return;
-    embed.onInput?.(hear);
-    hear();
-    if (embed.input?.() && !board) { embed.emit({ page: { want: true } }); say('עוד אין חיבור לקנבס. כשמופיעה בקשה לחבר, מאשרים אותה.', true); }
-  } catch { /* by itself */ }
-})();
+layout(); paint(); label();
+addEventListener('scroll', label, { passive: true });
+let width = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; layout(); paint(); } label(); });
 }
 </script>
 </body>
