@@ -106,6 +106,7 @@ a { color: var(--accent); }
 .flowgrid .part { padding: 2px 8px 5px; text-align: center; font: 1rem/1.35 var(--font-display); color: var(--accent); border-bottom: 3px solid currentColor; }
 .flowgrid .part.intake { color: var(--ok); }
 .flowgrid .blank { min-width: 0; }
+.flowgrid .open { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--line); }
 .scell.stage .agent { display: block; font-weight: 700; font-size: .95rem; color: var(--ink); }
 .scell.stage.long .agent { font-size: .86rem; }
 .flowgrid .scell.move { background: var(--surface); }
@@ -200,6 +201,7 @@ a { color: var(--accent); }
   // The interims of 22.12.2026 that wait for Natali (docs/questions-for-natali.md).
   const NATALI = {
     'intake.responded': '§25 שאלה 8',
+    'intake.optional': '§25 שאלה 10',
     'stage2.wound': '§28 שאלה 1',
     'stage2.adhd_pattern': '§28 שאלה 4',
     'stage3.intensity': '§28 שאלה 2א',
@@ -334,7 +336,7 @@ a { color: var(--accent); }
     ];
 
     const must = [
-      ...intakeCell('must', ul(['תשובה לכל שאלה (מילים, או בחירה)', 'כל תשובה מוקלדת עוברת קודם בדיקת בטיחות'])),
+      ...intakeCell('must', ul(['תשובה לכל שאלה (מילים, או בחירה)', `על אילו שאלות אפשר יהיה לדלג?${askChip('intake.optional')}`, 'כל תשובה מוקלדת עוברת קודם בדיקת בטיחות'])),
       ...info.map((x) => {
         const { s, n, k } = x;
         if (x.decision) {
@@ -475,7 +477,7 @@ a { color: var(--accent); }
           ...info.map(({ s }) => cell('goal', esc(goalOf(s)))),
         ]) +
         row('הנושאים', 'מה שהמראיין צריך לכסות', [
-          ...intakeCell('topics', intake && ul(intake.questions.map((q) => esc(q.label)))),
+          ...intakeCell('topics', intake && `${ul(intake.questions.map((q) => esc(q.label)))}<p class="open">אילו חובה, ועל אילו אפשר לדלג? <span class="chip ask">להכריע עם נטלי</span></p>`),
           ...info.map(({ s }) => cell('topics', ul(s.slots.map((sl) => ({ c: sl.barred ? 'barred' : '', h: esc(topicOf(s, sl)) }))))),
         ]) +
         row('סף המעבר', 'המראיין נותן ציון לכל נושא, והקוד מעביר שלב', [
@@ -512,7 +514,7 @@ a { color: var(--accent); }
       `<p><b>שאלה</b> = כל תור של המראיין בשלב, גם כשהוא שואל בשם הרשם${rules.registrarAskStreak ? ` (עד ${rules.registrarAskStreak} ברצף, עד ${rules.registrarAsksPerKind} מאותו סוג בשלב, לא בשלב ההכרעה)` : ''}. תור שקריאת המודל בו נכשלה לא נספר. "תור בלי מידע חדש" נספר רק כשהמעריך דיווח עליו.</p>`,
       '<p><b>בכל מעבר:</b> סיכום קצר במילים של האדם ופתיח לשלב הבא עם שאלה אחת, באותה הודעה ובלי אישור. מידע שסותר משהו שנסגר פותח את השלב מחדש, עם פתיח שמסביר למה חוזרים.</p>',
       `<p><b>בהרצות:</b> ראיון שלם מול המודל האמיתי עם מרואיין מדומה ("אבי", ${RUNS.date}). Haiku 5.5: הריצה שהגיעה להכרעה, 88 תורות (ריצה קודמת נתקעה בשלב 4). Sonnet 5.5: שתי ריצות, 25 ו-29 תורות, כל המעברים על כיסוי.</p>`,
-      `<p><b>עוד לא בקוד</b>, הוחלט ב-23.12 על גבי <a href="https://claude.ai/artifact/KJE7tkjoWkW3U53jkkpSaz">תרשים עבודת הסוכנים</a>: Facts מנסח את השאלה הראשונה לפי תשובות הפתיחה · הרשם עובד כבר מהפתיחה, וכותב בעצמו מה התחדש בכל תור · השאלה של הרשם מוצגת ישר, חוץ ממקרים שבהם המרואיין שאל משהו, סומן קושי, או שהניסוח לא תקין. בתור כזה אין ציונים, ולכן השלב לא נסגר בו · הרשם מסמן קושי במקום המראיין, והקוד סופר כמה תורות ברצף הוא נמשך.</p>`,
+      `<p><b>עוד לא בקוד</b>, הוחלט ב-23.12 על גבי <a href="https://claude.ai/artifact/KJE7tkjoWkW3U53jkkpSaz">תרשים עבודת הסוכנים</a>: שאלות הפתיחה כתובות בהנחיות של Intake, ולכל שאלה רשום אם היא חובה או רשות (אילו מהן: להכריע עם נטלי) · Facts מנסח את השאלה הראשונה לפי תשובות הפתיחה · הרשם עובד כבר מהפתיחה, וכותב בעצמו מה התחדש בכל תור · השאלה של הרשם מוצגת ישר, חוץ ממקרים שבהם המרואיין שאל משהו, סומן קושי, או שהניסוח לא תקין. בתור כזה אין ציונים, ולכן השלב לא נסגר בו · הרשם מסמן קושי במקום המראיין, והקוד סופר כמה תורות ברצף הוא נמשך.</p>`,
       '<p><b>מול הפרוטוקול:</b> ההשוואה לפרוטוקול ולהגדרות של נטלי מ-23.11, וההצעה לכלל לכל שלב, במסמך <a href="https://claude.ai/artifact/Qktqbsnpyc9NcownLAcnjh">שלבי הראיון וכללי המעבר</a>.</p>',
     ].join('');
   };
