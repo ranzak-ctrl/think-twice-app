@@ -33,7 +33,10 @@ h1 { margin: 0; font: 400 clamp(1.7rem, 1.3rem + 1.2vw, 2.2rem)/1.2 var(--displa
 .lede { margin: 6px 0 0; max-width: 105ch; }
 .after { margin: 0; color: var(--soft); font-size: .92rem; display: flex; flex-wrap: wrap; gap: 4px 22px; }
 
-/* The table: --r/--c/--w place a piece on a wide screen, --tr/--tc/--th on a narrower one, where it turns on its side. */
+/* The table: --r/--c/--w place each piece. The interviewers are the columns at every width, their names on top
+   (Ran, 24.12.2026). Beside an open chat the page is about 800px wide: there the name of each row moves above
+   its row, so that all eight columns fit; narrower still, the table scrolls sideways. Only a phone shows one
+   interviewer after another (--o). */
 .grid { display: grid; gap: 8px; grid-template-columns: 7.4rem repeat(8, minmax(0, 1fr)); }
 .grid > * { grid-row: var(--r); grid-column: var(--c) / span var(--w, 1); }
 .part { text-align: center; font: 1.05rem/1.35 var(--display); color: var(--blue); padding: 2px 6px 6px; border-bottom: 3px solid currentColor; align-self: end; }
@@ -41,10 +44,11 @@ h1 { margin: 0; font: 400 clamp(1.7rem, 1.3rem + 1.2vw, 2.2rem)/1.2 var(--displa
 .rowlab { padding: 7px 0 0; border-top: 3px solid var(--line); font-weight: 700; line-height: 1.35; }
 .rowlab small { display: block; margin-top: 2px; font-weight: 400; font-size: .82rem; color: var(--soft); }
 
-.cell { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px 5px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
-.cell:hover, .cell:focus-within { border-color: var(--blue); box-shadow: 0 2px 12px rgb(43 74 173 / .2); }
+/* Every cell is as high as the cells of the topics (Ran, 24.12.2026), and the words fill it. */
+.cell { height: 166px; display: flex; flex-direction: column; gap: 4px; padding: 8px 11px 6px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+.cell:hover, .cell:focus-visible { border-color: var(--blue); box-shadow: 0 2px 12px rgb(43 74 173 / .2); }
 .cell .lab { display: none; font-weight: 700; font-size: .92rem; color: var(--soft); }
-.txt { --n: 3; max-height: calc(var(--n) * 1.5em); overflow: hidden; font-size: .95rem; line-height: 1.5; overflow-wrap: break-word; }
+.txt { flex: 0 1 auto; min-height: 0; margin-inline-start: -5px; padding-inline-start: 5px; overflow: hidden; font-size: .95rem; line-height: 1.5; overflow-wrap: break-word; } /* the 5px keep the bullets whole */
 .cut .txt { -webkit-mask-image: linear-gradient(#000 calc(100% - 1.4em), rgb(0 0 0 / .35)); mask-image: linear-gradient(#000 calc(100% - 1.4em), rgb(0 0 0 / .35)); }
 .txt p, .txt ul, .txt ol { margin: 0; }
 .txt ul, .txt ol { padding-inline-start: 1.05em; }
@@ -53,19 +57,17 @@ h1 { margin: 0; font: 400 clamp(1.7rem, 1.3rem + 1.2vw, 2.2rem)/1.2 var(--displa
 .txt:empty::before { content: "ריק"; color: var(--soft); }
 .hot { color: var(--red); }
 .foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
-.open { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 5px 0; font-size: .92rem; font-weight: 600; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--blue-line); }
-.cell:hover .open { text-decoration-color: currentColor; }
-.open svg { width: 14px; height: 14px; flex: none; }
+.more { font-size: .75rem; line-height: 1.5; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--blue-line); }
+.cell:hover .more { text-decoration-color: currentColor; }
 .tag { font-size: .82rem; font-weight: 600; line-height: 1.5; padding: 0 8px; border-radius: 999px; white-space: nowrap; background: var(--orange-soft); color: var(--orange); }
 .tag.done { background: var(--green-soft); color: var(--green); }
 
-.cell.name { background: var(--blue-soft); border-color: var(--blue-line); text-align: center; }
+.cell.name { justify-content: center; background: var(--blue-soft); border-color: var(--blue-line); text-align: center; }
 .cell.name .num { font-size: 1.25rem; font-weight: 700; line-height: 1.2; color: var(--blue); }
 .cell.name .txt p + p + p { color: var(--soft); font-size: .92em; }
 .cell.name .foot { justify-content: center; }
 .cell.name.intake { background: var(--green-soft); border-color: var(--green-line); }
 .cell.name.intake .num { color: var(--green); }
-.cell.topics .txt, .cell.name .txt, .cell.reg .txt { --n: 4; }
 .cell.rule { background: #f1f4fd; border-color: #c9d4f1; }
 .cell.wide { text-align: center; }
 .cell.wide .txt { margin-block: auto; font-size: 1.02rem; }
@@ -76,28 +78,39 @@ h1 { margin: 0; font: 400 clamp(1.7rem, 1.3rem + 1.2vw, 2.2rem)/1.2 var(--displa
 
 @media (max-width: 1340px) { .cell.name { padding-inline: 5px; } .cell.name .txt { font-size: .9rem; } }
 @media (max-width: 1099px) {
-  .grid { grid-template-columns: 7.8rem repeat(4, minmax(0, 1fr)); }
-  .grid > * { grid-row: var(--tr) / span var(--th, 1); grid-column: var(--tc) / span var(--tw, 1); }
-  .part { display: none; }
-  .rowlab { align-self: end; padding: 0 0 7px; border-top: 0; border-bottom: 3px solid var(--line); }
-  .rowlab.regl { align-self: start; padding: 7px 0 0; border-top: 3px solid var(--line); border-bottom: 0; }
-  .cell.name .txt { font-size: .9rem; }
-  .cell.wide .txt { --n: 14; }
-  .regs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scroll { overflow-x: auto; padding-block: 2px 12px; }
+  .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px 5px; min-width: 700px; }
+  .grid > * { grid-row: calc(var(--r) * 2); grid-column: calc(var(--c) - 1) / span var(--w, 1); }
+  .grid > .rowlab { grid-row: calc(var(--r) * 2 - 1); grid-column: 1 / -1; justify-self: start; position: sticky; inset-inline-start: 0; padding: 8px 2px 0; border: 0; }
+  .rowlab.first { display: none; }
+  .rowlab small { display: inline; margin: 0 6px 0 0; }
+  .part { padding: 2px 2px 5px; font-size: .84rem; }
+  .cell { padding: 7px 6px 4px; }
+  .txt { font-size: clamp(.8125rem, .5rem + .6vw, .92rem); }
+  .cell.name { padding-inline: 2px; }
+  .cell.name .num { font-size: 1.15rem; }
+  .cell.name .txt { font-size: clamp(.7rem, 1.85vw - 2.4px, .88rem); }
+  .cell.wide .txt { font-size: .95rem; }
+  .regs { gap: 5px; }
+  .tag { font-size: .7rem; padding-inline: 6px; }
 }
-@media (max-width: 639px) {
-  .grid { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 639px) and (pointer: coarse) {
+  .scroll { overflow: visible; padding: 0; }
+  .grid { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .grid > * { order: var(--o); }
   .rowlab { display: none; }
-  .part { display: block; align-self: stretch; margin-top: 8px; }
+  .part { align-self: stretch; margin-top: 8px; font-size: 1.05rem; }
+  .cell { height: auto; padding: 9px 11px 7px; }
   .cell.name { margin-top: 12px; }
   .cell .lab { display: block; }
   .cell.name .lab { display: none; }
   .cell.wide { text-align: start; }
   .cell.wide .foot { justify-content: flex-start; }
-  .regs { grid-template-columns: minmax(0, 1fr); }
-  .txt { --n: 4; }
-  .rowlab.regl { display: block; align-self: stretch; margin-top: 14px; font: 1.05rem/1.35 var(--display); color: var(--blue); border-color: currentColor; }
+  .regs { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .txt, .cell.name .txt, .cell.wide .txt { flex: none; max-height: 6em; font-size: .95rem; }
+  .tag { font-size: .82rem; }
+  .grid > .rowlab.regl { display: block; position: static; align-self: stretch; padding: 7px 0 0; border-top: 3px solid; margin-top: 14px; font: 1.05rem/1.35 var(--display); color: var(--blue); border-color: currentColor; }
+  .rowlab.regl small { display: block; margin: 2px 0 0; font: 400 .82rem/1.35 var(--body); }
 }
 
 /* The window that opens on a click. */
@@ -149,7 +162,7 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
     <p class="note" id="note" role="status" hidden></p>
     <p class="lede">בכל שלב המראיין שואל, ונותן ציון לכל נושא: 0 לא נגעו · 1 חלקי · 2 ברור, או "לא ידוע". את המעבר לשלב הבא מחליט הקוד (הראוטר) לפי הציונים האלה, ולא המראיין. בכל שלב, גם בפתיחה: אם עולה מצוקה חריפה, הראיון נעצר מיד.</p>
   </header>
-  <section class="grid" id="grid" aria-label="שלבי הראיון: לכל מראיין המטרה, הנושאים, סף המעבר ומה קורה במעבר, והרשם לאורך כל הראיון"></section>
+  <div class="scroll"><section class="grid" id="grid" aria-label="שלבי הראיון: לכל מראיין המטרה, הנושאים, סף המעבר ומה קורה במעבר, והרשם לאורך כל הראיון"></section></div>
   <p class="after">
     <span><b class="hot">באדום:</b> שני הנושאים הרגישים של שלב 2. המילים שנאמרו בהם לא חוזרות אל המרואיין.</span>
     <span><b class="tag">עוד לא נבנה</b> הוחלט ב-23.12, ועוד לא באפליקציה.</span>
@@ -375,7 +388,6 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
   const now = (id) => saved[id] || ORIG[id];
   const where = {};                                    // id → [where it is, what it is, hint] of its window
   const grid = $('grid');
-  const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.6 4 20z"/></svg>';
   const put = (tag, cls, vars, text) => {
     const e = document.createElement(tag);
     e.className = cls;
@@ -387,13 +399,13 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
     where[id] = [at, title, hint];
     const e = put('div', `cell ${cls}`, vars);
     e.dataset.id = id;
+    e.tabIndex = 0;
+    e.setAttribute('role', 'button');
     if (num) e.append(put('div', 'num', null, num));
     if (label) e.append(put('div', 'lab', null, label));
     e.append(put('div', 'txt'));
-    const foot = put('div', 'foot'), b = put('button', 'open');
-    b.type = 'button';
-    b.innerHTML = `${PEN}<span></span>`;
-    foot.append(b);
+    const foot = put('div', 'foot');
+    foot.append(put('span', 'more', null, 'קרא עוד'));
     e.append(foot);
     return e;
   };
@@ -402,33 +414,40 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
     put('div', 'part', { r: 1, c: 3, w: 7, o: 25 }, 'מהלך הראיון: ראיון חצי מובנה מנוהל ע״י 7 סוכנים'),
   );
   ROWS.forEach(([row, label, hint], ri) => {
-    const lab = put('div', 'rowlab', { r: ri + 2, c: 1, tr: 1, tc: ri + 1 }, label);
+    const lab = put('div', ri ? 'rowlab' : 'rowlab first', { r: ri + 2, c: 1 }, label);
     lab.append(put('small', '', null, hint));
     grid.append(lab);
     STAGES.forEach(([key, num, name], ci) => {
       const id = `${key}-${row}`;
-      const at = { r: ri + 2, c: ci + 2, tr: ci + 2, tc: ri + 1, o: (ci + 1) * 10 + ri + 5 + (ci ? 5 : 1) };
+      const at = { r: ri + 2, c: ci + 2, o: (ci + 1) * 10 + ri + 5 + (ci ? 5 : 1) };
       if (row === 'move' && key === 'stage1') {
-        grid.append(cell('stages-move', 'move wide', { r: ri + 2, c: 3, w: 6, tr: 3, tc: ri + 1, th: 6, o: 84 }, 'שלבים 1 עד 6', label, hint, 'מה קורה במעבר, בשלבים 1 עד 6'));
+        grid.append(cell('stages-move', 'move wide', { r: ri + 2, c: 3, w: 6, o: 84 }, 'שלבים 1 עד 6', label, hint, 'מה קורה במעבר, בשלבים 1 עד 6'));
       }
       if (!CELLS[id]) return;
       grid.append(cell(id, `${row}${key === 'intake' ? ' intake' : ''}`, at, name, label, hint, label, row === 'name' ? num : ''));
     });
   });
   {
-    const lab = put('div', 'rowlab regl', { r: 7, c: 1, tr: 10, tc: 1, o: 200 }, 'הרשם');
+    const lab = put('div', 'rowlab regl', { r: 7, c: 1, o: 200 }, 'הרשם');
     lab.append(put('small', '', null, 'Registrar: סוכן אחד, לאורך כל הראיון'));
-    const box = put('div', 'regs', { r: 7, c: 2, w: 8, tr: 10, tc: 2, tw: 4, o: 201 });
+    const box = put('div', 'regs', { r: 7, c: 2, w: 8, o: 201 });
     for (let i = 1; i <= 5; i += 1) box.append(cell(`registrar-${i}`, 'reg', null, 'לאורך כל הראיון', 'הרשם', 'סוכן אחד, שמלווה את כל המראיינים'));
     grid.append(lab, box);
   }
   const boxOf = (id) => grid.querySelector(`[data-id="${id}"]`);
-  const fit = (e) => {
-    const t = e.querySelector('.txt'), cut = t.scrollHeight > t.clientHeight + 2;
+  const fit = (e) => {                                 // "read more" only when some of the words do not fit the cell
+    const t = e.querySelector('.txt'), foot = e.querySelector('.foot'), more = e.querySelector('.more');
+    t.style.maxHeight = '';
+    more.hidden = true;
+    foot.hidden = !foot.querySelector('.tag');
+    const cut = t.scrollHeight > t.clientHeight + 2;
+    if (cut) {
+      more.hidden = false; foot.hidden = false;
+      const line = parseFloat(getComputedStyle(t).lineHeight);
+      t.style.maxHeight = `${Math.max(1, Math.floor((t.clientHeight + 1) / line)) * line}px`;
+    }
     e.classList.toggle('cut', cut);
-    const b = e.querySelector('.open'), word = cut ? 'קרא עוד' : 'עריכה';
-    b.lastChild.textContent = word;
-    b.setAttribute('aria-label', `${word}: ${where[e.dataset.id][0]}, ${where[e.dataset.id][1]}`);
+    e.setAttribute('aria-label', `${where[e.dataset.id][0]}, ${where[e.dataset.id][1]}: ${t.textContent}`);
   };
   const paint = (id) => {
     const e = boxOf(id), foot = e.querySelector('.foot');
@@ -444,6 +463,7 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
   const watch = new ResizeObserver(fitAll);
   watch.observe(grid);
   document.fonts?.ready.then(fitAll);
+  document.fonts?.addEventListener?.('loadingdone', fitAll);
 
   // ---------------------------------------------------------------- the window
   const pop = $('pop'), ed = $('ed'), msg = $('msg');
@@ -526,6 +546,7 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
   };
 
   grid.addEventListener('click', (e) => { const c = e.target.closest('.cell'); if (c) show(c.dataset.id); });
+  grid.addEventListener('keydown', (e) => { const c = e.target.closest('.cell'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(c.dataset.id); } });
   $('save').onclick = $('ask-save').onclick = save;
   $('cancel').onclick = $('x').onclick = leave;
   $('ask-drop').onclick = shut;
@@ -538,10 +559,14 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
   pop.addEventListener('click', (e) => { if (e.target === pop && from === pop) leave(); });
 
   try { document.execCommand('defaultParagraphSeparator', false, 'p'); document.execCommand('styleWithCSS', false, false); } catch { /* older browser */ }
-  const run = (cmd, value) => {
+  const run = (cmd) => {
     const s = getSelection();
     if (range && !ed.contains(s.anchorNode)) { ed.focus(); s.removeAllRanges(); s.addRange(range); } else ed.focus();
-    document.execCommand(cmd, false, value);
+    const caret = s.isCollapsed && /^(bold|underline)$/.test(cmd), was = caret && document.queryCommandState(cmd);
+    document.execCommand(cmd);
+    // Safari does not report a style pressed with no words selected, and drops it on a new line: an empty character
+    // (which read() ignores) holds it there.
+    if (caret && document.queryCommandState(cmd) === was) document.execCommand('insertText', false, '\u200b');
     sync();
   };
   $('bar').addEventListener('mousedown', (e) => e.preventDefault());
@@ -567,7 +592,11 @@ dialog::backdrop { background: rgb(20 29 48 / .5); }
     document.execCommand('insertHTML', false, one ? box.firstChild.innerHTML : box.innerHTML);
   });
   ed.addEventListener('drop', (e) => e.preventDefault());
-  pop.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); save(); } });
+  pop.addEventListener('keydown', (e) => {              // by the key's place, so that they work with a Hebrew keyboard too
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || mode !== 'ok') return;
+    const cmd = { KeyB: 'bold', KeyU: 'underline' }[e.code];
+    if (e.code === 'KeyS') { e.preventDefault(); save(); } else if (cmd && ed.contains(e.target)) { e.preventDefault(); run(cmd); }
+  });
 
   // ---------------------------------------------------------------- what people saved
   const set = (m) => {
